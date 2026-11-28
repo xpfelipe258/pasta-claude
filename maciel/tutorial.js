@@ -34,6 +34,7 @@ const TUT_TOPICOS = [
   { id: 'glossario', mod: 'ini', aba: 'tutorial', titulo: 'Palavras usadas no sistema (glossário)', novo: '2026-11-17',
     resumo: 'O significado, em linguagem simples, das palavras que aparecem nas telas.',
     termos: [
+      ['E-mail de envio (SMTP)', 'A caixa de e-mail real do domínio (ex.: rdo@mtecengenharia.net) que o sistema usa para mandar o RDO e os avisos. Sem ela os e-mails podem ser barrados pelas empresas.'],
       ['BM manual', 'Forma de medição em que o avanço de cada atividade é digitado no Boletim, sem vir dos lançamentos de produção.'],
       ['Data de referência', 'O "hoje" do sistema. Os cálculos de previsto, atraso e ritmo usam essa data. Fica no topo da tela.'],
       ['Lançamento', 'Quantidade produzida num dia, por serviço e empresa. É o número oficial da produção.'],
@@ -174,6 +175,9 @@ const TUT_TOPICOS = [
       { t: '"RDO para o cliente" mostra produção, efetivo, máquinas, mapas de montagem e fotos, sem valores. "RDO para a gestão" soma o financeiro e os impactos em aberto. Ambos saem em PDF.' },
       { t: 'O administrador clica em "Validar RDO": o dia fica travado (ninguém altera clima, observações nem fotos). "Retirar validação" libera de novo.' },
       { t: 'Em "Envio ao cliente" o administrador cadastra os e-mails do cliente; o RDO validado é enviado em PDF automaticamente.' },
+      { t: 'Para o RDO chegar ao cliente (e não ser barrado pelo servidor de e-mail da empresa), o envio precisa sair de uma caixa de e-mail real do domínio. Crie a caixa (ex.: rdo@mtecengenharia.net) no painel da Hostinger e informe o e-mail e a senha dela em Painel administrativo › Configurações › "E-mail de envio do sistema". Use "Enviar e-mail de teste" para conferir.', aba: 'rdo', novo: '2026-11-28' },
+      { t: 'O RDO vai em UM e-mail: os destinatários no "Para" e as cópias no "Cc", e todos veem quem recebeu. O histórico mostra quem aceitou, quem recusou (com o motivo) e por qual caminho saiu.', aba: 'rdo', alvo: '.rdo-envios', novo: '2026-11-28' },
+      { t: '"Reenviar vários dias" (menu Envio) lista os RDOs validados e reenvia de uma vez os dias marcados. Já vêm marcados os que nunca foram enviados ou que saíram pelo envio simples do servidor.', aba: 'rdo', alvo: '#btnRdoEmailLote', novo: '2026-11-28' },
       { t: '"Registro por período" junta vários dias num único relatório, com a produção total do período e as fotos.' },
     ] },
 

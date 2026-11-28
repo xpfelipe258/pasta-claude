@@ -1506,21 +1506,12 @@ function enviar_email_sistema($para, $assunto, $mensagem)
 {
     $para = trim((string)$para);
     if (!filter_var($para, FILTER_VALIDATE_EMAIL)) { return false; }
-    $nome = config() ? global_ler('nome_sistema', 'Núcleo de Obras') : 'Núcleo de Obras';
-    $host = $_SERVER['HTTP_HOST'] ?? 'mtecengenharia.net';
-    $dom = preg_replace('/^www\./', '', $host);
-    $headers = [
-        'MIME-Version: 1.0',
-        'Content-Type: text/plain; charset=UTF-8',
-        'From: ' . $nome . ' <no-reply@' . $dom . '>',
-        'Reply-To: no-reply@' . $dom,
-        'X-Mailer: PHP/' . phpversion(),
-    ];
     $arqTeste = getenv('GESTAO_EMAIL_ARQUIVO');   // só nos testes automáticos: grava o e-mail num arquivo em vez de enviar
     if ($arqTeste) {
         return file_put_contents($arqTeste, "PARA: $para\nASSUNTO: $assunto\n$mensagem\n=====\n", FILE_APPEND) !== false;
     }
-    return @mail($para, '=?UTF-8?B?' . base64_encode($assunto) . '?=', $mensagem, implode("\r\n", $headers));
+    $r = email_enviar([$para], [], $assunto, ['Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64'], chunk_split(base64_encode((string)$mensagem)));
+    return !empty($r['ok']);
 }
 
 function criar_token_redefinicao(array $u)
@@ -1575,6 +1566,7 @@ require_once __DIR__ . '/demo_obra.php';   // obra de demonstração (Galpão Ex
 require_once __DIR__ . '/contas_pagar.php';   // contas a pagar da obra (imposto, folha, outros)
 require_once __DIR__ . '/modelo3d.php';   // modelo 3D / planejamento 4D (IFC)
 require_once __DIR__ . '/identidade_empresa.php';
+require_once __DIR__ . '/email_smtp.php';   // envio de e-mail por SMTP autenticado (caixa real do domínio)
 require_once __DIR__ . '/rdo_email.php';   // envio do RDO do cliente por e-mail
 require_once __DIR__ . '/planos_assinatura.php';   // planos, limites de obras e assinaturas (comercialização)
 

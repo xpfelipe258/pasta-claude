@@ -2123,3 +2123,13 @@ dialog.bm-transf-dlg { width: min(1280px, 96vw); max-width: 96vw; }
 dialog.bm-transf-dlg .tiles { margin: 10px 0; }
 .bm-transf-sel { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
 .bm-transf-sel .nota { margin-left: 6px; }
+
+/* RDO por e-mail: aviso de envio sem caixa de e-mail (SMTP) e reenvio de vários dias (2026-11-28) */
+.rdo-smtp-aviso{margin:8px 0 4px;padding:9px 12px;border:1px solid #fda29b;background:#fef3f2;color:#7a271a;border-radius:8px;font-size:.88em;line-height:1.45}
+.rdo-smtp-aviso a{color:#b42318;font-weight:700}
+#dlgRdoEmailLote{max-width:640px;width:calc(100% - 24px)}
+.rdo-lote-acoes{margin:6px 0}
+.rdo-lote-lista{max-height:360px;overflow:auto;border:1px solid var(--borda,#e4e7ec);border-radius:8px;padding:4px 8px;margin:6px 0}
+.rdo-lote-l{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;padding:5px 0;border-bottom:1px solid var(--borda,#eef0f3)}
+.rdo-lote-l:last-child{border-bottom:0}
+.rdo-lote-l small{color:var(--texto2,#667085)}

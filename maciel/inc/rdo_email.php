@@ -48,7 +48,8 @@ function rdo_email_para_modelo(array $u)
     if (!usuario_admin_da_obra($u)) {
         return (object)['admin' => false, 'auto' => $c['auto'], 'n' => count($c['destinatarios'])];
     }
-    return (object)['admin' => true, 'cfg' => (object)$c, 'envios' => (object)rdo_email_envios()];
+    [$de] = email_remetente();
+    return (object)['admin' => true, 'cfg' => (object)$c, 'envios' => (object)rdo_email_envios(), 'smtp' => email_smtp_cfg() ? 1 : 0, 'remetente' => $de, 'admin_geral' => ($u['perfil'] ?? '') === 'admin' ? 1 : 0];
 }
 
 function rdo_email_texto($modelo, array $v)
@@ -101,29 +102,21 @@ function rdo_email_corpo(array $cfg, $dia, array $resumo, array $u, $anterior)
     return ['assunto' => $assunto, 'html' => $html, 'texto' => $txt];
 }
 
-/** Envia o e-mail (texto + HTML + PDF anexo) a um destinatário. Nos testes (GESTAO_EMAIL_ARQUIVO) grava em arquivo em vez de enviar. */
-function rdo_email_enviar_um($para, array $corpo, $pdf, $nomePdf, $replyTo, $cc)
+/** Envia UM e-mail (texto + HTML + PDF anexo) para todos os destinatários (Para) com as cópias (Cc) — todos veem quem recebeu.
+ * Usa o SMTP autenticado quando configurado (Painel administrativo › Configurações › E-mail de envio); senão, o mail() do servidor.
+ * Nos testes (GESTAO_EMAIL_ARQUIVO) grava em arquivo em vez de enviar. Devolve o resultado de email_enviar(). */
+function rdo_email_enviar(array $paras, array $ccs, array $corpo, $pdf, $nomePdf, $replyTo)
 {
-    if (!filter_var($para, FILTER_VALIDATE_EMAIL)) { return false; }
-    $nome = config() ? global_ler('nome_sistema', 'Núcleo de Obras') : 'Núcleo de Obras';
-    $dom = preg_replace('/^www\./', '', $_SERVER['HTTP_HOST'] ?? 'mtecengenharia.net');
     $b1 = 'mix_' . bin2hex(random_bytes(8));
     $b2 = 'alt_' . bin2hex(random_bytes(8));
-    $h = ['MIME-Version: 1.0', 'From: ' . mb_encode_mimeheader($nome, 'UTF-8', 'B') . ' <no-reply@' . $dom . '>',
-        'Reply-To: ' . (filter_var($replyTo, FILTER_VALIDATE_EMAIL) ? $replyTo : 'no-reply@' . $dom), 'X-Mailer: PHP/' . phpversion(),
-        'Content-Type: multipart/mixed; boundary="' . $b1 . '"'];
-    $ccs = array_values(array_filter((array)$cc, function ($e) use ($para) { return filter_var($e, FILTER_VALIDATE_EMAIL) && strcasecmp($e, $para) !== 0; }));
-    if ($ccs) { $h[] = 'Cc: ' . implode(', ', $ccs); }
-    $cc = implode(', ', $ccs);
+    $cab = ['X-Mailer: Nucleo-Obras', 'Content-Type: multipart/mixed; boundary="' . $b1 . '"'];
     $corpoMime = "--$b1\r\nContent-Type: multipart/alternative; boundary=\"$b2\"\r\n\r\n"
         . "--$b2\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . chunk_split(base64_encode($corpo['texto'])) . "\r\n"
         . "--$b2\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . chunk_split(base64_encode($corpo['html'])) . "\r\n--$b2--\r\n"
         . "--$b1\r\nContent-Type: application/pdf; name=\"$nomePdf\"\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=\"$nomePdf\"\r\n\r\n" . chunk_split(base64_encode($pdf)) . "\r\n--$b1--\r\n";
-    $arqTeste = getenv('GESTAO_EMAIL_ARQUIVO');
-    if ($arqTeste) {
+    if (getenv('GESTAO_EMAIL_ARQUIVO')) {
         if (($pasta = getenv('GESTAO_EMAIL_HTML'))) { @file_put_contents($pasta, $corpo['html']); }
         if (($arqPdf = getenv('GESTAO_EMAIL_PDF'))) { @file_put_contents($arqPdf, $pdf); }   // só nos testes: guarda o PDF anexado
-        return file_put_contents($arqTeste, "PARA: $para\nCC: " . ($cc ?: '-') . "\nREPLY-TO: $replyTo\nASSUNTO: {$corpo['assunto']}\nANEXO: $nomePdf (" . strlen($pdf) . " bytes)\nTEXTO:\n{$corpo['texto']}\n=====\n", FILE_APPEND) !== false;
     }
-    return @mail($para, '=?UTF-8?B?' . base64_encode($corpo['assunto']) . '?=', $corpoMime, implode("\r\n", $h));
+    return email_enviar($paras, $ccs, $corpo['assunto'], $cab, $corpoMime, $replyTo);
 }

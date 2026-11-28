@@ -768,11 +768,15 @@ function rdoEnvioHtml(dia, val) {
   const status = !auto && !(dest && dest.length) ? '<b>Envio ao cliente não configurado</b> <span>Informe o e-mail do cliente para receber o RDO assim que for validado.</span>'
     : auto ? `<b>✉ Envio automático LIGADO</b> <span>Ao validar o RDO, o relatório do cliente (PDF) é enviado para <b>${esc((dest || []).join(', ') || (e.n + ' destinatário(s)'))}</b>${cc.length ? ` · Cópias: ${esc(cc.join(', '))}` : ''}.</span>`
     : `<b>Envio automático desligado</b> <span>O RDO só vai ao cliente quando você clicar em “Enviar ao cliente agora”. Destino: <b>${esc((dest || []).join(', '))}</b>${cc.length ? ` · Cópias: ${esc(cc.join(', '))}` : ''}.</span>`;
-  const hist = env.length ? `<ul class="rdo-envios">${[...env].reverse().slice(0, 4).map(x => `<li class="${x.ok ? 'ok' : 'falha'}">${x.ok ? '✔ Enviado' : '✖ Falhou'} em ${esc(fdA(String(x.em).slice(0, 10)))} às ${esc(String(x.em).slice(11, 16))} por ${esc(x.por || '')}${x.auto ? ' (automático)' : ''}${x.ok ? ` para ${esc((x.para || []).join(', '))}${(x.cc || []).length ? ` · Cc: ${esc(x.cc.join(', '))}` : ''}` : ''}${(x.falhas || []).length ? ` · não aceito: ${esc(x.falhas.join(', '))}` : ''}</li>`).join('')}</ul>` : '';
+  const via = x => x.via === 'smtp' ? ' · pela caixa de e-mail (SMTP)' : (x.ok ? ' · pelo envio simples do servidor (pode ter sido barrado pelo destinatário)' : '');
+  const mot = x => { const m = x.motivos && typeof x.motivos === 'object' ? Object.entries(x.motivos) : []; return m.length ? ` · motivo: ${esc(m.map(([k, v]) => k === '_erro' ? v : `${k}: ${v}`).join('; ').slice(0, 300))}` : ''; };
+  const hist = env.length ? `<ul class="rdo-envios">${[...env].reverse().slice(0, 4).map(x => `<li class="${x.ok ? 'ok' : 'falha'}">${x.ok ? '✔ Enviado' : '✖ Falhou'} em ${esc(fdA(String(x.em).slice(0, 10)))} às ${esc(String(x.em).slice(11, 16))} por ${esc(x.por || '')}${x.auto ? ' (automático)' : ''}${x.ok ? ` para ${esc((x.para || []).join(', '))}${(x.cc || []).length ? ` · Cc: ${esc(x.cc.join(', '))}` : ''}` : ''}${(x.falhas || []).length ? ` · não aceito: ${esc(x.falhas.join(', '))}` : ''}${via(x)}${mot(x)}</li>`).join('')}</ul>` : '';
+  const avisoSmtp = e.admin && !e.smtp ? `<div class="rdo-smtp-aviso"><b>⚠ Os e-mails estão saindo pelo envio simples do servidor (remetente ${esc(e.remetente || 'no-reply@')})</b>. Esse remetente não é uma caixa de e-mail real e os servidores de e-mail das empresas costumam barrar ou mandar para a quarentena, mesmo com o sistema mostrando “Enviado”. Crie uma caixa (ex.: rdo@mtecengenharia.net) em hPanel › E-mails e informe o e-mail e a senha dela em ${e.admin_geral ? '<a href="sistema.php?v=config#smtp">Painel administrativo › Configurações › E-mail de envio</a>' : 'Painel administrativo › Configurações › E-mail de envio (administrador geral)'}. Depois use “Reenviar vários dias”.</div>` : '';
   return `<div class="bloco rdo-envio">
-    <div class="rdo-valid-txt">${status}${hist}</div>
+    <div class="rdo-valid-txt">${status}${avisoSmtp}${hist}</div>
     ${admin && e.admin ? `<div class="rdo-envio-botoes"><button class="btn" id="btnRdoEmailCfg"><span aria-hidden="true">⚙</span> Configurar e-mail</button>
-      <button class="btn primario" id="btnRdoEmailEnviar" ${val ? '' : 'disabled title="Valide o RDO primeiro"'}><span aria-hidden="true">✉</span> ${ult ? 'Reenviar ao cliente' : 'Enviar ao cliente agora'}</button></div>`
+      <button class="btn primario" id="btnRdoEmailEnviar" ${val ? '' : 'disabled title="Valide o RDO primeiro"'}><span aria-hidden="true">✉</span> ${ult ? 'Reenviar ao cliente' : 'Enviar ao cliente agora'}</button>
+      <button class="btn" id="btnRdoEmailLote" ${(dest || []).length ? '' : 'disabled'}><span aria-hidden="true">✉</span> Reenviar vários dias</button></div>`
       : '<span class="nota">Só o administrador configura e envia.</span>'}
   </div>`;
 }
@@ -787,9 +791,10 @@ async function rdoEmailPost(acao, corpo, extra = '', tipo = 'application/json') 
   return j;
 }
 let RDO_EMAIL_ENVIANDO = false;
-async function rdoEnviarCliente(dia, auto) {
-  if (RDO_EMAIL_ENVIANDO) return;
+async function rdoEnviarCliente(dia, auto, lote) {
+  if (RDO_EMAIL_ENVIANDO && !lote) return false;
   RDO_EMAIL_ENVIANDO = true;
+  let sucesso = false;
   const btn = document.getElementById('btnRdoEmailEnviar');
   if (btn) { btn.disabled = true; btn.textContent = 'Montando o PDF…'; }
   try {
@@ -797,11 +802,65 @@ async function rdoEnviarCliente(dia, auto) {
     const html = await rdoHtml(dia, 'cliente');
     const g = await relPdfGerar(html, `RDO-cliente-${dia}.html`, `RDO do cliente · ${fdA(dia)}`, (n, t) => { const b = document.getElementById('btnRdoEmailEnviar'); if (b) b.textContent = `Montando o PDF… ${n}/${t}`; }, { blob: true });
     const j = await rdoEmailPost('enviar', g.blob, `&data=${encodeURIComponent(dia)}&resumo=${encodeURIComponent(JSON.stringify(rdoResumoDia(dia)))}${auto ? '&auto=1' : ''}`, 'application/pdf');
+    sucesso = true;
+    if (lote) return { ok: true, j };
     await carregar();
-    toast(`RDO enviado ao cliente: ${j.enviados.join(', ')}${(j.cc || []).length ? ` · cópia para ${j.cc.join(', ')}` : ''}${j.falhas.length ? ` (não aceito: ${j.falhas.join(', ')})` : ''}.`);
-  } catch (e) { console.error(e); toast('Não foi possível enviar o RDO ao cliente: ' + (e.message || e) + (auto ? ' Use “Enviar ao cliente agora” para tentar de novo.' : ''), true); }
-  finally { RDO_EMAIL_ENVIANDO = false; try { await carregar(); } catch (e) { /* tela já atualizada */ } }
+    toast(`RDO enviado ao cliente: ${j.enviados.join(', ')}${(j.cc || []).length ? ` · cópia para ${j.cc.join(', ')}` : ''}${j.falhas.length ? ` (não aceito: ${j.falhas.join(', ')})` : ''}${j.via === 'smtp' ? '' : ' · ATENÇÃO: saiu pelo envio simples do servidor (sem caixa de e-mail configurada), pode ser barrado'}.`);
+  } catch (e) { console.error(e); if (lote) return { ok: false, erro: e.message || String(e) }; toast('Não foi possível enviar o RDO ao cliente: ' + (e.message || e) + (auto ? ' Use “Enviar ao cliente agora” para tentar de novo.' : ''), true); }
+  finally { if (!lote) { RDO_EMAIL_ENVIANDO = false; try { await carregar(); } catch (e) { /* tela já atualizada */ } } }
+  return sucesso;
 }
+
+// Reenviar vários dias de uma vez (ex.: depois de configurar a caixa de e-mail de envio): só dias com RDO validado
+function rdoEmailLoteAbrir() {
+  const e = rdoEmail(); if (!e || !e.admin) return;
+  const dias = Object.keys(M.rdo_validados || {}).filter(ehISO).sort().reverse();
+  if (!dias.length) { toast('Nenhum RDO validado para enviar.', true); return; }
+  let d = document.getElementById('dlgRdoEmailLote');
+  if (!d) { d = document.createElement('dialog'); d.id = 'dlgRdoEmailLote'; d.className = 'rdo-em-dlg'; document.body.appendChild(d); }
+  const linha = dia => {
+    const env = rdoEmailEnvios(dia), ult = [...env].reverse()[0];
+    const sit = !ult ? 'nunca enviado' : `${ult.ok ? 'enviado' : 'falhou'} em ${fdA(String(ult.em).slice(0, 10))} ${String(ult.em).slice(11, 16)}${ult.via === 'smtp' ? ' (caixa de e-mail)' : ult.ok ? ' (envio simples — pode não ter chegado)' : ''}`;
+    const marcar = !ult || ult.via !== 'smtp' || !ult.ok;
+    return `<label class="rdo-lote-l"><input type="checkbox" value="${esc(dia)}" ${marcar ? 'checked' : ''}> <b>${esc(rdoDiaTxt(dia))}</b> <small>${esc(sit)}</small></label>`;
+  };
+  d.innerHTML = `<form method="dialog"><div class="bloco-cab"><h2>Reenviar RDOs ao cliente</h2><button type="button" class="btn-icone" data-lote-fechar aria-label="Fechar">×</button></div>
+    <p class="nota">Cada dia marcado gera o PDF do RDO do cliente e envia UM e-mail para <b>${esc((e.cfg.destinatarios || []).join(', '))}</b>${(e.cfg.copias || []).length ? ` com cópia para <b>${esc(e.cfg.copias.join(', '))}</b>` : ''}. Vêm marcados os dias que nunca foram enviados ou que saíram pelo envio simples do servidor. ${e.smtp ? '' : '<b style="color:#b42318">A caixa de e-mail de envio ainda não está configurada: os e-mails podem continuar sendo barrados.</b>'}</p>
+    <div class="rdo-lote-acoes"><button type="button" class="btn" data-lote-todos>Marcar todos</button> <button type="button" class="btn" data-lote-nenhum>Desmarcar todos</button></div>
+    <div class="rdo-lote-lista">${dias.map(linha).join('')}</div>
+    <div id="rdoLoteProg" class="nota"></div>
+    <div class="acoes"><span class="espaco"></span><button type="button" class="btn" data-lote-fechar>Fechar</button><button type="button" class="btn primario" data-lote-enviar>Enviar os dias marcados</button></div></form>`;
+  d.showModal();
+}
+async function rdoEmailLoteEnviar() {
+  const d = document.getElementById('dlgRdoEmailLote'); if (!d || RDO_EMAIL_ENVIANDO) return;
+  const dias = [...d.querySelectorAll('.rdo-lote-lista input:checked')].map(i => i.value).sort();
+  if (!dias.length) { toast('Marque ao menos um dia.', true); return; }
+  if (!confirm(`Enviar ${dias.length} RDO(s) ao cliente agora? Cada um leva alguns segundos.`)) return;
+  const prog = d.querySelector('#rdoLoteProg'), btn = d.querySelector('[data-lote-enviar]');
+  btn.disabled = true; RDO_EMAIL_ENVIANDO = true;
+  const ok = [], falha = [];
+  try {
+    for (let i = 0; i < dias.length; i++) {
+      prog.textContent = `Enviando ${i + 1} de ${dias.length}: ${fdA(dias[i])}…`;
+      const r = await rdoEnviarCliente(dias[i], false, true);
+      if (r && r.ok) ok.push(dias[i]); else falha.push(`${fdA(dias[i])} (${(r && r.erro) || 'falha'})`);
+    }
+  } finally { RDO_EMAIL_ENVIANDO = false; btn.disabled = false; }
+  prog.innerHTML = `<b>${ok.length} enviado(s)</b>${falha.length ? ` · <b style="color:#b42318">${falha.length} falhou(aram):</b> ${esc(falha.join('; '))}` : ''}.`;
+  toast(`${ok.length} RDO(s) enviado(s) ao cliente${falha.length ? `, ${falha.length} falhou(aram)` : ''}.`, !!falha.length);
+  try { await carregar(); } catch (e) { /* segue */ }
+}
+document.addEventListener('click', ev => {
+  const t = ev.target.closest && ev.target.closest('#btnRdoEmailLote, [data-lote-fechar], [data-lote-todos], [data-lote-nenhum], [data-lote-enviar]');
+  if (!t) return;
+  const d = document.getElementById('dlgRdoEmailLote');
+  if (t.id === 'btnRdoEmailLote') rdoEmailLoteAbrir();
+  else if (t.dataset.loteFechar !== undefined) { if (!RDO_EMAIL_ENVIANDO && d) d.close(); }
+  else if (t.dataset.loteTodos !== undefined) d.querySelectorAll('.rdo-lote-lista input').forEach(i => { i.checked = true; });
+  else if (t.dataset.loteNenhum !== undefined) d.querySelectorAll('.rdo-lote-lista input').forEach(i => { i.checked = false; });
+  else if (t.dataset.loteEnviar !== undefined) rdoEmailLoteEnviar();
+});
 function rdoEmailAbrirCfg() {
   const e = rdoEmail(); if (!e || !e.admin) return;
   const c = e.cfg, d = $('#dlgRdoEmail');

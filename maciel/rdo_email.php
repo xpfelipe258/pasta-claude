@@ -75,22 +75,25 @@ if ($acao === 'enviar') {
     foreach (array_reverse(rdo_email_envios($dia)) as $e) { if (!empty($e['ok'])) { $ant = $e['em']; break; } }
     $corpo = rdo_email_corpo($cfg, $dia, $resumoDe($_GET['resumo'] ?? ''), $u, $ant);
     $nomePdf = 'RDO-' . $dia . '.pdf';
-    $ok = $falhas = [];
-    $cc = $cfg['copias'];
-    if ($cfg['copia'] && !empty($u['email'])) { $cc[] = (string)$u['email']; }
-    $ccEnviado = [];
-    foreach ($cfg['destinatarios'] as $para) {   // as cópias (Cc) vão junto do primeiro e-mail aceito, para ninguém receber o RDO repetido
-        $ccDeste = $ccEnviado ? [] : $cc;
-        if (rdo_email_enviar_um($para, $corpo, $pdf, $nomePdf, (string)($u['email'] ?? ''), $ccDeste)) { $ok[] = $para; if (!$ccEnviado) { $ccEnviado = $ccDeste ?: [true]; } } else { $falhas[] = $para; }
-    }
-    $ccEnviado = array_values(array_filter($ccEnviado, 'is_string'));
+    $replyTo = (string)($u['email'] ?? '');
+    [$destinos] = rdo_email_lista(implode(', ', $cfg['destinatarios']));
+    $copias = $cfg['copias'];
+    if ($cfg['copia'] && $replyTo !== '') { $copias[] = $replyTo; }
+    [$copias] = rdo_email_lista(implode(', ', $copias));
+    $copias = array_values(array_diff($copias, $destinos));
+    $r = rdo_email_enviar($destinos, $copias, $corpo, $pdf, $nomePdf, $replyTo);   // um e-mail só: Para = destinatários, Cc = cópias
+    $ok = array_values(array_intersect($destinos, $r['aceitos']));
+    $ccEnviado = array_values(array_intersect($copias, $r['aceitos']));
+    $falhas = array_values(array_diff(array_merge($destinos, $copias), $r['aceitos']));
+    $motivos = $r['recusados'];
+    if (!$r['ok'] && $r['erro'] !== '') { $motivos['_erro'] = $r['erro']; }
     $env = rdo_email_envios();
-    $env[$dia][] = ['em' => $agora, 'por' => (string)$u['nome'], 'ok' => count($ok) > 0 ? 1 : 0, 'para' => $ok, 'cc' => $ccEnviado, 'falhas' => $falhas, 'tam' => strlen($pdf), 'auto' => !empty($_GET['auto']) ? 1 : 0];
+    $env[$dia][] = ['em' => $agora, 'por' => (string)$u['nome'], 'ok' => count($ok) > 0 ? 1 : 0, 'para' => $ok, 'cc' => $ccEnviado, 'falhas' => $falhas, 'motivos' => $motivos, 'via' => $r['via'], 'tam' => strlen($pdf), 'auto' => !empty($_GET['auto']) ? 1 : 0];
     $env[$dia] = array_slice($env[$dia], -20);
     sistema_gravar('rdo_email_envios', json_encode((object)$env, JSON_UNESCAPED_UNICODE));
     sistema_gravar('versao', (string)((int)sistema_ler('versao', '0') + 1));
-    registrar_global('rdo_email_envio', ['obra' => $obraId, 'data' => $dia, 'ok' => count($ok), 'falhas' => count($falhas), 'auto' => !empty($_GET['auto']) ? 1 : 0]);
-    if (!$ok) { re_resp(502, ['erro' => 'O servidor não aceitou o envio do e-mail. Tente de novo em instantes.', 'falhas' => $falhas]); }
-    re_resp(200, ['ok' => true, 'enviados' => $ok, 'falhas' => $falhas, 'cc' => $ccEnviado]);
+    registrar_global('rdo_email_envio', ['obra' => $obraId, 'data' => $dia, 'ok' => count($ok), 'falhas' => count($falhas), 'via' => $r['via'], 'erro' => $r['erro'], 'auto' => !empty($_GET['auto']) ? 1 : 0]);
+    if (!$r['ok'] || !$ok) { re_resp(502, ['erro' => 'O e-mail não foi aceito' . ($r['erro'] !== '' ? ': ' . $r['erro'] : '.') . ' Tente de novo em instantes.', 'falhas' => $falhas]); }
+    re_resp(200, ['ok' => true, 'enviados' => $ok, 'falhas' => $falhas, 'cc' => $ccEnviado, 'via' => $r['via']]);
 }
 re_resp(400, ['erro' => 'Ação desconhecida.']);

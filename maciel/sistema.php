@@ -6,9 +6,12 @@ require __DIR__ . '/inc/modelo.php';
 require __DIR__ . '/inc/central.php';
 require __DIR__ . '/inc/sistema_ctl.php';
 require __DIR__ . '/inc/usuarios_papeis.php';
+require_once __DIR__ . '/inc/organizacao_exclusao.php';
+require_once __DIR__ . '/inc/organizacao_estrutura.php';
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 
 $eu = exigir_admin();
+garantir_organizacao_estrutura();
 $msg = ''; $erro = '';
 $abas = ['visao' => 'Visão geral', 'empresas' => 'Empresas clientes', 'obras' => 'Obras', 'usuarios' => 'Usuários', 'config' => 'Configurações', 'auditoria' => 'Auditoria', 'sistema' => 'Sistema'];
 $v = isset($_GET['v']) && isset($abas[$_GET['v']]) ? $_GET['v'] : 'visao';
@@ -40,6 +43,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             planos_config_salvar($_POST);
             registrar_global('planos_config', planos_config());
             $msg = !empty($_POST['exigir_plano']) ? 'Regra salva: obras, usuários e áreas passam a respeitar o plano de cada empresa.' : 'Regra salva: o plano NÃO é exigido (nada é limitado).';
+        } elseif ($acao === 'smtp_salvar') {
+            $c = email_smtp_salvar($_POST);
+            registrar_global('smtp_envio', $c ? ['usuario' => $c['usuario'], 'host' => $c['host'], 'porta' => $c['porta']] : ['removido' => 1]);
+            $msg = $c ? 'E-mail de envio salvo: os e-mails do sistema (RDO, tarefas, senhas) passam a sair por ' . $c['usuario'] . '. Use “Enviar e-mail de teste” para conferir.' : 'E-mail de envio removido: o sistema volta ao envio simples do servidor.';
+        } elseif ($acao === 'smtp_testar') {
+            $para = trim((string)($_POST['smtp_teste_para'] ?? ''));
+            if (!filter_var($para, FILTER_VALIDATE_EMAIL)) { throw new InvalidArgumentException('Informe um e-mail válido para o teste.'); }
+            $nomeSis = global_ler('nome_sistema', 'Núcleo de Obras');
+            $txt = "Este é um e-mail de teste do $nomeSis.\n\nSe ele chegou na caixa de entrada (e não no spam), o envio do RDO e dos avisos está funcionando.\n\nEnviado em " . (new DateTimeImmutable('now', new DateTimeZone('America/Sao_Paulo')))->format('d/m/Y H:i') . ' (horário de Brasília).';
+            $r = email_enviar([$para], [], 'Teste de envio — ' . $nomeSis, ['Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64'], chunk_split(base64_encode($txt)));
+            registrar_global('smtp_teste', ['para' => $para, 'ok' => $r['ok'] ? 1 : 0, 'via' => $r['via'], 'erro' => $r['erro']]);
+            if (!$r['ok']) { throw new InvalidArgumentException('O teste falhou (' . ($r['via'] === 'smtp' ? 'SMTP' : 'envio simples') . '): ' . ($r['erro'] ?: 'recusado') . ($r['recusados'] ? ' · ' . implode('; ', array_map(fn($k, $v) => "$k: $v", array_keys($r['recusados']), $r['recusados'])) : '')); }
+            $msg = 'E-mail de teste aceito ' . ($r['via'] === 'smtp' ? 'pelo servidor de e-mail (SMTP)' : 'pelo envio simples do servidor') . ' para ' . $para . '. Confira a caixa de entrada e o spam.';
         } elseif ($acao === 'manutencao') {
             $c = manutencao_salvar(!empty($_POST['ativo']), $_POST['mensagem'] ?? '');
             registrar_global('manutencao', $c);
@@ -52,6 +68,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             q_global('UPDATE usuarios SET ativo = ? WHERE id = ?', [$novo, (int)$alvo['id']]);
             registrar_global($novo ? 'usuario_reativado' : 'usuario_desativado', ['usuario' => $alvo['login']]);
             $msg = 'Usuário “' . $alvo['login'] . '” ' . ($novo ? 'reativado.' : 'desativado: não entra mais.');
+        } elseif ($acao === 'empresa_excluir') {
+            bd()->beginTransaction();
+            try { $msg = organizacao_excluir($_POST, $eu); bd()->commit(); } catch (Throwable $e) { if (bd()->inTransaction()) { bd()->rollBack(); } throw $e; }
         } elseif ($acao === 'usr_salvar') {
             bd()->beginTransaction();
             try { $msg = upap_salvar($_POST, $eu); bd()->commit(); } catch (Throwable $e) { if (bd()->inTransaction()) { bd()->rollBack(); } throw $e; }
@@ -88,7 +107,7 @@ central_topo('Painel administrativo', 'sistema', $eu, 'Painel administrativo · 
 echo '<main class="ce-main"><section class="ce-hero"><div><span class="ce-eyebrow">ADMINISTRADOR GERAL</span><h1>Painel administrativo</h1><p>Vendas e administração geral da plataforma: empresas clientes, planos e pagamentos, todas as obras e usuários, regras, manutenção e auditoria. O que o cliente vê na Central dele não muda — e o seu Painel comercial (orçamentos e propostas) é o mesmo dos clientes.</p></div><span style="display:flex;gap:10px;flex-wrap:wrap"><a class="btn primario" href="admin_planos.php">Vendas: planos, empresas e pagamentos →</a><a class="btn" href="comercial.php">Painel comercial →</a></span></section>';
 echo '<nav class="ce-sub">';
 foreach ($abas as $k => $t) { echo '<a href="sistema.php?v=' . $k . '"' . ($k === $v ? ' class="on"' : '') . '>' . h($t) . '</a>'; }
-echo '</nav>';
+echo '<a href="auditoria_empresas.php">Vínculos de empresas</a></nav>';
 if ($msg) { echo '<div class="toast ok-faixa">' . h($msg) . '</div>'; }
 if ($erro) { echo '<div class="toast erro-form">' . h($erro) . '</div>'; }
 $form = function ($acao, array $campos, $rotulo, $cls = 'btn', $confirma = '') use ($csrf) {
@@ -140,10 +159,10 @@ if ($v === 'empresas') {
   <?php if (!$lista): ?><div class="ce-vazio">Nenhuma empresa cadastrada ainda.</div><?php else: ?>
     <table class="ce-tab"><thead><tr><th>Empresa</th><th>Plano</th><th>Situação</th><th>Vencimento</th><th class="d">Obras</th><th class="d">Usuários</th><th class="d">Valor</th><th></th></tr></thead><tbody>
     <?php foreach ($lista as $x): $o = $x['o']; ?>
-      <tr><td><b><?= h($o['nome']) ?></b><br><small style="color:#667085"><?= h($o['contato'] ?? '') ?></small></td><td><?= h($o['plano_nome'] ?: '—') ?></td>
+      <tr><td><b><?= h($o['nome']) ?></b><br><small><?= h(org_estrutura_resumo((int)$o['id'])) ?></small><br><small style="color:#667085"><?= h($o['contato'] ?? '') ?></small></td><td><?= h($o['plano_nome'] ?: '—') ?></td>
         <td><span class="ce-tag <?= $cl[$x['s']['cls']] ?? '' ?>"><?= h($x['s']['rotulo']) ?></span></td><td><?= h(central_dt($o['vencimento'] ?? null)) ?></td>
         <td class="d"><?= h($lim($x['ob'], $x['lo'])) ?></td><td class="d"><?= h($lim($x['us'], $x['lu'])) ?></td><td class="d"><?= h(central_rs($o['preco'] ?? 0)) ?> / <?= h(strtolower($o['ciclo'] ?? 'mensal') === 'anual' ? 'ano' : 'mês') ?></td>
-        <td class="d"><a class="btn ce-btn-peq" href="empresa_usuarios.php?org=<?= (int)$o['id'] ?>">Usuários</a></td></tr>
+        <td class="d"><a class="btn ce-btn-peq" href="empresa_usuarios.php?org=<?= (int)$o['id'] ?>">Usuários</a> <a class="btn ce-btn-peq" href="config_empresa.php?org=<?= (int)$o['id'] ?>">Tipo e vínculos</a> <?= organizacao_excluir_formulario($o, $csrf) ?></td></tr>
     <?php endforeach; ?></tbody></table>
   <?php endif; ?></section>
     <?php
@@ -225,7 +244,7 @@ if ($v === 'usuarios') {
     <p class="pl-nota" id="notaPapel" style="grid-column:1/-1;margin:0"></p>
     <label id="lblOrg">Empresa cliente (organização)<select name="organizacao_id"><option value="0">— nenhuma —</option><?php foreach ($orgs as $oid => $on): ?><option value="<?= (int)$oid ?>"><?= h($on) ?></option><?php endforeach; ?></select></label>
     <label id="lblEmp">Empresa terceirizada (EJ, CMM…)<input name="empresa" list="listaTerc" autocomplete="off" placeholder="só se não for de uma empresa cliente"><datalist id="listaTerc"><?php foreach ($terc as $t): ?><option value="<?= h($t) ?>"><?php endforeach; ?></datalist></label>
-    <fieldset class="pl-fs" id="fsObras"><legend>Obras em que entra</legend><div class="pl-mods"><?php foreach ($obrasT as $o): ?><label class="pl-check"><input type="checkbox" name="obras[]" value="<?= (int)$o['id'] ?>"> <?= h($o['nome']) ?></label><?php endforeach; ?></div></fieldset>
+    <fieldset class="pl-fs" id="fsObras"><legend id="lgObras">Obras em que entra</legend><p class="pl-nota" id="notaObras">Você pode cadastrar o usuário só na empresa e liberar as obras depois. Sem obras marcadas, ele não terá acesso a nenhuma obra.</p><div class="pl-mods"><?php foreach ($obrasT as $o): ?><label class="pl-check"><input type="checkbox" name="obras[]" value="<?= (int)$o['id'] ?>"> <?= h($o['nome']) ?></label><?php endforeach; ?></div></fieldset>
     <fieldset class="pl-fs" id="fsMods"><legend id="lgMods">Áreas do sistema</legend><div class="pl-mods"><?php foreach (modulos_sistema() as $m): ?><label class="pl-check"><input type="checkbox" name="modulos[]" value="<?= h($m) ?>"> <?= h($rotMod[$m] ?? $m) ?></label><?php endforeach; ?></div></fieldset></div>
   <div class="pl-fim"><button type="button" class="btn" data-fechar>Cancelar</button><button class="btn primario" id="btnSalvarUsr">Criar usuário</button></div></form></dialog>
 <dialog class="pl-dlg" id="dlgSenha"><form method="post"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="acao" value="usr_senha_nova"><input type="hidden" name="uid" value="0">
@@ -243,6 +262,8 @@ if ($v === 'usuarios') {
     $('#lblOrg').hidden = !org; $('#lblEmp').hidden = !emp;
     $('#fsObras').hidden = ['admin_geral', 'admin_empresa', 'editor_sistema'].indexOf(p) >= 0;
     $('#fsMods').hidden = ['admin_geral', 'admin_empresa'].indexOf(p) >= 0;
+    $('#lgObras').textContent = emp ? 'Obras em que entra (opcional)' : 'Obras em que entra';
+    $('#notaObras').hidden = !emp;
     $('#lgMods').textContent = p === 'editor_sistema' ? 'Áreas que ele pode ALTERAR (nas demais só consulta)' : 'Áreas do sistema que pode usar';
   }
   f.papel.addEventListener('change', sync);
@@ -273,6 +294,22 @@ if ($v === 'config') {
       <label class="full" style="flex-direction:row;align-items:center;gap:10px"><input type="checkbox" name="ativo" value="1" <?= $mt['ativo'] ? 'checked' : '' ?>> Manutenção ligada<?= $mt['ativo'] && $mt['desde'] ? ' (desde ' . h(date('d/m/Y H:i', strtotime($mt['desde']))) . ')' : '' ?></label>
       <label class="full">Mensagem para os usuários<input name="mensagem" maxlength="300" value="<?= h($mt['mensagem']) ?>" placeholder="Ex.: Estamos atualizando o sistema. Voltamos em alguns minutos."></label>
       <div class="full"><button class="btn primario">Salvar</button></div></form></section>
+  <?php $sm = json_decode((string)global_ler('smtp_envio', ''), true); $sm = is_array($sm) ? $sm : []; $smOk = (bool)email_smtp_cfg(); ?>
+  <section class="ce-bloco" id="smtp"><h2>E-mail de envio do sistema (RDO, tarefas e senhas)</h2>
+    <p><?= $smOk ? '<b style="color:#027a48">✔ Configurado:</b> os e-mails saem por <b>' . h($sm['usuario'] ?? '') . '</b> (' . h(($sm['host'] ?? '') . ':' . ($sm['porta'] ?? '')) . ').' : '<b style="color:#b42318">Não configurado.</b> Os e-mails saem pelo envio simples do servidor, com remetente no-reply@, que não é uma caixa de e-mail real: o Gmail costuma aceitar, mas os servidores de e-mail das empresas (clientes e fiscais) costumam <b>barrar ou mandar para a quarentena</b>.' ?></p>
+    <p class="nota">Crie uma caixa de e-mail do domínio (ex.: <b>rdo@mtecengenharia.net</b>) em hPanel › E-mails e informe aqui o e-mail e a senha dela. Servidor da Hostinger: <b>smtp.hostinger.com</b>, porta <b>465</b>. A senha fica guardada no banco do sistema (não vai para o GitHub) e não é mostrada de novo.</p>
+    <form method="post" class="ce-form" autocomplete="off"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="acao" value="smtp_salvar">
+      <label>E-mail da caixa de envio<input name="smtp_usuario" type="email" maxlength="120" value="<?= h($sm['usuario'] ?? '') ?>" placeholder="rdo@mtecengenharia.net" required></label>
+      <label>Senha da caixa<input name="smtp_senha" type="password" maxlength="200" autocomplete="new-password" placeholder="<?= !empty($sm['senha']) ? '•••••• (deixe em branco para manter)' : '' ?>"></label>
+      <label>Nome que aparece como remetente<input name="smtp_nome" maxlength="80" value="<?= h($sm['nome'] ?? '') ?>" placeholder="<?= h(global_ler('nome_sistema', 'Núcleo de Obras')) ?>"></label>
+      <label>Servidor SMTP<input name="smtp_host" maxlength="120" value="<?= h($sm['host'] ?? 'smtp.hostinger.com') ?>"></label>
+      <label>Porta<select name="smtp_porta"><option value="465" <?= (int)($sm['porta'] ?? 465) === 465 ? 'selected' : '' ?>>465 (SSL)</option><option value="587" <?= (int)($sm['porta'] ?? 465) === 587 ? 'selected' : '' ?>>587 (STARTTLS)</option></select></label>
+      <div class="full"><button class="btn primario">Salvar e-mail de envio</button></div></form>
+    <form method="post" class="ce-form" style="margin-top:10px"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="acao" value="smtp_testar">
+      <label>Enviar um e-mail de teste para<input name="smtp_teste_para" type="email" maxlength="120" value="<?= h($eu['email'] ?? '') ?>" required></label>
+      <div class="full"><button class="btn">Enviar e-mail de teste</button></div></form>
+    <?php if ($sm): ?><form method="post" class="ce-form" style="margin-top:10px" onsubmit="return confirm('Remover o e-mail de envio? O sistema volta ao envio simples do servidor.')"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="acao" value="smtp_salvar"><input type="hidden" name="smtp_remover" value="1"><div class="full"><button class="btn">Remover e-mail de envio</button></div></form><?php endif; ?>
+  </section>
   <section class="ce-bloco"><h2>Regras de plano e assinatura</h2><p>Valem para todas as empresas clientes. Com “Exigir plano” desligado, nada é limitado (comportamento de sempre).</p>
     <form method="post" class="ce-form"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="acao" value="planos_config">
       <label class="full" style="flex-direction:row;align-items:center;gap:10px"><input type="checkbox" name="exigir_plano" value="1" <?= $pc['exigir_plano'] ? 'checked' : '' ?>> Exigir plano para criar obras e usuários e limitar as áreas</label>
