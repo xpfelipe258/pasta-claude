@@ -5,8 +5,8 @@
 require_once __DIR__ . '/sesmt_modelo.php';
 require_once __DIR__ . '/importacao.php';
 
-/** Itens que o técnico marca (OK / não conforme / não se aplica). Cada um com as NRs e o texto que vai para o relatório. */
-function insp_catalogo()
+/** Itens padrão que o técnico marca (OK / não conforme / não se aplica). Cada um com as NRs e o texto que vai para o relatório. */
+function insp_catalogo_padrao()
 {
     return [
         'equipamento' => [
@@ -40,12 +40,133 @@ function insp_catalogo()
     ];
 }
 
+function insp_cfg_ler($chave)
+{
+    $v = q_global('SELECT valor FROM obra_config WHERE obra_id = ? AND chave = ?', [sesmt_obra_id(), $chave])->fetchColumn();
+    $d = $v ? json_decode((string)$v, true) : null;
+    return is_array($d) ? $d : null;
+}
+function insp_cfg_gravar($chave, $valor)
+{
+    q_global('DELETE FROM obra_config WHERE obra_id = ? AND chave = ?', [sesmt_obra_id(), $chave]);
+    if ($valor !== null) {
+        q_global('INSERT INTO obra_config (obra_id, chave, valor) VALUES (?, ?, ?)', [sesmt_obra_id(), $chave, json_encode($valor, JSON_UNESCAPED_UNICODE)]);
+    }
+}
+
+/** Itens em uso na obra: os editados pelo administrador (Itens do checklist) ou os padrão. Item desativado some das inspeções novas,
+ *  mas continua valendo nas inspeções que já o marcaram. */
+function insp_catalogo()
+{
+    $c = insp_cfg_ler('sesmt_insp_catalogo');
+    if (!$c || (empty($c['equipamento']) && empty($c['frente']))) {
+        $c = insp_catalogo_padrao();
+    }
+    foreach (['equipamento', 'frente'] as $g) {
+        $c[$g] = array_values(array_map(function ($it) {
+            return $it + ['tit' => $it['nome'], 'txt' => $it['nome'], 'ativo' => 1, 'nr' => []];
+        }, (array)($c[$g] ?? [])));
+    }
+    return ['equipamento' => $c['equipamento'], 'frente' => $c['frente']];
+}
+
+function insp_nr_norm($t)
+{
+    if (!preg_match('/^\s*NR\s*-?\s*(\d{1,2})\s*$/i', (string)$t, $m)) {
+        return '';
+    }
+    return 'NR-' . str_pad($m[1], 2, '0', STR_PAD_LEFT);
+}
+
+/** Grava os itens editados (null = volta ao padrão). Confere nome, NRs e códigos; item novo ganha código próprio. */
+function insp_catalogo_salvar($bruto)
+{
+    if ($bruto === null) {
+        insp_cfg_gravar('sesmt_insp_catalogo', null);
+        return insp_catalogo();
+    }
+    $out = ['equipamento' => [], 'frente' => []];
+    $usados = [];
+    foreach (['equipamento' => 'eq', 'frente' => 'fr'] as $g => $pre) {
+        foreach (array_slice((array)($bruto[$g] ?? []), 0, 60) as $i => $it) {
+            if (!is_array($it)) {
+                continue;
+            }
+            $nome = insp_txt($it['nome'] ?? '', 160);
+            if (mb_strlen($nome) < 3) {
+                throw new InvalidArgumentException('Item ' . ($i + 1) . ' (' . ($g === 'frente' ? 'frente' : 'equipamento') . '): informe o nome do item.');
+            }
+            $nrs = [];
+            foreach (preg_split('/[,;\/]+/', is_array($it['nr'] ?? null) ? implode(',', $it['nr']) : (string)($it['nr'] ?? '')) as $n) {
+                if (trim($n) === '') {
+                    continue;
+                }
+                $nn = insp_nr_norm($n);
+                if ($nn === '') {
+                    throw new InvalidArgumentException('"' . $nome . '": NR inválida ("' . trim($n) . '"). Use o formato NR-11.');
+                }
+                $nrs[$nn] = 1;
+            }
+            if (!$nrs) {
+                throw new InvalidArgumentException('"' . $nome . '": informe ao menos uma NR.');
+            }
+            $k = (string)($it['k'] ?? '');
+            if (!preg_match('/^' . $pre . '_[a-z0-9_]{1,30}$/', $k) || isset($usados[$k])) {
+                $k = $pre . '_' . bin2hex(random_bytes(4));
+            }
+            $usados[$k] = 1;
+            $out[$g][] = ['k' => $k, 'tit' => insp_txt($it['tit'] ?? '', 60) ?: $nome, 'nome' => $nome, 'nr' => array_keys($nrs),
+                'txt' => insp_txt($it['txt'] ?? '', 400) ?: $nome, 'ativo' => !isset($it['ativo']) || !empty($it['ativo']) ? 1 : 0];
+        }
+    }
+    if (!$out['equipamento'] && !$out['frente']) {
+        throw new InvalidArgumentException('Deixe ao menos um item.');
+    }
+    insp_cfg_gravar('sesmt_insp_catalogo', $out);
+    return insp_catalogo();
+}
+
+/** Logo de cada empresa executante (vale para todas as inspeções dela). */
+function insp_logos()
+{
+    $l = insp_cfg_ler('sesmt_insp_logos') ?: [];
+    if (($esc = sesmt_escopo_empresa()) !== '') {
+        $l = isset($l[$esc]) ? [$esc => $l[$esc]] : [];
+    }
+    return $l;
+}
+function insp_logo_salvar($empresa, $logo)
+{
+    $esc = sesmt_escopo_empresa();
+    $emp = $esc !== '' ? $esc : sesmt_norm_empresa((string)$empresa);
+    if ($emp === '') {
+        throw new InvalidArgumentException('Informe a empresa executante antes de enviar o logo.');
+    }
+    $todas = insp_cfg_ler('sesmt_insp_logos') ?: [];
+    if ($logo === '') {
+        unset($todas[$emp]);
+    } else {
+        if (!preg_match('#^data:image/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$#', (string)$logo, $m) || strlen($m[2]) > 560000) {
+            throw new InvalidArgumentException('Logo inválido (PNG, JPG ou WEBP de até 400 KB).');
+        }
+        $info = @getimagesizefromstring((string)base64_decode($m[2]));
+        if (!$info || $info[0] > 2500 || $info[1] > 2500) {
+            throw new InvalidArgumentException('O arquivo do logo não é uma imagem válida.');
+        }
+        $todas[$emp] = (string)$logo;
+    }
+    insp_cfg_gravar('sesmt_insp_logos', $todas ?: null);
+    return insp_logos();
+}
+
 /** Descrição de cada NR no quadro resumo do relatório. */
 function insp_nrs()
 {
     return [
-        'NR-01' => 'NR-01 (GRO / PGR)', 'NR-06' => 'NR-06 (EPI)', 'NR-11' => 'NR-11 (Movimentação)', 'NR-12' => 'NR-12 (Máquinas)',
-        'NR-18' => 'NR-18 (Construção)', 'NR-21' => 'NR-21 (Céu aberto)', 'NR-23' => 'NR-23 (Incêndio)', 'NR-26' => 'NR-26 (Sinalização)', 'NR-35' => 'NR-35 (Altura)',
+        'NR-01' => 'NR-01 (GRO / PGR)', 'NR-05' => 'NR-05 (CIPA)', 'NR-06' => 'NR-06 (EPI)', 'NR-07' => 'NR-07 (PCMSO)', 'NR-10' => 'NR-10 (Eletricidade)',
+        'NR-11' => 'NR-11 (Movimentação)', 'NR-12' => 'NR-12 (Máquinas)', 'NR-17' => 'NR-17 (Ergonomia)', 'NR-18' => 'NR-18 (Construção)',
+        'NR-20' => 'NR-20 (Inflamáveis)', 'NR-21' => 'NR-21 (Céu aberto)', 'NR-23' => 'NR-23 (Incêndio)', 'NR-24' => 'NR-24 (Áreas de vivência)',
+        'NR-26' => 'NR-26 (Sinalização)', 'NR-33' => 'NR-33 (Espaço confinado)', 'NR-35' => 'NR-35 (Altura)',
     ];
 }
 
@@ -226,6 +347,8 @@ function insp_salvar(array $u, $id, $data, $empresa, array $dadosBrutos)
         throw new InvalidArgumentException('Informe a empresa executante.');
     }
     $d = insp_sanear($dadosBrutos);
+    $antes = $id ? insp_obter($id) : null;
+    $mapaAntes = $antes ? ((json_decode((string)$antes['dados'], true) ?: [])['_desvios'] ?? []) : [];
     $agora = sesmt_agora();
     $quem = (string)($u['nome'] ?? $u['login'] ?? '');
     $json = json_encode($d, JSON_UNESCAPED_UNICODE);
@@ -235,11 +358,88 @@ function insp_salvar(array $u, $id, $data, $empresa, array $dadosBrutos)
         }
         q_global('UPDATE sesmt_inspecoes SET data = ?, empresa = ?, situacao = ?, dados = ?, atualizado_por = ?, atualizado_em = ? WHERE id = ? AND obra_id = ?',
             [$data, $empresa, insp_situacao($d), $json, $quem, $agora, (int)$id, sesmt_obra_id()]);
-        return (int)$id;
+    } else {
+        q_global('INSERT INTO sesmt_inspecoes (obra_id, data, empresa, situacao, dados, criado_por, criado_em, atualizado_por, atualizado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [sesmt_obra_id(), $data, $empresa, insp_situacao($d), $json, $quem, $agora, $quem, $agora]);
+        $id = (int)bd()->lastInsertId();
     }
-    q_global('INSERT INTO sesmt_inspecoes (obra_id, data, empresa, situacao, dados, criado_por, criado_em, atualizado_por, atualizado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [sesmt_obra_id(), $data, $empresa, insp_situacao($d), $json, $quem, $agora, $quem, $agora]);
-    return (int)bd()->lastInsertId();
+    $d['_desvios'] = insp_sincronizar_desvios((int)$id, $data, $empresa, $d, (array)$mapaAntes);
+    q_global('UPDATE sesmt_inspecoes SET dados = ? WHERE id = ? AND obra_id = ?', [json_encode($d, JSON_UNESCAPED_UNICODE), (int)$id, sesmt_obra_id()]);
+    return (int)$id;
+}
+
+/** Tipo do desvio (lista do SESMT) de cada item da inspeção. */
+function insp_tipo_desvio($k)
+{
+    if (strpos($k, 'eq_') === 0) {
+        return $k === 'eq_operador' ? 'Treinamentos' : 'Máquinas';
+    }
+    $m = ['fr_epi' => 'EPI', 'fr_acessorios' => 'Ferramenta', 'fr_rigger' => 'Comportamental', 'fr_encarregado' => 'Comportamental', 'fr_dds' => 'Comportamental',
+        'fr_apr' => 'Comportamental', 'fr_rigging' => 'Comportamental', 'fr_altura' => 'EPI'];
+    return $m[$k] ?? 'Ambiente';
+}
+
+/** Cada não conformidade da inspeção vira (e se mantém) um desvio em Ocorrências › Desvios e incidentes, para contar no dashboard.
+ *  Devolve o mapa "bloco-item" → id do desvio. Item que deixou de ser não conforme tem o desvio apagado. */
+function insp_sincronizar_desvios($inspId, $data, $empresa, array $d, array $mapaAntes)
+{
+    $cat = insp_catalogo();
+    $nomes = [];
+    foreach (['equipamento', 'frente'] as $g) {
+        foreach ($cat[$g] as $it) {
+            $nomes[$it['k']] = $it['nome'];
+        }
+    }
+    $frentes = [];
+    foreach ($d['frentes'] as $f) {
+        $frentes[$f['uid']] = $f;
+    }
+    $colab = function ($nome) {
+        $nome = trim((string)$nome);
+        if ($nome === '') {
+            return null;
+        }
+        $id = q_global('SELECT id FROM sesmt_colaboradores WHERE obra_id = ? AND UPPER(TRIM(nome)) = ?', [sesmt_obra_id(), mb_strtoupper($nome, 'UTF-8')])->fetchColumn();
+        return $id ? (int)$id : null;
+    };
+    $novo = [];
+    $agora = sesmt_agora();
+    foreach (['equipamentos' => 'e', 'frentes' => 'f'] as $lista => $pre) {
+        foreach ($d[$lista] as $b) {
+            foreach ($b['itens'] as $k => $v) {
+                if (($v['st'] ?? '') !== 'nc') {
+                    continue;
+                }
+                $chave = $pre . '-' . $b['uid'] . '-' . $k;
+                $fr = $pre === 'f' ? $b : ($frentes[$b['frente'] ?? ''] ?? null);
+                $onde = $pre === 'e' ? trim(($b['nome'] ?: 'Equipamento') . ($b['prefixo'] ? ' (' . $b['prefixo'] . ')' : '')) : ($b['nome'] ?: 'Frente');
+                $desc = 'Inspeção de frentes de ' . sesmt_fmt_data($data) . ' — ' . $onde . ': ' . ($nomes[$k] ?? $k) . '.'
+                    . (($v['descricao'] ?? '') !== '' ? ' ' . $v['descricao'] : '') . (($v['hora'] ?? '') !== '' ? ' (' . $v['hora'] . ')' : '');
+                $campos = ['empresa' => $empresa, 'ocorrencia' => 'Desvio', 'descricao' => mb_substr($desc, 0, 2000), 'data' => $data,
+                    'tipo' => insp_tipo_desvio($k), 'gravidade' => !empty($v['paralisou']) ? 'Alta' : 'Média',
+                    'acoes' => ($v['acao'] ?? '') !== '' ? $v['acao'] : null, 'prazo' => $data,
+                    'conclusao' => ($v['corrigida'] ?? '') === 'sim' ? $data : null,
+                    'colaborador_id' => $fr ? $colab($fr['encarregado'] ?? '') : null];
+                $existe = isset($mapaAntes[$chave]) ? q_global('SELECT id FROM sesmt_desvios WHERE id = ? AND obra_id = ?', [(int)$mapaAntes[$chave], sesmt_obra_id()])->fetchColumn() : false;
+                if ($existe) {
+                    $sets = implode(', ', array_map(function ($c) { return "`$c` = ?"; }, array_keys($campos)));
+                    q_global("UPDATE sesmt_desvios SET $sets, atualizado_em = ? WHERE id = ? AND obra_id = ?", array_merge(array_values($campos), [$agora, (int)$existe, sesmt_obra_id()]));
+                    $novo[$chave] = (int)$existe;
+                } else {
+                    $cols = array_keys($campos);
+                    q_global('INSERT INTO sesmt_desvios (obra_id, criado_em, atualizado_em, `' . implode('`, `', $cols) . '`) VALUES (?, ?, ?' . str_repeat(', ?', count($cols)) . ')',
+                        array_merge([sesmt_obra_id(), $agora, $agora], array_values($campos)));
+                    $novo[$chave] = (int)bd()->lastInsertId();
+                }
+            }
+        }
+    }
+    foreach ($mapaAntes as $chave => $did) {
+        if (!isset($novo[$chave])) {
+            q_global('DELETE FROM sesmt_desvios WHERE id = ? AND obra_id = ?', [(int)$did, sesmt_obra_id()]);
+        }
+    }
+    return $novo;
 }
 
 function insp_fotos($inspId)
@@ -250,8 +450,11 @@ function insp_fotos($inspId)
 
 function insp_excluir($id)
 {
-    if (!insp_obter($id)) {
+    if (!($r = insp_obter($id))) {
         throw new InvalidArgumentException('Inspeção não encontrada.');
+    }
+    foreach ((array)((json_decode((string)$r['dados'], true) ?: [])['_desvios'] ?? []) as $did) {
+        q_global('DELETE FROM sesmt_desvios WHERE id = ? AND obra_id = ?', [(int)$did, sesmt_obra_id()]);
     }
     $dir = insp_dir();
     foreach (q_global('SELECT arquivo FROM sesmt_inspecao_fotos WHERE inspecao_id = ? AND obra_id = ?', [(int)$id, sesmt_obra_id()])->fetchAll(PDO::FETCH_COLUMN) as $a) {

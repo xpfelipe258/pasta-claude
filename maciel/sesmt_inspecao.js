@@ -38,7 +38,7 @@
   }
   const podeEditar = () => !!(ST.apoio && ST.apoio.pode_editar);
   const cat = g => (ST.apoio && ST.apoio.catalogo && ST.apoio.catalogo[g]) || [];
-  const itemDef = k => cat('equipamento').concat(cat('frente')).find(x => x.k === k);
+  const visiveis = (g, b) => cat(g).filter(it => it.ativo !== 0 || (b && b.itens && b.itens[it.k]));
 
   // ---------------------------------------------------------------- estilo da tela
   const css = document.createElement('style');
@@ -75,6 +75,14 @@
   #inspApp .insp-nc label.chk{flex-direction:row;align-items:center;gap:6px}
   #inspApp .insp-nc label.chk input{width:auto}
   #inspApp .insp-obs input{margin-top:2px}
+  #inspApp .insp-logo{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;border:1px dashed var(--linha-forte,#c3ccd8);border-radius:8px;padding:8px 10px}
+  #inspApp .insp-logo .rot{font-size:.76rem;font-weight:700;color:var(--fg2,#556)}
+  #inspApp .insp-logo img{max-height:46px;max-width:200px;background:#fff;border-radius:4px;padding:3px}
+  #inspApp table.insp-cat input,#inspApp table.insp-cat textarea{width:100%;box-sizing:border-box;font:inherit;font-size:.85rem;padding:5px 7px;border:1px solid var(--linha-forte,#c3ccd8);border-radius:5px;background:var(--bg,#fff);color:var(--fg,#111);min-height:0}
+  #inspApp table.insp-cat td{vertical-align:top}
+  #inspApp table.insp-cat td:nth-child(2){min-width:240px}#inspApp table.insp-cat td:nth-child(3){min-width:150px}#inspApp table.insp-cat td:nth-child(5){min-width:280px}
+  #inspApp table.insp-cat input[type=checkbox]{width:auto}
+  #inspApp table.insp-cat tr.off td{opacity:.55}
   #inspApp .insp-lnk{border:0;background:none;color:var(--fg2,#556);font-size:.76rem;padding:0;cursor:pointer;text-decoration:underline}
   #inspApp .insp-nc label.btn,#inspApp label.btn.anexar{display:inline-flex;flex-direction:row;width:auto;align-items:center;color:var(--fg,#111)}
   #inspApp .insp-fotos{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
@@ -118,7 +126,7 @@
     app.innerHTML = `
       <div class="insp-top"><div><h2 style="margin:0">Inspeção de frentes de serviço${ST.apoio.escopo ? ' — ' + esc(ST.apoio.escopo) : ''}</h2>
         <span class="nota">Marque cada item como <b>OK</b>, <b>não conforme</b> ou <b>não se aplica</b>, anexe as fotos e gere o relatório técnico de SST e liberação das frentes. O texto, a numeração das evidências e o quadro das NRs saem sozinhos.</span></div>
-        ${pe ? '<button type="button" class="btn primario" data-i="novo">+ Nova inspeção</button>' : ''}</div>
+        <div class="insp-bt">${ST.apoio.pode_catalogo ? '<button type="button" data-i="catalogo">Itens do checklist</button>' : ''}${pe ? '<button type="button" class="btn primario" data-i="novo">+ Nova inspeção</button>' : ''}</div></div>
       ${L.length ? `<div class="tabela-rolagem"><table class="insp-lista" data-sem-ferramentas><thead><tr><th>Data</th><th>Empresa executante</th><th>Título</th><th class="n">Equip.</th><th class="n">Frentes</th><th class="n">Itens OK</th><th class="n">Não conf.</th><th class="n">Fotos</th><th>Situação</th><th></th></tr></thead><tbody>
         ${L.map(r => `<tr><td>${br(r.data)}</td><td>${esc(r.empresa)}</td><td class="t">${esc(r.titulo || 'Relatório técnico de SST')}</td><td class="n">${r.equipamentos}</td><td class="n">${r.frentes}</td>
           <td class="n">${r.ok}</td><td class="n">${r.nc ? `${r.nc}${r.nc_abertas ? ` <span style="color:#b91c1c">(${r.nc_abertas} aberta${r.nc_abertas > 1 ? 's' : ''})</span>` : ' (sanada' + (r.nc > 1 ? 's' : '') + ')'}` : '0'}</td><td class="n">${r.fotos}</td>
@@ -188,6 +196,7 @@
         ${campo('Responsável técnico SESMT', 'resp_sesmt', d.resp_sesmt, ' list="inspColabLst"')}
         ${campo('Responsável técnico engenharia', 'resp_eng', d.resp_eng, ' placeholder="nome – cargo"')}
         ${campo('Título do relatório (opcional)', 'titulo', d.titulo, ' placeholder="Relatório técnico de conformidades em SST e liberação de atividades"', 'full')}
+        <div class="full insp-logo">${logoHtml(a.empresa)}</div>
       </div></section>
 
       <section class="insp-blk"><h3>2. Equipamentos de guindar <span class="nota">checklist pré-operacional de cada equipamento (NR-11 e NR-12)</span></h3>
@@ -206,6 +215,56 @@
       <div class="insp-barra"><span class="st" id="inspSt">${a.id ? 'Salvo' + (a.atualizado_em ? ' em ' + esc(br(a.atualizado_em.slice(0, 10)) + ' ' + a.atualizado_em.slice(11, 16)) : '') : (pe ? 'Preencha a data e a empresa para salvar.' : '')}</span>
         ${pe ? '<button type="button" class="btn" data-i="salvar">Salvar</button>' : ''}
         <button type="button" class="btn primario" data-i="gerar">Gerar relatório</button></div>`;
+  }
+
+  function logoDe(emp) { const L = ST.apoio.logos || {}; return L[String(emp || '').trim().toUpperCase()] || ''; }
+  function logoHtml(emp) {
+    const lg = logoDe(emp), pe = podeEditar();
+    return `<span class="rot">Logo da empresa executante na capa do relatório</span>
+      ${lg ? `<img src="${lg}" alt="logo">` : '<span class="nota">sem logo: a capa mostra o nome da obra</span>'}
+      ${pe ? `<label class="btn anexar" style="cursor:pointer">${lg ? 'Trocar logo' : 'Enviar logo'}<input type="file" accept="image/png,image/jpeg,image/webp" hidden data-logo="1"></label>${lg ? '<button type="button" class="btn" data-i="logo-tirar">Remover</button>' : ''}<span class="nota">vale para todas as inspeções desta empresa</span>` : ''}`;
+  }
+  function logoReduzir(arq) {
+    return new Promise((ok, erro) => {
+      const url = URL.createObjectURL(arq), img = new Image();
+      img.onload = () => {
+        const k = Math.min(1, 480 / img.naturalWidth, 160 / img.naturalHeight), c = document.createElement('canvas');
+        c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+        ok(c.toDataURL(arq.type === 'image/jpeg' ? 'image/jpeg' : 'image/png', 0.9));
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); erro(new Error('arquivo de imagem inválido')); };
+      img.src = url;
+    });
+  }
+  async function logoEnviar(arq) {
+    const a = ST.atual;
+    if (!String(a.empresa || '').trim()) { aviso('Informe a empresa executante antes de enviar o logo.', true); return; }
+    try {
+      const j = await api('logo', {}, { empresa: a.empresa, logo: arq ? await logoReduzir(arq) : '' });
+      ST.apoio.logos = j.logos || {}; aviso(arq ? 'Logo gravado para ' + a.empresa + '.' : 'Logo removido.'); desenharEditor();
+    } catch (e) { aviso(e.message, true); }
+  }
+
+  // ---------------------------------------------------------------- itens do checklist (editados pela gestão)
+  function desenharCatalogo() {
+    ST.atual = null;
+    const c = ST.catEd;
+    const linha = (g, it, i) => `<tr${it.ativo === 0 ? ' class="off"' : ''}><td><input type="checkbox" data-c="${g}.${i}.ativo"${it.ativo !== 0 ? ' checked' : ''} title="Ativo nas inspeções novas"></td>
+      <td><input data-c="${g}.${i}.nome" value="${esc(it.nome)}" placeholder="Item que o técnico marca"></td>
+      <td><input data-c="${g}.${i}.tit" value="${esc(it.tit || '')}" placeholder="Título curto"></td>
+      <td><input data-c="${g}.${i}.nr" value="${esc((it.nr || []).join(', '))}" placeholder="NR-11, NR-12" style="width:120px"></td>
+      <td><textarea data-c="${g}.${i}.txt" rows="2" placeholder="Texto que vai para o relatório">${esc(it.txt || '')}</textarea></td></tr>`;
+    const tab = (g, tit) => `<section class="insp-blk"><h3>${tit} <span class="nota">desmarque para tirar das inspeções novas (as já feitas continuam com o item)</span></h3>
+      <div class="tabela-rolagem"><table class="insp-cat" data-sem-ferramentas><thead><tr><th>Ativo</th><th>Item (o que o técnico verifica)</th><th>Título no relatório</th><th>NRs</th><th>Texto do relatório (quando OK)</th></tr></thead>
+      <tbody>${c[g].map((it, i) => linha(g, it, i)).join('')}</tbody></table></div>
+      <button type="button" class="btn" data-i="cat-add" data-g="${g}">+ Item</button></section>`;
+    app.innerHTML = `<div class="insp-top"><div><button type="button" class="btn" data-i="voltar-lista">← Inspeções</button></div>
+        <span class="nota">Itens do checklist desta obra. Valem para todas as empresas.</span></div>
+      ${tab('equipamento', 'Itens dos equipamentos de guindar')}${tab('frente', 'Itens das frentes de serviço')}
+      <div class="insp-barra"><span class="st">As inspeções já feitas não mudam: o relatório delas usa o texto atual dos itens.</span>
+        <button type="button" class="btn" data-i="cat-padrao">${ST.catPadrao ? 'Confirmar: voltar aos itens padrão' : 'Voltar aos itens padrão'}</button>
+        <button type="button" class="btn primario" data-i="cat-salvar">Salvar itens</button></div>`;
   }
 
   function cabBloco(tipo, b, i) {
@@ -227,7 +286,7 @@
         <label class="cp">Opera na frente<select data-p="equipamentos.${i}.frente"${ro()}><option value="">—</option>${fr.map(f => `<option value="${esc(f.uid)}"${f.uid === e.frente ? ' selected' : ''}>${esc(f.nome)}</option>`).join('')}</select></label>
       </div>
       ${fotosHtml('e-' + e.uid, '', true)}
-      <div class="insp-itens">${cat('equipamento').map(it => itemHtml('equipamentos', i, e, it, 'e')).join('')}</div></div>`;
+      <div class="insp-itens">${visiveis('equipamento', e).map(it => itemHtml('equipamentos', i, e, it, 'e')).join('')}</div></div>`;
   }
   function cartaoFrente(f, i) {
     return `<div class="insp-card" style="border-left-color:#2563eb">${cabBloco('fr', f, i)}
@@ -242,7 +301,7 @@
         <label class="cp">Hora da liberação<input type="time" data-p="frentes.${i}.hora" value="${esc(f.hora)}"${ro()}></label>
       </div>
       ${fotosHtml('f-' + f.uid, '', true)}
-      <div class="insp-itens">${cat('frente').map(it => itemHtml('frentes', i, f, it, 'f')).join('')}</div></div>`;
+      <div class="insp-itens">${visiveis('frente', f).map(it => itemHtml('frentes', i, f, it, 'f')).join('')}</div></div>`;
   }
   function itemHtml(lista, i, b, it, pre) {
     const v = b.itens[it.k] || {}, st = v.st || '', alvo = `${pre}-${b.uid}-${it.k}`, pe = podeEditar();
@@ -261,6 +320,7 @@
         <label class="chk"><input type="checkbox" data-p="${path}.paralisou"${v.paralisou ? ' checked' : ''}${ro()}> Atividade paralisada pelo SESMT</label>
         <label class="full">Ação corretiva executada<textarea data-p="${path}.acao"${ro()} placeholder="ex.: patola recolhida e dormente substituído por peça íntegra; nova inspeção pelo SESMT">${esc(v.acao || '')}</textarea></label>
         <label>Situação<select data-p="${path}.corrigida"${ro()}><option value="nao"${v.corrigida !== 'sim' ? ' selected' : ''}>Pendente — frente NÃO liberada</option><option value="sim"${v.corrigida === 'sim' ? ' selected' : ''}>Corrigida — liberada após nova inspeção</option></select></label>
+        <div class="full nota" style="color:#7f1d1d">Esta não conformidade entra sozinha em Ocorrências › Desvios e incidentes (e no dashboard), atualizada a cada gravação da inspeção.</div>
         <div class="full">${fotosHtml(alvo + '-a', 'Foto da não conformidade (antes)', false, 'a')}${fotosHtml(alvo + '-d', 'Foto da correção (depois)', false, 'd')}</div>
       </div>` : ''}
       ${st !== 'nc' && nFotos ? `<div class="insp-sub">${fotosHtml(alvo, '', true)}</div>` : ''}</div>`;
@@ -278,7 +338,7 @@
   function blocos(d) { return [...(d.equipamentos || []).map(b => ['equipamento', b]), ...(d.frentes || []).map(b => ['frente', b])]; }
   function resumo(d) {
     const r = { ok: 0, nc: 0, nc_abertas: 0, na: 0, pend: 0, aval: 0 };
-    blocos(d).forEach(([g, b]) => cat(g).forEach(it => {
+    blocos(d).forEach(([g, b]) => visiveis(g, b).forEach(it => {
       const v = b.itens[it.k] || {};
       if (!v.st) { r.pend++; return; }
       r.aval++;
@@ -349,6 +409,7 @@
   // ---------------------------------------------------------------- eventos
   app.addEventListener('input', ev => {
     const el = ev.target, a = ST.atual;
+    if (el.dataset.c && ST.catEd) { const [g, i, k] = el.dataset.c.split('.'); ST.catEd[g][+i][k] = el.type === 'checkbox' ? (el.checked ? 1 : 0) : el.value; return; }
     if (!a) return;
     if (el.dataset.a) { a[el.dataset.a] = el.value; agendar(); return; }
     if (el.dataset.p && el.type !== 'checkbox' && el.tagName !== 'SELECT') { setPath(a.dados, el.dataset.p, el.value); agendar(); }
@@ -356,6 +417,7 @@
   app.addEventListener('change', async ev => {
     const el = ev.target, a = ST.atual;
     if (!a) return;
+    if (el.dataset.logo && el.files && el.files[0]) { const f = el.files[0]; el.value = ''; await logoEnviar(f); return; }
     if (el.dataset.foto && el.files && el.files.length) { const fs = [...el.files]; el.value = ''; await enviarFotos(el.dataset.foto, fs); return; }
     if (el.dataset.p && (el.type === 'checkbox' || el.tagName === 'SELECT')) {
       setPath(a.dados, el.dataset.p, el.type === 'checkbox' ? (el.checked ? 1 : 0) : el.value);
@@ -363,7 +425,7 @@
       if (/\.corrigida$/.test(el.dataset.p) || /\.frente$/.test(el.dataset.p)) desenharEditor();
       return;
     }
-    if (el.dataset.a === 'data' || (el.dataset.p && /\.nome$/.test(el.dataset.p))) {
+    if (el.dataset.a === 'data' || el.dataset.a === 'empresa' || (el.dataset.p && /\.nome$/.test(el.dataset.p))) {
       if (el.dataset.p && /^equipamentos\.\d+\.nome$/.test(el.dataset.p)) {   // equipamento do cadastro: preenche a locadora
         const i = +el.dataset.p.split('.')[1], eq = ST.apoio.equipamentos.find(x => x.nome === el.value), b = a.dados.equipamentos[i];
         if (eq && !b.fornecedor && eq.locadora) b.fornecedor = eq.locadora;
@@ -403,6 +465,15 @@
     const i = b.dataset.i, id = +b.dataset.id || 0;
     try {
       if (i === 'novo') nova();
+      else if (i === 'catalogo') { ST.catEd = JSON.parse(JSON.stringify(ST.apoio.catalogo)); ST.catPadrao = false; desenharCatalogo(); }
+      else if (i === 'cat-add') { ST.catEd[b.dataset.g].push({ k: '', nome: '', tit: '', nr: [], txt: '', ativo: 1 }); desenharCatalogo(); }
+      else if (i === 'cat-salvar' || i === 'cat-padrao') {
+        if (i === 'cat-padrao' && !ST.catPadrao) { ST.catPadrao = true; desenharCatalogo(); return; }
+        const j = await api('catalogo', {}, i === 'cat-padrao' ? { padrao: 1 } : { catalogo: ST.catEd });
+        ST.apoio.catalogo = j.catalogo; ST.catEd = null; ST.catPadrao = false; aviso(i === 'cat-padrao' ? 'Itens padrão restaurados.' : 'Itens do checklist salvos.'); desenharLista();
+      }
+      else if (i === 'voltar-lista') { ST.catEd = null; desenharLista(); }
+      else if (i === 'logo-tirar') await logoEnviar(null);
       else if (i === 'abrir') await abrir(id);
       else if (i === 'copiar') { const j = await api('abrir', { id }); nova(normalizar(j.inspecao)); aviso('Cópia criada com os mesmos equipamentos e frentes. Marque os itens e anexe as fotos de hoje.'); }
       else if (i === 'rel') { b.disabled = true; const t = b.textContent; b.textContent = 'Montando…'; try { const j = await api('abrir', { id }); await gerarRelatorio(normalizar(j.inspecao), j.fotos || []); } finally { b.disabled = false; b.textContent = t; } }
@@ -421,7 +492,7 @@
       }
       else if (i === 'todos-ok') {
         const bl = ST.atual.dados[b.dataset.t === 'eq' ? 'equipamentos' : 'frentes'][+b.dataset.k];
-        cat(b.dataset.t === 'eq' ? 'equipamento' : 'frente').forEach(it => { if (!bl.itens[it.k] || !bl.itens[it.k].st) bl.itens[it.k] = { st: 'ok' }; });
+        visiveis(b.dataset.t === 'eq' ? 'equipamento' : 'frente').forEach(it => { if (!bl.itens[it.k] || !bl.itens[it.k].st) bl.itens[it.k] = { st: 'ok' }; });
         agendar(400); desenharEditor();
       }
       else if (i === 'gerar') {
@@ -601,7 +672,10 @@
     </style>`;
     const nomeArq = `inspecao_sst_${insp.data}_${String(insp.empresa || '').replace(/[^\w]+/g, '_')}.pdf`;
     if (P) {
-      const html = P.tplDocumento({ titulo, subtitulo, meta: `${insp.empresa} · inspeção de ${data}${d.local ? ' · ' + d.local : ''}`, corpo, css: cssRel, empresa: insp.empresa });
+      let html = P.tplDocumento({ titulo, subtitulo, meta: `${insp.empresa} · inspeção de ${data}${d.local ? ' · ' + d.local : ''}`, corpo, css: cssRel, empresa: insp.empresa });
+      const lg = logoDe(insp.empresa);
+      if (lg) html = html.replace(/(<div class="tpl-marca"><small>)Gestão(<\/small>)[\s\S]*?(<\/div>\s*<div class="tpl-marca" style="text-align:right">)/,
+        (m, a1, a2, a3) => `${a1}Executante${a2}<span class="tpl-chip"><img src="${lg}" alt="${esc(insp.empresa)}" style="height:44px;max-width:240px;display:block"></span><div class="tpl-obra-leg">${esc(String(CFG.obra || '').toUpperCase())}</div>${a3}`);
       P.reAbrirPrevia(html, nomeArq, titulo);
     } else {
       const w = window.open('', '_blank');

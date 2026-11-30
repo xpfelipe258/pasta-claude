@@ -62,8 +62,8 @@ try {
             'atualizado_por' => $r['atualizado_por'], 'atualizado_em' => $r['atualizado_em']], 'fotos' => insp_fotos($r['id'])]);
     }
     if ($acao === 'apoio') {
-        insp_resp(200, ['ok' => true, 'catalogo' => insp_catalogo(), 'nrs' => insp_nrs(), 'escopo' => sesmt_escopo_empresa(),
-            'pode_editar' => $podeEditar, 'usuario' => (string)($u['nome'] ?? '')] + insp_apoio());
+        insp_resp(200, ['ok' => true, 'catalogo' => insp_catalogo(), 'nrs' => insp_nrs(), 'escopo' => sesmt_escopo_empresa(), 'logos' => (object)insp_logos(),
+            'pode_editar' => $podeEditar, 'pode_catalogo' => $podeEditar && sesmt_escopo_empresa() === '', 'usuario' => (string)($u['nome'] ?? '')] + insp_apoio());
     }
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -84,6 +84,19 @@ try {
         $id = insp_salvar($u, (int)($c['id'] ?? 0), (string)($c['data'] ?? ''), (string)($c['empresa'] ?? ''), (array)($c['dados'] ?? []));
         $r = insp_obter($id);
         insp_resp(200, ['ok' => true, 'id' => $id, 'situacao' => $r['situacao'] ?? '', 'atualizado_em' => $r['atualizado_em'] ?? '']);
+    }
+    if ($acao === 'catalogo') {   // itens do checklist (só a gestão, não a empresa terceirizada)
+        if (sesmt_escopo_empresa() !== '') {
+            insp_resp(403, ['erro' => 'Só a gestão altera os itens do checklist.']);
+        }
+        $c = json_decode((string)file_get_contents('php://input'), true);
+        $cat = insp_catalogo_salvar(!empty($c['padrao']) ? null : (array)($c['catalogo'] ?? []));
+        registrar_global('sesmt_inspecao_itens', ['obra' => sesmt_obra_id(), 'padrao' => !empty($c['padrao'])]);
+        insp_resp(200, ['ok' => true, 'catalogo' => $cat]);
+    }
+    if ($acao === 'logo') {
+        $c = json_decode((string)file_get_contents('php://input'), true) ?: [];
+        insp_resp(200, ['ok' => true, 'logos' => (object)insp_logo_salvar((string)($c['empresa'] ?? ''), (string)($c['logo'] ?? ''))]);
     }
     if ($acao === 'excluir') {
         insp_excluir((int)($_GET['id'] ?? 0));
