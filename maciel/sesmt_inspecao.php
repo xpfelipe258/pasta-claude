@@ -57,7 +57,7 @@ try {
         if (!$r) {
             insp_resp(404, ['erro' => 'Inspeção não encontrada.']);
         }
-        insp_resp(200, ['ok' => true, 'inspecao' => ['id' => (int)$r['id'], 'data' => $r['data'], 'empresa' => $r['empresa'], 'situacao' => $r['situacao'],
+        insp_resp(200, ['ok' => true, 'inspecao' => ['id' => (int)$r['id'], 'codigo' => (string)($r['codigo'] ?? ''), 'data' => $r['data'], 'empresa' => $r['empresa'], 'situacao' => $r['situacao'],
             'dados' => json_decode((string)$r['dados'], true) ?: [], 'criado_por' => $r['criado_por'], 'criado_em' => $r['criado_em'],
             'atualizado_por' => $r['atualizado_por'], 'atualizado_em' => $r['atualizado_em']], 'fotos' => insp_fotos($r['id'])]);
     }
@@ -83,7 +83,7 @@ try {
         }
         $id = insp_salvar($u, (int)($c['id'] ?? 0), (string)($c['data'] ?? ''), (string)($c['empresa'] ?? ''), (array)($c['dados'] ?? []));
         $r = insp_obter($id);
-        insp_resp(200, ['ok' => true, 'id' => $id, 'situacao' => $r['situacao'] ?? '', 'atualizado_em' => $r['atualizado_em'] ?? '']);
+        insp_resp(200, ['ok' => true, 'id' => $id, 'codigo' => (string)($r['codigo'] ?? ''), 'situacao' => $r['situacao'] ?? '', 'atualizado_em' => $r['atualizado_em'] ?? '']);
     }
     if ($acao === 'catalogo') {   // itens do checklist (só a gestão, não a empresa terceirizada)
         if (sesmt_escopo_empresa() !== '') {

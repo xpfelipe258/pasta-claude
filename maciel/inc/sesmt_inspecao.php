@@ -250,6 +250,29 @@ function insp_garantir()
         $pdo->exec('CREATE INDEX IF NOT EXISTS idx_sesmt_insp_obra ON sesmt_inspecoes (obra_id)');
         $pdo->exec('CREATE INDEX IF NOT EXISTS idx_sesmt_inspf_insp ON sesmt_inspecao_fotos (inspecao_id)');
     }
+    // código da inspeção (INSP-AAAA-NNNN): criado na primeira gravação, nunca muda nem é reaproveitado
+    try {
+        $pdo->query('SELECT codigo FROM sesmt_inspecoes WHERE 1 = 0');
+    } catch (Throwable $e) {
+        $pdo->exec('ALTER TABLE sesmt_inspecoes ADD COLUMN codigo VARCHAR(20) NULL');
+        $pdo->exec($driver === 'sqlite' ? 'CREATE UNIQUE INDEX IF NOT EXISTS idx_sesmt_insp_cod ON sesmt_inspecoes (obra_id, codigo)'
+            : 'ALTER TABLE sesmt_inspecoes ADD UNIQUE KEY idx_sesmt_insp_cod (obra_id, codigo)');
+    }
+    $sem = $pdo->query('SELECT id, obra_id, criado_em, data FROM sesmt_inspecoes WHERE codigo IS NULL OR codigo = \'\' ORDER BY criado_em, id')->fetchAll();
+    foreach ($sem as $r) {   // as que já existiam ganham o código na ordem em que foram criadas
+        $ano = substr((string)($r['criado_em'] ?: $r['data'] ?: sesmt_agora()), 0, 4);
+        q_global('UPDATE sesmt_inspecoes SET codigo = ? WHERE id = ?', [insp_proximo_codigo((int)$r['obra_id'], $ano), (int)$r['id']]);
+    }
+}
+
+/** Próximo código livre da obra no ano: INSP-2026-0001, 0002… */
+function insp_proximo_codigo($obraId, $ano)
+{
+    $max = 0;
+    foreach (q_global('SELECT codigo FROM sesmt_inspecoes WHERE obra_id = ? AND codigo LIKE ?', [(int)$obraId, 'INSP-' . $ano . '-%'])->fetchAll() as $r) {
+        $max = max($max, (int)substr((string)$r['codigo'], 10));
+    }
+    return sprintf('INSP-%s-%04d', $ano, $max + 1);
 }
 
 function insp_dir()
@@ -284,7 +307,7 @@ function insp_listar()
     foreach (q_global($sql, $p)->fetchAll() as $r) {
         $d = json_decode((string)$r['dados'], true) ?: [];
         $res = insp_resumo($d);
-        $out[] = ['id' => (int)$r['id'], 'data' => $r['data'], 'empresa' => $r['empresa'], 'situacao' => $r['situacao'], 'fotos' => (int)$r['fotos'],
+        $out[] = ['id' => (int)$r['id'], 'codigo' => (string)($r['codigo'] ?? ''), 'data' => $r['data'], 'empresa' => $r['empresa'], 'situacao' => $r['situacao'], 'fotos' => (int)$r['fotos'],
             'titulo' => (string)($d['titulo'] ?? ''), 'equipamentos' => $res['equipamentos'], 'frentes' => $res['frentes'], 'ok' => $res['ok'],
             'nc' => $res['nc'], 'nc_abertas' => $res['nc_abertas'], 'avaliados' => $res['avaliados'], 'criado_por' => $r['criado_por'], 'atualizado_em' => $r['atualizado_em']];
     }
@@ -431,8 +454,17 @@ function insp_salvar(array $u, $id, $data, $empresa, array $dadosBrutos)
         q_global('UPDATE sesmt_inspecoes SET data = ?, empresa = ?, situacao = ?, dados = ?, atualizado_por = ?, atualizado_em = ? WHERE id = ? AND obra_id = ?',
             [$data, $empresa, insp_situacao($d), $json, $quem, $agora, (int)$id, sesmt_obra_id()]);
     } else {
-        q_global('INSERT INTO sesmt_inspecoes (obra_id, data, empresa, situacao, dados, criado_por, criado_em, atualizado_por, atualizado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            [sesmt_obra_id(), $data, $empresa, insp_situacao($d), $json, $quem, $agora, $quem, $agora]);
+        for ($t = 0; ; $t++) {   // o índice único (obra, código) impede código repetido se duas pessoas criarem ao mesmo tempo
+            try {
+                q_global('INSERT INTO sesmt_inspecoes (obra_id, codigo, data, empresa, situacao, dados, criado_por, criado_em, atualizado_por, atualizado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                    [sesmt_obra_id(), insp_proximo_codigo(sesmt_obra_id(), substr($agora, 0, 4)), $data, $empresa, insp_situacao($d), $json, $quem, $agora, $quem, $agora]);
+                break;
+            } catch (PDOException $e) {
+                if ($t >= 4) {
+                    throw $e;
+                }
+            }
+        }
         $id = (int)bd()->lastInsertId();
     }
     insp_padrao_gravar(['resp_sesmt' => $d['resp_sesmt'], 'resp_eng' => $d['resp_eng'], 'empresa' => $empresa, 'apoio' => $d['apoio'] ?? '']);

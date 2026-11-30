@@ -57,6 +57,7 @@
   #inspApp .insp-card{border:1px solid var(--linha,#d8dee6);border-left:5px solid var(--marca,#d97706);border-radius:8px;padding:10px 12px;margin:0 0 12px;background:var(--bg,#fff)}
   #inspApp .insp-card-cab{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;justify-content:space-between;margin-bottom:8px}
   #inspApp .insp-card-cab b{font-size:.98rem}
+  #inspApp .insp-cod{font-family:ui-monospace,Consolas,monospace;color:var(--azul,#1f3a68);white-space:nowrap;margin-left:6px}
   #inspApp .insp-itens{margin-top:10px;border-top:1px dashed var(--linha,#d8dee6)}
   #inspApp .insp-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center;padding:8px 0;border-bottom:1px dashed var(--linha,#e2e8f0)}
   #inspApp .insp-item .nome{font-size:.9rem}
@@ -133,8 +134,8 @@
       <div class="insp-top"><div><h2 style="margin:0">Inspeção de frentes de serviço${ST.apoio.escopo ? ' — ' + esc(ST.apoio.escopo) : ''}</h2>
         <span class="nota">Marque cada item como <b>OK</b>, <b>não conforme</b> ou <b>não se aplica</b>, anexe as fotos e gere o relatório técnico de SST e liberação das frentes. O texto, a numeração das evidências e o quadro das NRs saem sozinhos.</span></div>
         <div class="insp-bt">${ST.apoio.pode_catalogo ? '<button type="button" data-i="catalogo">Itens do checklist</button>' : ''}${pe ? '<button type="button" class="btn primario" data-i="novo">+ Nova inspeção</button>' : ''}</div></div>
-      ${L.length ? `<div class="tabela-rolagem"><table class="insp-lista" data-sem-ferramentas><thead><tr><th>Data</th><th>Empresa executante</th><th>Título</th><th class="n">Equip.</th><th class="n">Frentes</th><th class="n">Itens OK</th><th class="n">Não conf.</th><th class="n">Fotos</th><th>Situação</th><th></th></tr></thead><tbody>
-        ${L.map(r => `<tr><td>${br(r.data)}</td><td>${esc(r.empresa)}</td><td class="t">${esc(r.titulo || 'Relatório técnico de SST')}</td><td class="n">${r.equipamentos}</td><td class="n">${r.frentes}</td>
+      ${L.length ? `<div class="tabela-rolagem"><table class="insp-lista" data-sem-ferramentas><thead><tr><th>Código</th><th>Data</th><th>Empresa executante</th><th>Título</th><th class="n">Equip.</th><th class="n">Frentes</th><th class="n">Itens OK</th><th class="n">Não conf.</th><th class="n">Fotos</th><th>Situação</th><th></th></tr></thead><tbody>
+        ${L.map(r => `<tr><td><b class="insp-cod">${esc(r.codigo || '—')}</b></td><td>${br(r.data)}</td><td>${esc(r.empresa)}</td><td class="t">${esc(r.titulo || 'Relatório técnico de SST')}</td><td class="n">${r.equipamentos}</td><td class="n">${r.frentes}</td>
           <td class="n">${r.ok}</td><td class="n">${r.nc ? `${r.nc}${r.nc_abertas ? ` <span style="color:#b91c1c">(${r.nc_abertas} aberta${r.nc_abertas > 1 ? 's' : ''})</span>` : ' (sanada' + (r.nc > 1 ? 's' : '') + ')'}` : '0'}</td><td class="n">${r.fotos}</td>
           <td><span class="insp-sit ${esc(r.situacao)}">${SIT[r.situacao] || esc(r.situacao)}</span></td>
           <td><button type="button" class="btn" data-i="abrir" data-id="${r.id}">${pe ? 'Abrir' : 'Ver'}</button> <button type="button" class="btn" data-i="rel" data-id="${r.id}">Relatório</button>
@@ -153,7 +154,7 @@
       d.observacoes = '';
     }
     ST.atual = {
-      id: 0, data: CFG.hoje, empresa: base ? base.empresa : (ST.apoio.escopo || padrao().empresa || ''), situacao: 'rascunho',
+      id: 0, codigo: '', data: CFG.hoje, empresa: base ? base.empresa : (ST.apoio.escopo || padrao().empresa || ''), situacao: 'rascunho',
       dados: Object.assign({ titulo: '', subtitulo: '', apoio: padrao().apoio || '', contratante: capa().cliente_nome || CFG.cliente || '', local: '',
         resp_sesmt: ultimoResp('sesmt'), resp_eng: ultimoResp('eng'), observacoes: '',
         equipamentos: [blocoEquip()], frentes: [blocoFrente(1)] }, d)
@@ -189,7 +190,7 @@
     const a = ST.atual, d = a.dados, pe = podeEditar();
     const res = resumo(d);
     app.innerHTML = `${datalists()}
-      <div class="insp-top"><div><button type="button" class="btn" data-i="voltar">← Inspeções</button></div>
+      <div class="insp-top"><div><button type="button" class="btn" data-i="voltar">← Inspeções</button> <b class="insp-cod" id="inspCod">${a.codigo ? esc(a.codigo) : 'código gerado ao salvar'}</b></div>
         <div class="insp-res"><span><b>${res.ok}</b> OK</span><span><b style="color:${res.nc ? '#b91c1c' : 'inherit'}">${res.nc}</b> não conforme${res.nc !== 1 ? 's' : ''}${res.nc ? ` (${res.nc_abertas} aberta${res.nc_abertas !== 1 ? 's' : ''})` : ''}</span><span><b>${res.na}</b> não se aplica</span><span><b>${res.pend}</b> sem marcar</span><span><b>${ST.fotos.length}</b> foto${ST.fotos.length !== 1 ? 's' : ''}</span>
           <span class="insp-sit ${situacaoDe(d)}">${SIT[situacaoDe(d)]}</span></div></div>
 
@@ -392,6 +393,7 @@
     try {
       const j = await p;
       a.id = j.id; a.situacao = j.situacao; a.atualizado_em = j.atualizado_em; ST.sujo = false;
+      if (j.codigo && a.codigo !== j.codigo) { a.codigo = j.codigo; const c = document.getElementById('inspCod'); if (c) c.textContent = j.codigo; }
       const pd = ST.apoio.padrao = Object.assign({}, padrao());   // igual ao servidor: o preenchido vira o padrão das próximas
       [['resp_sesmt', a.dados.resp_sesmt], ['resp_eng', a.dados.resp_eng], ['empresa', a.empresa], ['apoio', a.dados.apoio]].forEach(([k, v]) => { if (String(v || '').trim()) pd[k] = v; });
       const s = document.getElementById('inspSt'); if (s) s.textContent = 'Salvo em ' + br(j.atualizado_em.slice(0, 10)) + ' ' + j.atualizado_em.slice(11, 16);
@@ -619,6 +621,7 @@
 
     // ---- ficha
     const ficha = [
+      ['Código da inspeção', insp.codigo],
       ['Empresa executante', insp.empresa + (d.apoio ? ` (apoio operacional: ${d.apoio})` : '')],
       ['Contratante / fiscalização', d.contratante],
       ['Local', d.local],
@@ -694,7 +697,8 @@
     // ---- encerramento
     corpo += `<h2>${s++}. Encerramento e validação técnica</h2><p>${eqs.length ? `Atestamos que ${eqs.length > 1 ? 'os ' + dois(eqs.length) + ' (' + extenso(eqs.length) + ') equipamentos mobilizados foram submetidos' : 'o equipamento mobilizado foi submetido'} às inspeções pré-operacionais em ${data}` : `Atestamos que as frentes de serviço foram inspecionadas em ${data}`}${sanadas.length ? `, tendo sido sanada${sanadas.length > 1 ? 's' : ''} de imediato ${sanadas.length > 1 ? 'as ' + sanadas.length + ' não conformidades identificadas' : 'a não conformidade identificada'} (${esc(lista(sanadas.map(n => minusc(n.it.nome))))})` : ''}${frs.some(f => (f.itens.fr_isolamento || {}).st === 'ok' || (f.itens.fr_sinalizacao || {}).st === 'ok') ? ' e verificadas as barreiras de isolamento e sinalização' : ''}${abertas.length ? `. <span class="in-vm">Permanece${abertas.length > 1 ? 'm' : ''} pendente${abertas.length > 1 ? 's' : ''} ${abertas.length} não conformidade${abertas.length > 1 ? 's' : ''} (${esc(lista(abertas.map(n => minusc(n.it.nome))))}); as frentes afetadas ficam NÃO LIBERADAS até a correção e nova inspeção pelo SESMT.</span>` : res.aval ? ', encontrando-se as frentes de serviço devidamente liberadas para execução segura.' : '.'}</p>
       ${d.observacoes ? `<p>${esc(d.observacoes).replace(/\n/g, '<br>')}</p>` : ''}
-      <div class="in-ass">${[d.resp_sesmt || 'Responsável técnico SESMT', d.resp_eng || 'Responsável técnico engenharia'].map(n => `<div><span></span>${esc(n)}</div>`).join('')}</div>`;
+      <div class="in-ass">${[d.resp_sesmt || 'Responsável técnico SESMT', d.resp_eng || 'Responsável técnico engenharia'].map(n => `<div><span></span>${esc(n)}</div>`).join('')}</div>
+      ${insp.codigo ? `<p style="text-align:center;font-size:10.5px;color:#475569;margin-top:14px">Relatório de inspeção <b>${esc(insp.codigo)}</b> · gravado no sistema${insp.criado_em ? ' em ' + esc(br(String(insp.criado_em).slice(0, 10))) : ''}</p>` : ''}`;
 
     const titulo = d.titulo || 'Relatório técnico de conformidades em SST e liberação de atividades';
     const subtitulo = d.subtitulo || `Inspeção pré-operacional${eqs.length ? ` de ${dois(eqs.length)} equipamento${eqs.length > 1 ? 's' : ''}` : ''}${ncs.length ? ', intervenção preventiva' : ''} e liberação de frentes – Normas Regulamentadoras (MTE)`;
@@ -719,9 +723,9 @@
       .in-ass{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin:46px 10px 10px}
       .in-ass div{text-align:center;font-size:11px;font-weight:700;color:#334155}.in-ass span{display:block;border-top:1px solid #334155;margin-bottom:6px}
     </style>`;
-    const nomeArq = `inspecao_sst_${insp.data}_${String(insp.empresa || '').replace(/[^\w]+/g, '_')}.pdf`;
+    const nomeArq = `${insp.codigo ? insp.codigo + '_' : 'inspecao_sst_'}${insp.data}_${String(insp.empresa || '').replace(/[^\w]+/g, '_')}.html`;
     if (P) {
-      let html = P.tplDocumento({ titulo, subtitulo, meta: `Inspeção de ${data} · empresa executante: ${insp.empresa}${d.local ? ' · ' + d.local : ''}`, corpo, css: cssRel });
+      let html = P.tplDocumento({ titulo, subtitulo, meta: `${insp.codigo ? insp.codigo + ' · ' : ''}Inspeção de ${data} · empresa executante: ${insp.empresa}${d.local ? ' · ' + d.local : ''}`, corpo, css: cssRel });
       // capa: gestão = Rótula; cliente = o definido na tela (logo ou nome), para todas as inspeções da obra
       const cp = capa();
       // nome em SVG: o gerador de PDF pinta as marcas da capa como imagem (texto solto no chip some no PDF)
@@ -741,7 +745,7 @@
     } else {
       const w = window.open('', '_blank');
       if (!w) { aviso('Permita as janelas deste site para ver o relatório.', true); return; }
-      w.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(titulo)}</title>${cssRel}</head><body style="font-family:Arial,sans-serif;max-width:1000px;margin:20px auto"><h1>${esc(titulo)}</h1><p>${esc(subtitulo)}</p>${corpo}</body></html>`);
+      w.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(titulo)}</title>${cssRel}</head><body style="font-family:Arial,sans-serif;max-width:1000px;margin:20px auto"><h1>${esc(titulo)}</h1><p>${esc((insp.codigo ? insp.codigo + ' · ' : '') + subtitulo)}</p>${corpo}</body></html>`);
       w.document.close();
     }
   }
