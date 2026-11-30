@@ -177,7 +177,7 @@ const TUT_TOPICOS = [
       { t: 'Abra SESMT GERAL › Ocorrências e clique na sub-aba "Inspeção de frentes". Depois clique em "+ Nova inspeção".' },
       { t: 'Preencha a data, a empresa executante, o contratante e o local. Tudo é salvo sozinho enquanto você digita.' },
       { t: 'Escolha o responsável técnico do SESMT e o da engenharia nas listas. Se o nome não estiver lá, use "+ Cadastrar novo…": ele fica salvo e toda inspeção nova já vem com os últimos responsáveis, a empresa executante e o apoio usados (em qualquer computador ou celular); é só trocar se mudar. A gestão tira nomes da lista em "Itens do checklist".' },
-      { t: 'Capa do relatório: a gestão é a Rótula; informe o nome do cliente (ex.: LYON) e, se quiser, envie o logo dele. Vale para todas as inspeções da obra.' },
+      { t: 'Capa do relatório: a gestão é a Rótula e o cliente usa o mesmo logo do RDO (o logo cadastrado nos dados da obra). Só se a obra não tiver logo, informe o nome do cliente (ex.: LYON) ou envie o logo aqui. Vale para todas as inspeções da obra.' },
       { t: 'Em cada equipamento de guindar, escolha o equipamento na lista (são os cadastrados em Consumo › Equipamentos; a locadora vem junto), informe o prefixo e marque os itens do checklist. "Marcar restantes como OK" marca de uma vez o que ainda está em branco.' },
       { t: 'Em cada frente de serviço, informe o encarregado, o operador e o rigger e marque os itens: isolamento, sinalização, rigging, EPI, trabalho em altura…' },
       { t: 'Item com problema: clique em "Não conf.", escreva o que foi encontrado e a ação corretiva, anexe a foto do ANTES e a do DEPOIS e escolha a situação. Pendente deixa a frente NÃO LIBERADA.' },

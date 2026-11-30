@@ -62,7 +62,7 @@ try {
             'atualizado_por' => $r['atualizado_por'], 'atualizado_em' => $r['atualizado_em']], 'fotos' => insp_fotos($r['id'])]);
     }
     if ($acao === 'apoio') {
-        insp_resp(200, ['ok' => true, 'catalogo' => insp_catalogo(), 'nrs' => insp_nrs(), 'escopo' => sesmt_escopo_empresa(), 'capa' => insp_capa(), 'responsaveis' => insp_responsaveis(), 'padrao' => insp_padrao(),
+        insp_resp(200, ['ok' => true, 'catalogo' => insp_catalogo(), 'nrs' => insp_nrs(), 'escopo' => sesmt_escopo_empresa(), 'capa' => insp_capa(), 'obra_logo' => insp_obra_logo(), 'responsaveis' => insp_responsaveis(), 'padrao' => insp_padrao(),
             'pode_editar' => $podeEditar, 'pode_catalogo' => $podeEditar && sesmt_escopo_empresa() === '', 'usuario' => (string)($u['nome'] ?? '')] + insp_apoio());
     }
 

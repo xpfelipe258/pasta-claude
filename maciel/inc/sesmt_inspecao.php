@@ -158,6 +158,22 @@ function insp_capa_salvar(array $bruto)
     return insp_capa();
 }
 
+/** Logo do cliente cadastrado na obra (o mesmo do lado "Cliente" da capa do RDO e dos demais relatórios); vazio se a obra não tem. */
+function insp_obra_logo()
+{
+    foreach (array_unique([(int)obra_atual_id(), (int)sesmt_obra_id()]) as $id) {
+        try {
+            $l = (string)q_global('SELECT logo FROM obras WHERE id = ?', [$id])->fetchColumn();
+        } catch (Throwable $e) {
+            $l = '';
+        }
+        if (preg_match('#^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$#', $l)) {
+            return $l;
+        }
+    }
+    return '';
+}
+
 /** Responsáveis técnicos cadastrados para escolher na inspeção: SESMT e engenharia (listas separadas, da obra). */
 function insp_responsaveis()
 {

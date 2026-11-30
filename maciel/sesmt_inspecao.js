@@ -242,8 +242,11 @@
     return `<label class="cp">${rot}<select data-resp="${t}"${ro()}><option value="">Selecione…</option>${l.map(n => `<option value="${esc(n)}"${n === val ? ' selected' : ''}>${esc(n)}</option>`).join('')}${fora}${pe ? '<option value="__novo">+ Cadastrar novo…</option>' : ''}</select>
       ${ST.respNovo === t ? `<span class="insp-respnovo"><input data-rn="nome" placeholder="Nome" autocomplete="off"><input data-rn="cargo" value="${esc(RESP[t].cargo)}" placeholder="Cargo / registro"><button type="button" class="btn primario" data-i="resp-salvar" data-t="${t}">Salvar</button><button type="button" class="btn" data-i="resp-cancelar">Cancelar</button></span>` : ''}</label>`;
   }
+  const logoCliente = () => ST.apoio.obra_logo || capa().cliente_logo || '';   // o logo da obra (o mesmo do RDO) manda; sem ele, o enviado aqui
   function capaHtml() {
     const c = capa(), ed = !!ST.apoio.pode_catalogo;
+    if (ST.apoio.obra_logo) return `<span class="rot">Capa do relatório</span><span class="nota">Gestão: <b>RÓTULA</b></span><span class="nota">Cliente:</span>
+      <img src="${ST.apoio.obra_logo}" alt="logo do cliente"><span class="nota">o mesmo logo do RDO e dos demais relatórios (cadastrado nos dados da obra)</span>`;
     return `<span class="rot">Capa do relatório</span><span class="nota">Gestão: <b>RÓTULA</b></span><span class="nota">Cliente:</span>
       ${ed ? `<input data-capa="cliente_nome" value="${esc(c.cliente_nome)}" placeholder="ex.: LYON" style="width:150px">` : `<b>${esc(c.cliente_nome || '—')}</b>`}
       ${c.cliente_logo ? `<img src="${c.cliente_logo}" alt="logo do cliente">` : '<span class="nota">sem logo do cliente (a capa mostra o nome)</span>'}
@@ -733,14 +736,16 @@
         return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="34" viewBox="0 0 ${w} 34" style="display:block"><text x="6" y="25" font-family="Arial, Helvetica, sans-serif" font-weight="800" font-size="21" letter-spacing="1" fill="#1f3a68">${esc(n)}</text></svg>`; };
       if (!(typeof P.tplObraNova === 'function' && P.tplObraNova())) {   // obra da Rótula: a gestão é a Rótula (logo do sistema; sem ele, o desenho padrão)
         const png = await logoRotula();
-        let rot = png ? `<img src="${png}" alt="Rótula" style="height:44px;display:block">` : (typeof P.tplLogoCliente === 'function' ? P.tplLogoCliente() : '');
+        let rot = png ? `<img src="${png}" alt="Rótula" style="height:44px;display:block">` : '';
+        if (!rot) { try { rot = P.eval('typeof tplLogo === "function" ? tplLogo("rotula") : ""') || ''; } catch { rot = ''; } }   // o desenho da Rótula do próprio sistema (const do quadro principal)
         if (!rot || /alt="Cliente"/.test(rot)) rot = nomeChip('RÓTULA');
         html = html.replace(/(<div class="tpl-marca"><small>Gestão<\/small>)[\s\S]*?(<\/div>\s*<div class="tpl-marca" style="text-align:right">)/,
           (m, a1, a2) => `${a1}<span class="tpl-chip">${rot}</span><div class="tpl-obra-leg">${esc(String(CFG.obra || '').toUpperCase())}</div>${a2}`);
       }
-      if (cp.cliente_logo || cp.cliente_nome)
+      const lg = logoCliente();
+      if (lg || cp.cliente_nome)
         html = html.replace(/(<div class="tpl-marca" style="text-align:right"><small>Cliente<\/small><span class="tpl-chip">)[\s\S]*?(<\/span><\/div>\s*<\/div>\s*<div class="tpl-titulos">)/,
-          (m, a1, a2) => a1 + (cp.cliente_logo ? `<img src="${cp.cliente_logo}" alt="${esc(cp.cliente_nome || 'Cliente')}" style="height:44px;max-width:240px;display:block">` : nomeChip(cp.cliente_nome)) + a2);
+          (m, a1, a2) => a1 + (lg ? `<img src="${lg}" alt="${esc(cp.cliente_nome || 'Cliente')}" style="height:44px;max-width:240px;display:block">` : nomeChip(cp.cliente_nome)) + a2);
       P.reAbrirPrevia(html, nomeArq, titulo);
     } else {
       const w = window.open('', '_blank');
