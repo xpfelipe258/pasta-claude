@@ -126,37 +126,36 @@ function insp_catalogo_salvar($bruto)
     return insp_catalogo();
 }
 
-/** Logo de cada empresa executante (vale para todas as inspeções dela). */
-function insp_logos()
+/** Capa do relatório (vale para todas as inspeções da obra): a Rótula faz a gestão e o cliente vem daqui (nome e logo). */
+function insp_capa()
 {
-    $l = insp_cfg_ler('sesmt_insp_logos') ?: [];
-    if (($esc = sesmt_escopo_empresa()) !== '') {
-        $l = isset($l[$esc]) ? [$esc => $l[$esc]] : [];
-    }
-    return $l;
+    $c = insp_cfg_ler('sesmt_insp_capa') ?: [];
+    return ['cliente_nome' => (string)($c['cliente_nome'] ?? ''), 'cliente_logo' => (string)($c['cliente_logo'] ?? '')];
 }
-function insp_logo_salvar($empresa, $logo)
+function insp_capa_salvar(array $bruto)
 {
-    $esc = sesmt_escopo_empresa();
-    $emp = $esc !== '' ? $esc : sesmt_norm_empresa((string)$empresa);
-    if ($emp === '') {
-        throw new InvalidArgumentException('Informe a empresa executante antes de enviar o logo.');
+    if (sesmt_escopo_empresa() !== '') {
+        throw new InvalidArgumentException('Só a gestão altera a capa do relatório.');
     }
-    $todas = insp_cfg_ler('sesmt_insp_logos') ?: [];
-    if ($logo === '') {
-        unset($todas[$emp]);
-    } else {
-        if (!preg_match('#^data:image/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$#', (string)$logo, $m) || strlen($m[2]) > 560000) {
-            throw new InvalidArgumentException('Logo inválido (PNG, JPG ou WEBP de até 400 KB).');
-        }
-        $info = @getimagesizefromstring((string)base64_decode($m[2]));
-        if (!$info || $info[0] > 2500 || $info[1] > 2500) {
-            throw new InvalidArgumentException('O arquivo do logo não é uma imagem válida.');
-        }
-        $todas[$emp] = (string)$logo;
+    $c = insp_capa();
+    if (array_key_exists('cliente_nome', $bruto)) {
+        $c['cliente_nome'] = insp_txt($bruto['cliente_nome'], 80);
     }
-    insp_cfg_gravar('sesmt_insp_logos', $todas ?: null);
-    return insp_logos();
+    if (array_key_exists('cliente_logo', $bruto)) {
+        $logo = (string)$bruto['cliente_logo'];
+        if ($logo !== '') {
+            if (!preg_match('#^data:image/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$#', $logo, $m) || strlen($m[2]) > 560000) {
+                throw new InvalidArgumentException('Logo inválido (PNG, JPG ou WEBP de até 400 KB).');
+            }
+            $info = @getimagesizefromstring((string)base64_decode($m[2]));
+            if (!$info || $info[0] > 2500 || $info[1] > 2500) {
+                throw new InvalidArgumentException('O arquivo do logo não é uma imagem válida.');
+            }
+        }
+        $c['cliente_logo'] = $logo;
+    }
+    insp_cfg_gravar('sesmt_insp_capa', ($c['cliente_nome'] !== '' || $c['cliente_logo'] !== '') ? $c : null);
+    return insp_capa();
 }
 
 /** Descrição de cada NR no quadro resumo do relatório. */
@@ -347,6 +346,12 @@ function insp_salvar(array $u, $id, $data, $empresa, array $dadosBrutos)
         throw new InvalidArgumentException('Informe a empresa executante.');
     }
     $d = insp_sanear($dadosBrutos);
+    $cadastro = array_map(function ($e) { return mb_strtoupper(trim($e['nome']), 'UTF-8'); }, insp_apoio()['equipamentos']);
+    foreach ($d['equipamentos'] as $e) {
+        if ($e['nome'] !== '' && !in_array(mb_strtoupper(trim($e['nome']), 'UTF-8'), $cadastro, true)) {
+            throw new InvalidArgumentException('O equipamento "' . $e['nome'] . '" não está cadastrado (ou está desmobilizado) em Consumo › Equipamentos.');
+        }
+    }
     $antes = $id ? insp_obter($id) : null;
     $mapaAntes = $antes ? ((json_decode((string)$antes['dados'], true) ?: [])['_desvios'] ?? []) : [];
     $agora = sesmt_agora();

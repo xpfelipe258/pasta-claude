@@ -77,6 +77,7 @@
   #inspApp .insp-obs input{margin-top:2px}
   #inspApp .insp-logo{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;border:1px dashed var(--linha-forte,#c3ccd8);border-radius:8px;padding:8px 10px}
   #inspApp .insp-logo .rot{font-size:.76rem;font-weight:700;color:var(--fg2,#556)}
+  #inspApp .insp-logo input{font:inherit;font-size:.9rem;padding:6px 8px;border:1px solid var(--linha-forte,#c3ccd8);border-radius:6px;background:var(--bg,#fff);color:var(--fg,#111)}
   #inspApp .insp-logo img{max-height:46px;max-width:200px;background:#fff;border-radius:4px;padding:3px}
   #inspApp table.insp-cat input,#inspApp table.insp-cat textarea{width:100%;box-sizing:border-box;font:inherit;font-size:.85rem;padding:5px 7px;border:1px solid var(--linha-forte,#c3ccd8);border-radius:5px;background:var(--bg,#fff);color:var(--fg,#111);min-height:0}
   #inspApp table.insp-cat td{vertical-align:top}
@@ -148,7 +149,7 @@
     }
     ST.atual = {
       id: 0, data: CFG.hoje, empresa: base ? base.empresa : (ST.apoio.escopo || ''), situacao: 'rascunho',
-      dados: Object.assign({ titulo: '', subtitulo: '', apoio: '', contratante: CFG.cliente ? CFG.cliente + ' – ' + CFG.obra : CFG.obra, local: '',
+      dados: Object.assign({ titulo: '', subtitulo: '', apoio: '', contratante: capa().cliente_nome || CFG.cliente || '', local: '',
         resp_sesmt: ST.apoio.usuario ? ST.apoio.usuario + ' – Técnico em Segurança do Trabalho (SESMT)' : '', resp_eng: '', observacoes: '',
         equipamentos: [blocoEquip()], frentes: [blocoFrente(1)] }, d)
     };
@@ -196,10 +197,11 @@
         ${campo('Responsável técnico SESMT', 'resp_sesmt', d.resp_sesmt, ' list="inspColabLst"')}
         ${campo('Responsável técnico engenharia', 'resp_eng', d.resp_eng, ' placeholder="nome – cargo"')}
         ${campo('Título do relatório (opcional)', 'titulo', d.titulo, ' placeholder="Relatório técnico de conformidades em SST e liberação de atividades"', 'full')}
-        <div class="full insp-logo">${logoHtml(a.empresa)}</div>
+        <div class="full insp-logo">${capaHtml()}</div>
       </div></section>
 
       <section class="insp-blk"><h3>2. Equipamentos de guindar <span class="nota">checklist pré-operacional de cada equipamento (NR-11 e NR-12)</span></h3>
+        ${ST.apoio.equipamentos.length ? '' : '<div class="faixa">Nenhum equipamento ativo no cadastro. Cadastre os equipamentos em Consumo › Equipamentos para inspecioná-los aqui.</div>'}
         ${d.equipamentos.map((e, i) => cartaoEquip(e, i)).join('') || '<div class="vazio">Nenhum equipamento nesta inspeção.</div>'}
         ${pe ? '<button type="button" class="btn" data-i="add-eq">+ Equipamento</button>' : ''}</section>
 
@@ -217,12 +219,13 @@
         <button type="button" class="btn primario" data-i="gerar">Gerar relatório</button></div>`;
   }
 
-  function logoDe(emp) { const L = ST.apoio.logos || {}; return L[String(emp || '').trim().toUpperCase()] || ''; }
-  function logoHtml(emp) {
-    const lg = logoDe(emp), pe = podeEditar();
-    return `<span class="rot">Logo da empresa executante na capa do relatório</span>
-      ${lg ? `<img src="${lg}" alt="logo">` : '<span class="nota">sem logo: a capa mostra o nome da obra</span>'}
-      ${pe ? `<label class="btn anexar" style="cursor:pointer">${lg ? 'Trocar logo' : 'Enviar logo'}<input type="file" accept="image/png,image/jpeg,image/webp" hidden data-logo="1"></label>${lg ? '<button type="button" class="btn" data-i="logo-tirar">Remover</button>' : ''}<span class="nota">vale para todas as inspeções desta empresa</span>` : ''}`;
+  const capa = () => ST.apoio.capa || { cliente_nome: '', cliente_logo: '' };
+  function capaHtml() {
+    const c = capa(), ed = !!ST.apoio.pode_catalogo;
+    return `<span class="rot">Capa do relatório</span><span class="nota">Gestão: <b>RÓTULA</b></span><span class="nota">Cliente:</span>
+      ${ed ? `<input data-capa="cliente_nome" value="${esc(c.cliente_nome)}" placeholder="ex.: LYON" style="width:150px">` : `<b>${esc(c.cliente_nome || '—')}</b>`}
+      ${c.cliente_logo ? `<img src="${c.cliente_logo}" alt="logo do cliente">` : '<span class="nota">sem logo do cliente (a capa mostra o nome)</span>'}
+      ${ed ? `<label class="btn anexar" style="cursor:pointer">${c.cliente_logo ? 'Trocar logo do cliente' : 'Enviar logo do cliente'}<input type="file" accept="image/png,image/jpeg,image/webp" hidden data-logo="1"></label>${c.cliente_logo ? '<button type="button" class="btn" data-i="logo-tirar">Remover logo</button>' : ''}<span class="nota">vale para todas as inspeções desta obra</span>` : ''}`;
   }
   function logoReduzir(arq) {
     return new Promise((ok, erro) => {
@@ -237,13 +240,9 @@
       img.src = url;
     });
   }
-  async function logoEnviar(arq) {
-    const a = ST.atual;
-    if (!String(a.empresa || '').trim()) { aviso('Informe a empresa executante antes de enviar o logo.', true); return; }
-    try {
-      const j = await api('logo', {}, { empresa: a.empresa, logo: arq ? await logoReduzir(arq) : '' });
-      ST.apoio.logos = j.logos || {}; aviso(arq ? 'Logo gravado para ' + a.empresa + '.' : 'Logo removido.'); desenharEditor();
-    } catch (e) { aviso(e.message, true); }
+  async function capaSalvar(campos, msg) {
+    try { const j = await api('capa', {}, campos); ST.apoio.capa = j.capa; if (msg) aviso(msg); desenharEditor(); }
+    catch (e) { aviso(e.message, true); }
   }
 
   // ---------------------------------------------------------------- itens do checklist (editados pela gestão)
@@ -278,7 +277,7 @@
     const fr = ST.atual.dados.frentes;
     return `<div class="insp-card">${cabBloco('eq', e, i)}
       <div class="insp-grid">
-        ${campo('Equipamento', `equipamentos.${i}.nome`, e.nome, ' list="inspEquipLst" placeholder="ex.: Guindaste XCMG 70 t"')}
+        <label class="cp">Equipamento (cadastro de Consumo › Equipamentos)<select data-p="equipamentos.${i}.nome"${ro()}><option value="">Selecione…</option>${ST.apoio.equipamentos.map(x => `<option value="${esc(x.nome)}"${x.nome === e.nome ? ' selected' : ''}>${esc(x.nome + (x.tipo ? ' — ' + x.tipo : ''))}</option>`).join('')}${e.nome && !ST.apoio.equipamentos.some(x => x.nome === e.nome) ? `<option value="${esc(e.nome)}" selected>${esc(e.nome)} (fora do cadastro)</option>` : ''}</select></label>
         ${campo('Prefixo / TAG', `equipamentos.${i}.prefixo`, e.prefixo, ' placeholder="ex.: PJD-7915"')}
         ${campo('Locadora / fornecedor', `equipamentos.${i}.fornecedor`, e.fornecedor)}
         ${campo('Formulário do checklist', `equipamentos.${i}.formulario`, e.formulario, ' placeholder="ex.: F-PO-GT-01"')}
@@ -417,12 +416,17 @@
   app.addEventListener('change', async ev => {
     const el = ev.target, a = ST.atual;
     if (!a) return;
-    if (el.dataset.logo && el.files && el.files[0]) { const f = el.files[0]; el.value = ''; await logoEnviar(f); return; }
+    if (el.dataset.logo && el.files && el.files[0]) { const f = el.files[0]; el.value = ''; try { await capaSalvar({ cliente_logo: await logoReduzir(f) }, 'Logo do cliente gravado.'); } catch (e) { aviso(e.message, true); } return; }
+    if (el.dataset.capa) { await capaSalvar({ [el.dataset.capa]: el.value }, 'Cliente da capa gravado.'); return; }
     if (el.dataset.foto && el.files && el.files.length) { const fs = [...el.files]; el.value = ''; await enviarFotos(el.dataset.foto, fs); return; }
     if (el.dataset.p && (el.type === 'checkbox' || el.tagName === 'SELECT')) {
       setPath(a.dados, el.dataset.p, el.type === 'checkbox' ? (el.checked ? 1 : 0) : el.value);
       agendar(300);
-      if (/\.corrigida$/.test(el.dataset.p) || /\.frente$/.test(el.dataset.p)) desenharEditor();
+      if (/^equipamentos\.\d+\.nome$/.test(el.dataset.p)) {   // equipamento do cadastro: a locadora vem junto
+        const b = a.dados.equipamentos[+el.dataset.p.split('.')[1]], eq = ST.apoio.equipamentos.find(x => x.nome === el.value);
+        if (eq) b.fornecedor = eq.locadora || b.fornecedor;
+      }
+      if (/\.corrigida$/.test(el.dataset.p) || /\.frente$/.test(el.dataset.p) || /^equipamentos\.\d+\.nome$/.test(el.dataset.p)) desenharEditor();
       return;
     }
     if (el.dataset.a === 'data' || el.dataset.a === 'empresa' || (el.dataset.p && /\.nome$/.test(el.dataset.p))) {
@@ -473,7 +477,7 @@
         ST.apoio.catalogo = j.catalogo; ST.catEd = null; ST.catPadrao = false; aviso(i === 'cat-padrao' ? 'Itens padrão restaurados.' : 'Itens do checklist salvos.'); desenharLista();
       }
       else if (i === 'voltar-lista') { ST.catEd = null; desenharLista(); }
-      else if (i === 'logo-tirar') await logoEnviar(null);
+      else if (i === 'logo-tirar') await capaSalvar({ cliente_logo: '' }, 'Logo do cliente removido.');
       else if (i === 'abrir') await abrir(id);
       else if (i === 'copiar') { const j = await api('abrir', { id }); nova(normalizar(j.inspecao)); aviso('Cópia criada com os mesmos equipamentos e frentes. Marque os itens e anexe as fotos de hoje.'); }
       else if (i === 'rel') { b.disabled = true; const t = b.textContent; b.textContent = 'Montando…'; try { const j = await api('abrir', { id }); await gerarRelatorio(normalizar(j.inspecao), j.fotos || []); } finally { b.disabled = false; b.textContent = t; } }
@@ -672,10 +676,22 @@
     </style>`;
     const nomeArq = `inspecao_sst_${insp.data}_${String(insp.empresa || '').replace(/[^\w]+/g, '_')}.pdf`;
     if (P) {
-      let html = P.tplDocumento({ titulo, subtitulo, meta: `${insp.empresa} · inspeção de ${data}${d.local ? ' · ' + d.local : ''}`, corpo, css: cssRel, empresa: insp.empresa });
-      const lg = logoDe(insp.empresa);
-      if (lg) html = html.replace(/(<div class="tpl-marca"><small>)Gestão(<\/small>)[\s\S]*?(<\/div>\s*<div class="tpl-marca" style="text-align:right">)/,
-        (m, a1, a2, a3) => `${a1}Executante${a2}<span class="tpl-chip"><img src="${lg}" alt="${esc(insp.empresa)}" style="height:44px;max-width:240px;display:block"></span><div class="tpl-obra-leg">${esc(String(CFG.obra || '').toUpperCase())}</div>${a3}`);
+      let html = P.tplDocumento({ titulo, subtitulo, meta: `Inspeção de ${data} · empresa executante: ${insp.empresa}${d.local ? ' · ' + d.local : ''}`, corpo, css: cssRel });
+      // capa: gestão = Rótula; cliente = o definido na tela (logo ou nome), para todas as inspeções da obra
+      const cp = capa();
+      // nome em SVG: o gerador de PDF pinta as marcas da capa como imagem (texto solto no chip some no PDF)
+      const nomeChip = t => { const n = String(t).toUpperCase(), w = Math.round(n.length * 15.5 + 12);
+        return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="34" viewBox="0 0 ${w} 34" style="display:block"><text x="6" y="25" font-family="Arial, Helvetica, sans-serif" font-weight="800" font-size="21" letter-spacing="1" fill="#1f3a68">${esc(n)}</text></svg>`; };
+      if (!(typeof P.tplObraNova === 'function' && P.tplObraNova())) {   // obra da Rótula: a gestão é a Rótula (logo do sistema; sem ele, o desenho padrão)
+        const png = await logoRotula();
+        let rot = png ? `<img src="${png}" alt="Rótula" style="height:44px;display:block">` : (typeof P.tplLogoCliente === 'function' ? P.tplLogoCliente() : '');
+        if (!rot || /alt="Cliente"/.test(rot)) rot = nomeChip('RÓTULA');
+        html = html.replace(/(<div class="tpl-marca"><small>Gestão<\/small>)[\s\S]*?(<\/div>\s*<div class="tpl-marca" style="text-align:right">)/,
+          (m, a1, a2) => `${a1}<span class="tpl-chip">${rot}</span><div class="tpl-obra-leg">${esc(String(CFG.obra || '').toUpperCase())}</div>${a2}`);
+      }
+      if (cp.cliente_logo || cp.cliente_nome)
+        html = html.replace(/(<div class="tpl-marca" style="text-align:right"><small>Cliente<\/small><span class="tpl-chip">)[\s\S]*?(<\/span><\/div>\s*<\/div>\s*<div class="tpl-titulos">)/,
+          (m, a1, a2) => a1 + (cp.cliente_logo ? `<img src="${cp.cliente_logo}" alt="${esc(cp.cliente_nome || 'Cliente')}" style="height:44px;max-width:240px;display:block">` : nomeChip(cp.cliente_nome)) + a2);
       P.reAbrirPrevia(html, nomeArq, titulo);
     } else {
       const w = window.open('', '_blank');
@@ -683,6 +699,17 @@
       w.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(titulo)}</title>${cssRel}</head><body style="font-family:Arial,sans-serif;max-width:1000px;margin:20px auto"><h1>${esc(titulo)}</h1><p>${esc(subtitulo)}</p>${corpo}</body></html>`);
       w.document.close();
     }
+  }
+  let ROTULA_PNG;
+  async function logoRotula() {   // assets/logo_rotula.png do sistema, embutido no relatório ('' = não existe)
+    if (ROTULA_PNG !== undefined) return ROTULA_PNG;
+    try {
+      const r = await fetch('assets/logo_rotula.png', { cache: 'force-cache' });
+      if (!r.ok) throw 0;
+      const b = await r.blob();
+      ROTULA_PNG = await new Promise((ok, er) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = er; f.readAsDataURL(b); });
+    } catch { ROTULA_PNG = ''; }
+    return ROTULA_PNG;
   }
   function extenso(n) { return ['zero', 'um', 'dois', 'três', 'quatro', 'cinco', 'seis', 'sete', 'oito', 'nove', 'dez', 'onze', 'doze'][n] || String(n); }
 

@@ -62,7 +62,7 @@ try {
             'atualizado_por' => $r['atualizado_por'], 'atualizado_em' => $r['atualizado_em']], 'fotos' => insp_fotos($r['id'])]);
     }
     if ($acao === 'apoio') {
-        insp_resp(200, ['ok' => true, 'catalogo' => insp_catalogo(), 'nrs' => insp_nrs(), 'escopo' => sesmt_escopo_empresa(), 'logos' => (object)insp_logos(),
+        insp_resp(200, ['ok' => true, 'catalogo' => insp_catalogo(), 'nrs' => insp_nrs(), 'escopo' => sesmt_escopo_empresa(), 'capa' => insp_capa(),
             'pode_editar' => $podeEditar, 'pode_catalogo' => $podeEditar && sesmt_escopo_empresa() === '', 'usuario' => (string)($u['nome'] ?? '')] + insp_apoio());
     }
 
@@ -94,9 +94,9 @@ try {
         registrar_global('sesmt_inspecao_itens', ['obra' => sesmt_obra_id(), 'padrao' => !empty($c['padrao'])]);
         insp_resp(200, ['ok' => true, 'catalogo' => $cat]);
     }
-    if ($acao === 'logo') {
+    if ($acao === 'capa') {
         $c = json_decode((string)file_get_contents('php://input'), true) ?: [];
-        insp_resp(200, ['ok' => true, 'logos' => (object)insp_logo_salvar((string)($c['empresa'] ?? ''), (string)($c['logo'] ?? ''))]);
+        insp_resp(200, ['ok' => true, 'capa' => insp_capa_salvar($c)]);
     }
     if ($acao === 'excluir') {
         insp_excluir((int)($_GET['id'] ?? 0));

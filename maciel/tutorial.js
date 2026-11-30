@@ -175,8 +175,8 @@ const TUT_TOPICOS = [
     passos: [
       { t: 'Abra SESMT GERAL › Ocorrências e clique na sub-aba "Inspeção de frentes". Depois clique em "+ Nova inspeção".' },
       { t: 'Preencha a data, a empresa executante, o contratante, o local e os responsáveis (SESMT e engenharia). Tudo é salvo sozinho enquanto você digita.' },
-      { t: 'Em "Enviar logo", envie o logo da empresa executante: ele aparece na capa do relatório e fica guardado para todas as inspeções dessa empresa.' },
-      { t: 'Em cada equipamento de guindar, informe nome, prefixo e locadora e marque os itens do checklist. "Marcar restantes como OK" marca de uma vez o que ainda está em branco.' },
+      { t: 'Capa do relatório: a gestão é a Rótula; informe o nome do cliente (ex.: LYON) e, se quiser, envie o logo dele. Vale para todas as inspeções da obra.' },
+      { t: 'Em cada equipamento de guindar, escolha o equipamento na lista (são os cadastrados em Consumo › Equipamentos; a locadora vem junto), informe o prefixo e marque os itens do checklist. "Marcar restantes como OK" marca de uma vez o que ainda está em branco.' },
       { t: 'Em cada frente de serviço, informe o encarregado, o operador e o rigger e marque os itens: isolamento, sinalização, rigging, EPI, trabalho em altura…' },
       { t: 'Item com problema: clique em "Não conf.", escreva o que foi encontrado e a ação corretiva, anexe a foto do ANTES e a do DEPOIS e escolha a situação. Pendente deixa a frente NÃO LIBERADA.' },
       { t: 'Cada não conformidade entra sozinha em Ocorrências › Desvios e incidentes e conta no Dashboard. Corrigida = desvio tratado. Altere pela inspeção: ela atualiza o desvio a cada gravação.' },
