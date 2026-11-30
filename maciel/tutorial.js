@@ -22,6 +22,7 @@ const TUT_TOPICOS = [
     passos: [
       { t: 'Entre com o login e a senha que o administrador enviou. Na primeira vez, troque a senha em Geral › Configurações.' },
       { t: 'Escolha a obra na Central de obras. A faixa escura no topo sempre mostra em qual obra você está; "← Central de obras" volta para a lista.' },
+      { t: '"Meu dashboard" (no menu e ao lado do seu nome) mostra o resumo de material da obra: quanto chegou e quanto foi consumido. Ele tem o mesmo menu e o mesmo tamanho de texto das outras telas; para voltar, clique em qualquer item do menu.', alvo: '#menuDashboardGeral', novo: '2026-11-30' },
       { t: 'Encarregado / campo: use Lançamentos (produção do dia), Apontar montagem (peças montadas), Relatório diário (RDO) e Modelo 3D.' },
       { t: 'Planejamento: use Painel, Cronograma (Gantt), Planejamento 5W2H e Dashboard cliente.' },
       { t: 'Suprimentos: use Materiais, Remessas, Consumo físico e Inventário.' },

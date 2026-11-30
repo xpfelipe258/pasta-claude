@@ -49,9 +49,9 @@ $naoJoist=array_filter($porTipo,fn($k)=>$k!=='JOIST',ARRAY_FILTER_USE_KEY);
 
 $mods=modulos_usuario($eu); $titulo=$eu['perfil']==='admin'?'Dashboard Geral':'Meu Dashboard';
 pagina_inicio($titulo, true);
-// mesma aparência do sistema: cores da obra e faixa "← Todas as obras" no topo
+// mesma aparência do sistema: cores da obra, faixa da obra, cabeçalho e menu iguais aos da tela principal
 $corP=cor_segura($obra['cor_primaria']??'',global_ler('cor_primaria','#d97706')); $corS=cor_segura($obra['cor_secundaria']??'',global_ler('cor_secundaria','#111827'));
-echo '<style>body{--marca:'.h($corP).';--marca2:'.h($corS).'}</style><div class="obra-contexto"><a href="obras.php">← Todas as obras</a><span>'.h($obra['nome']).'</span>'.($eu['perfil']==='admin'?'<a href="admin.php">Administrar obra</a>':'').'</div>';
+echo '<style>body{--marca:'.h($corP).';--marca2:'.h($corS).'}</style>'.cabecalho_sistema_html($eu,$obra,'dashboard');
 $uiOcultosDash=ui_ocultos_usuario($eu);
 ?>
 <style>
@@ -69,11 +69,11 @@ $uiOcultosDash=ui_ocultos_usuario($eu);
 .dm-sub{margin-top:12px;color:var(--fg2);font-size:.8rem}.dm-tipo{padding:10px 0;border-top:1px solid var(--linha)}.dm-tipo:first-of-type{border-top:0;padding-top:0}.dm-tipo b{font-size:.92rem}
 .dm-vazio{background:var(--card);border:1px dashed var(--linha-forte);border-radius:14px;padding:22px;color:var(--fg2)}
 </style>
-<header class="topo"><div class="marca"><span class="marca-sigla">!</span><div><h1><?=h($titulo)?></h1><div class="arquivo"><span class="ponto ok"></span><?=h($obra['nome'])?> · material, chegada e consumo</div><div class="usuario"><span><?=h($eu['nome'])?></span><?php if($eu['perfil']==='admin'):?><a href="admin.php">Administração</a><?php endif;?><a href="sair.php">Sair</a></div></div></div></header>
 <button class="sidebar-toggle" id="sidebarToggle" aria-label="Menu">☰</button>
 <aside class="sidebar" id="sidebar"><nav class="sidebar-nav">
-<?=menu_paginas_html($eu,$uiOcultosDash,'<button class="ativa">'.h($titulo).'</button>')?></nav></aside>
+<?=menu_paginas_html($eu,$uiOcultosDash,'dashboard')?></nav></aside>
 <main class="admin">
+  <div class="bloco-cab"><h2><?=h($titulo)?></h2><span class="nota"><?=h($obra['nome'])?> · material, chegada e consumo</span></div>
 <?php if(!$pode('suprimentos')):?>
   <div class="dm-vazio">Seu perfil não tem o módulo de Suprimentos liberado, por isso não há indicadores de material para mostrar aqui. Use o menu ao lado para os módulos que você pode acessar.</div>
 <?php elseif(!$materiais):?>

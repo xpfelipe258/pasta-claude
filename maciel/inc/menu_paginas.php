@@ -16,36 +16,74 @@ function menu_pagina_grupo($id, $icone, $titulo, $botoes)
         . '<span class="seta-grupo">‹</span></div><div class="sidebar-itens aberto" id="grp-' . $id . '">' . $botoes . '</div></div>';
 }
 
-/** $atual = HTML logo abaixo de "Tarefas" (ex.: o botão da página aberta); $sesmt = HTML do grupo SESMT GERAL, inserido antes de "Geral". Os cadastros de pessoas do SESMT ficam na aba Pessoal do sistema. */
+/**
+ * Menu das páginas PHP fora de index.php, montado a partir do MESMO menu do sistema (inc/painel.html), para nunca divergir
+ * (antes era uma cópia escrita à mão: ficou com "Metas" em Gestão e sem o SESMT GERAL). Os botões de aba levam a index.php?aba=...
+ * $atual = 'dashboard' marca o botão do dashboard como aberto; outro HTML não vazio entra logo abaixo de "Tarefas".
+ * $sesmt = HTML de um grupo SESMT GERAL próprio da página (substitui o do sistema).
+ */
 function menu_paginas_html(array $eu, array $ocultos, $atual = '', $sesmt = '')
 {
-    $pode = function ($m) use ($eu) { return usuario_pode_modulo($eu, $m); };
-    $b = function ($aba, $txt) use ($ocultos) { return menu_pagina_botao($aba, $txt, $ocultos); };
-    $o = '<div class="sidebar-grupo sidebar-dashboard"><div class="sidebar-itens aberto"><button type="button" onclick="location.href=\'obras.php?lista=1&amp;todas=1\'">← Central de obras</button></div></div>';
-    $o .= '<div class="sidebar-grupo sidebar-dashboard sidebar-tarefas"><div class="sidebar-itens aberto">' . $b('tarefas', 'Tarefas a fazer') . '</div></div>' . "\n";
-    if ($atual !== '') {
-        $o .= '<div class="sidebar-grupo sidebar-dashboard"><div class="sidebar-itens aberto">' . $atual . '</div></div>' . "\n";
+    $painel = (string)@file_get_contents(__DIR__ . '/painel.html');
+    $i = strpos($painel, '<nav class="sidebar-nav" id="abas">');
+    $f = $i === false ? false : strpos($painel, '</nav>', $i);
+    if ($i === false || $f === false) {
+        return '';
     }
-    if ($pode('producao')) {
-        $o .= menu_pagina_grupo('producao', '☷', 'Produção', $b('painel', 'Painel de produtividade') . $b('semana', 'Programação semanal') . $b('lanc', 'Lançamentos') . $b('apont', 'Apontar montagem') . $b('rdo', 'Relatório diário (RDO)') . $b('m3d', 'Modelo 3D (4D)') . $b('plan', 'Planejamento de montagem') . $b('avanco', 'Avanço físico') . $b('gantt', 'Cronograma (Gantt)') . $b('cliente', 'Dashboard cliente') . $b('tendencia', 'Tendências')) . "\n";
+    $html = substr($painel, $i + strlen('<nav class="sidebar-nav" id="abas">'), $f - $i - strlen('<nav class="sidebar-nav" id="abas">'));
+    // mesmas permissões de index.php: áreas sem acesso e abas ocultas pelo administrador
+    $mods = modulos_usuario($eu);
+    foreach (modulos_sistema() as $m) {
+        if (!in_array($m, $mods, true)) {
+            $html = preg_replace('~<div class="sidebar-grupo">\s*(<div class="sidebar-titulo aberto" data-grupo="' . preg_quote($m, '~') . '")~', '<div class="sidebar-grupo" hidden>$1', $html, 1);
+        }
     }
-    if ($pode('suprimentos')) {
-        $o .= menu_pagina_grupo('suprimentos', '□', 'Suprimentos', $b('estmat', 'Materiais') . $b('estrem', 'Remessas') . $b('estcons', 'Consumo físico') . $b('estinv', 'Inventário') . $b('estcrit', 'Fixadores críticos') . $b('estsis', 'Baixa automática') . $b('estvinc', 'Vínculos') . $b('estpronto', 'Pronto para iniciar')) . "\n";
+    $abasOcultas = (array)($ocultos['abas'] ?? []);
+    foreach ($abasOcultas as $aba) {
+        $html = preg_replace('~<button data-aba="' . preg_quote($aba, '~') . '"[^>]*>.*?</button>~s', '', $html, 1);
     }
-    if ($pode('consumo')) {
-        $o .= menu_pagina_grupo('consumo', '⚙', 'Consumo', $b('equip', 'Equipamentos')) . "\n";
+    if ($abasOcultas) {
+        foreach (ui_catalogo() as $area) {
+            if ($area[0] === 'tarefas') { continue; }
+            $todas = true;
+            foreach ($area[2] as $ab) { $todas = $todas && in_array($ab[0], $abasOcultas, true); }
+            if ($todas) {
+                $html = preg_replace('~<div class="sidebar-grupo">\s*(<div class="sidebar-titulo aberto" data-grupo="' . preg_quote($area[0], '~') . '")~', '<div class="sidebar-grupo" hidden>$1', $html, 1);
+            }
+        }
     }
-    if ($pode('financeiro')) {
-        $o .= menu_pagina_grupo('financeiro', '$', 'Financeiro', $b('bm', 'Medição (BM)') . $b('proj', 'Projeção físico-financeira') . $b('cff', 'Cronograma físico-financeiro') . $b('contaspagar', 'Contas a pagar')) . "\n";
+    // botões de aba viram links para a tela principal
+    $html = str_replace('<button data-aba="tarefas" class="ativa">', '<button data-aba="tarefas">', $html);
+    $html = preg_replace_callback('~<button data-aba="([a-z0-9_-]+)"~i', function ($m) {
+        return '<button type="button" data-aba="' . $m[1] . '" onclick="location.href=\'index.php?aba=' . $m[1] . '\'"';
+    }, $html);
+    // botão do dashboard com o nome certo (o do sistema é trocado pelo app.js, que não roda aqui)
+    $rotDash = ($eu['perfil'] ?? '') === 'admin' ? 'Dashboard geral' : 'Meu dashboard';
+    $html = preg_replace('~(<button type="button" id="menuDashboardGeral"[^>]*)>[^<]*</button>~', '$1' . ($atual === 'dashboard' ? ' class="ativa"' : '') . '>' . h($rotDash) . '</button>', $html, 1);
+    if ($atual !== '' && $atual !== 'dashboard') {
+        $html = preg_replace('~(<div class="sidebar-grupo sidebar-dashboard sidebar-tarefas">.*?</div>\s*</div>)~s', '$1<div class="sidebar-grupo sidebar-dashboard"><div class="sidebar-itens aberto">' . $atual . '</div></div>', $html, 1);
     }
-    if ($pode('gestao')) {
-        $o .= menu_pagina_grupo('gestao', '◆', 'Gestão', $b('metas', 'Metas') . $b('impactos', 'Impactos') . $b('dp', 'Pessoal')) . "\n";
+    if ($sesmt !== '') {
+        $html = preg_replace('~<div class="sidebar-grupo">\s*<div class="sidebar-titulo aberto" data-grupo="sesmt" id="sesmtTitulo">.*?</script>~s', $sesmt, $html, 1);
     }
-    if ($pode('qualidade')) {
-        $o .= menu_pagina_grupo('qualidade', '✓', 'Qualidade', $b('qualidade', 'Não conformidades')) . "\n";
-    }
-    $o .= $sesmt;
-    $o .= '<div class="sidebar-grupo sidebar-geral"><div class="sidebar-titulo aberto" data-grupo="geral"><span class="sidebar-icone">☰</span>Geral<span class="seta-grupo">‹</span></div><div class="sidebar-itens aberto" id="grp-geral">' . $b('tutorial', 'Tutorial') . $b('config', 'Configurações') . '</div></div>' . "\n";
+    $voltar = '<div class="sidebar-grupo sidebar-dashboard"><div class="sidebar-itens aberto"><button type="button" onclick="location.href=\'obras.php?lista=1&amp;todas=1\'">← Central de obras</button></div></div>';
+    return $voltar . $html;
+}
+
+/** Cabeçalho igual ao da tela principal: faixa escura da obra + marca, nome do sistema e usuário. */
+function cabecalho_sistema_html(array $eu, array $obra, $ativo = '')
+{
+    $logo = !empty($obra['logo']) ? '<img class="marca-logo" src="' . h($obra['logo']) . '" alt="Logo">' : '<span class="marca-sigla">' . h(strtoupper(mb_substr((string)$obra['nome'], 0, 3))) . '</span>';
+    $admin = ($eu['perfil'] ?? '') === 'admin';
+    $empresa = '';
+    try { $empresa = (string)(usuario_identidade_empresa($eu)['empresa_nome'] ?? ''); } catch (Throwable $e) { $empresa = (string)($eu['empresa'] ?? ''); }
+    $o = '<div class="obra-contexto"><a href="obras.php?lista=1&amp;todas=1">← Central de obras</a><span>' . h($obra['nome']) . '</span>'
+        . (usuario_admin_da_obra($eu, (int)$obra['id']) ? '<a href="admin.php">Administrar obra</a>' : '')
+        . '<button type="button" class="btn" id="obraAtualizarSistema" onclick="location.reload()" title="Carregar a versão mais recente">Atualizar</button></div>';
+    $o .= '<header class="topo"><div class="marca">' . $logo . '<div><h1>GESTÃO DE OBRAS</h1>'
+        . '<div class="usuario"><span>' . h($eu['nome']) . ' · ' . h($empresa !== '' ? $empresa : 'Sem empresa vinculada') . '</span>'
+        . '<a href="dashboard_admin.php"' . ($ativo === 'dashboard' ? ' aria-current="page"' : '') . '>' . ($admin ? 'Dashboard geral' : 'Meu dashboard') . '</a>'
+        . ($admin ? '<a href="admin.php">Administração</a>' : '') . '<a href="sair.php">Sair</a></div></div></div></header>';
     return $o;
 }
 

@@ -1485,7 +1485,11 @@ function pagina_inicio($titulo, $app = false)
     $fundo = cor_segura(config() ? global_ler('cor_fundo', '#f4f6f8') : '#f4f6f8', '#f4f6f8');
     $tema = ($app || usuario_atual()) ? tema_attr() : ' data-theme="light"';
     $aparencia = $tema . ($app ? menu_attr() : (usuario_atual() ? ' data-portal-theme' : ''));
-    echo '<!doctype html><html lang="pt-BR"' . $aparencia . '><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">';
+    if ($app && ($uApp = usuario_atual())) {   // telas do sistema: mesmo idioma e tamanho de texto da tela principal (index.php)
+        $prefsApp = preferencias_usuario((int)$uApp['id']);
+        if ($prefsApp['tam_texto'] !== 'normal') { $aparencia .= ' data-texto="' . h($prefsApp['tam_texto']) . '"'; }
+    }
+    echo '<!doctype html><html lang="pt-BR"' . $aparencia . '><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1' . ($app ? ', minimum-scale=1, viewport-fit=cover' : '') . '">';
     echo '<title>' . h($titulo) . ' · ' . h($nome) . '</title>';
     echo icones_html();
     echo '<script src="datas_br.js?v=' . @filemtime(dirname(__DIR__) . '/datas_br.js') . '" defer></script>';
