@@ -286,6 +286,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ]);
             registrar_alteracao('obra', ['nome' => $_POST['obra_nome'], 'inicio' => $_POST['data_inicio'], 'fim' => $_POST['data_fim']]);
             $msg = 'Dados da obra atualizados.';
+        } elseif ($acao === 'logos_relatorio') {   // capa dos relatórios: própria empresa (gestão) e cliente; o mesmo cadastro de Central de obras › Editar dados da obra
+            $mud = [];
+            foreach (['logo_relatorio_gestao' => 'gestão', 'logo_relatorio_cliente' => 'cliente'] as $campo => $rot) {
+                $remover = !empty($_POST['remover_' . $campo]);
+                $logo = $remover ? '' : imagem_upload_para_data_uri($campo);
+                if (!$remover && $logo === '') {
+                    continue;
+                }
+                q_global('DELETE FROM obra_config WHERE obra_id = ? AND chave = ?', [obra_atual_id(), $campo]);
+                if ($logo !== '') {
+                    q_global('INSERT INTO obra_config (obra_id, chave, valor) VALUES (?, ?, ?)', [obra_atual_id(), $campo, $logo]);
+                }
+                $mud[] = ($remover ? 'removido o logo do ' : 'novo logo do ') . $rot;
+            }
+            if (!$mud) {
+                throw new InvalidArgumentException('Escolha um arquivo de logo ou marque para voltar ao padrão.');
+            }
+            registrar_alteracao('logos_relatorio', ['alteracoes' => $mud]);
+            $msg = 'Logos dos relatórios: ' . implode(', ', $mud) . '.';
         } elseif ($acao === 'bm_modo') {   // forma de medição da obra: pela produção lançada (padrão) ou BM manual
             $modo = ($_POST['bm_modo'] ?? '') === 'manual' ? 'manual' : 'producao';
             sistema_gravar('bm_modo', $modo);
@@ -534,6 +553,26 @@ pagina_inicio('Administração');
         <label>Início do calendário<input type="date" name="data_inicio" value="<?= h($obra['data_inicio']) ?>"></label>
         <label>Fim do calendário<input type="date" name="data_fim" value="<?= h($obra['data_fim']) ?>"></label>
         <button class="btn primario">Salvar</button>
+      </form>
+      <?php
+        $logosRel = [];
+        foreach (q_global('SELECT chave, valor FROM obra_config WHERE obra_id = ? AND chave IN (\'logo_relatorio_gestao\', \'logo_relatorio_cliente\')', [obra_atual_id()])->fetchAll() as $lr) {
+            $logosRel[$lr['chave']] = (string)$lr['valor'];
+        }
+        $legadaRot = q_global("SELECT valor FROM obra_config WHERE obra_id = ? AND chave = 'dados_legados'", [obra_atual_id()])->fetchColumn() !== '0';   // obra da Rótula (G200 e cópias)
+        $logoObra = (string)(q_global('SELECT logo FROM obras WHERE id = ?', [obra_atual_id()])->fetchColumn() ?: '');
+        $imgLogo = function ($src) { return preg_match('#^data:image/(png|jpeg|webp);base64,#', $src) ? '<img src="' . h($src) . '" alt="" style="height:44px;max-width:220px;object-fit:contain;background:#fff;border:1px solid #d8dee6;border-radius:6px;padding:4px;display:block">' : ''; };
+      ?>
+      <div class="bloco-cab" style="margin-top:18px"><div><h2>Logos dos relatórios</h2><span class="nota">Relatório <b>para o cliente</b> (RDO do cliente, inspeção de frentes, não conformidades, impactos do cliente): capa com a <b>própria empresa</b> e o <b>logo do cliente</b>. Relatório <b>da gestão</b> (RDO gestão, BM, produção, equipamentos, projeção…): capa só com a própria empresa. Usuário de empresa terceirizada sai com a identidade da empresa dele.</span></div></div>
+      <form method="post" enctype="multipart/form-data" class="campos-linha" style="align-items:flex-end">
+        <input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="acao" value="logos_relatorio">
+        <div style="display:grid;gap:6px;min-width:250px;padding:10px;border:1px solid var(--linha,#d8dee6);border-radius:8px"><b>Própria empresa (gestão)</b><?= $imgLogo($logosRel['logo_relatorio_gestao'] ?? '') ?: '<div class="nota">' . ($legadaRot ? 'padrão: emblema da Rótula' : 'padrão: nome da obra') . '</div>' ?>
+          <label>Enviar logo<input type="file" name="logo_relatorio_gestao" accept="image/png,image/jpeg,image/webp"></label>
+          <?php if (!empty($logosRel['logo_relatorio_gestao'])): ?><label class="check"><input type="checkbox" name="remover_logo_relatorio_gestao" value="1"> voltar ao padrão</label><?php endif; ?></div>
+        <div style="display:grid;gap:6px;min-width:250px;padding:10px;border:1px solid var(--linha,#d8dee6);border-radius:8px"><b>Cliente</b><?= $imgLogo($logosRel['logo_relatorio_cliente'] ?? '') ?: ($imgLogo($logoObra) ? $imgLogo($logoObra) . '<div class="nota">usando o logo da obra</div>' : '<div class="nota">' . ($legadaRot ? 'padrão: emblema da Rótula' : 'padrão: nome do cliente') . '</div>') ?>
+          <label>Enviar logo do cliente<input type="file" name="logo_relatorio_cliente" accept="image/png,image/jpeg,image/webp"></label>
+          <?php if (!empty($logosRel['logo_relatorio_cliente'])): ?><label class="check"><input type="checkbox" name="remover_logo_relatorio_cliente" value="1"> voltar ao padrão</label><?php endif; ?></div>
+        <button class="btn primario">Salvar logos</button>
       </form>
       <?php $bmModo = sistema_ler('bm_modo', 'producao') === 'manual' ? 'manual' : 'producao'; ?>
       <div class="bloco-cab" style="margin-top:18px"><h2>Forma de medição (BM)</h2></div>

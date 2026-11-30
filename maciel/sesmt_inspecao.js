@@ -242,11 +242,10 @@
     return `<label class="cp">${rot}<select data-resp="${t}"${ro()}><option value="">Selecione…</option>${l.map(n => `<option value="${esc(n)}"${n === val ? ' selected' : ''}>${esc(n)}</option>`).join('')}${fora}${pe ? '<option value="__novo">+ Cadastrar novo…</option>' : ''}</select>
       ${ST.respNovo === t ? `<span class="insp-respnovo"><input data-rn="nome" placeholder="Nome" autocomplete="off"><input data-rn="cargo" value="${esc(RESP[t].cargo)}" placeholder="Cargo / registro"><button type="button" class="btn primario" data-i="resp-salvar" data-t="${t}">Salvar</button><button type="button" class="btn" data-i="resp-cancelar">Cancelar</button></span>` : ''}</label>`;
   }
-  const logoCliente = () => ST.apoio.obra_logo || capa().cliente_logo || '';   // o logo da obra (o mesmo do RDO) manda; sem ele, o enviado aqui
   function capaHtml() {
     const c = capa(), ed = !!ST.apoio.pode_catalogo;
     if (ST.apoio.obra_logo) return `<span class="rot">Capa do relatório</span><span class="nota">Gestão: <b>RÓTULA</b></span><span class="nota">Cliente:</span>
-      <img src="${ST.apoio.obra_logo}" alt="logo do cliente"><span class="nota">o mesmo logo do RDO e dos demais relatórios (cadastrado nos dados da obra)</span>`;
+      <img src="${ST.apoio.obra_logo}" alt="logo do cliente"><span class="nota">o mesmo logo do RDO e dos demais relatórios para o cliente (Administração › Logos dos relatórios)</span>`;
     return `<span class="rot">Capa do relatório</span><span class="nota">Gestão: <b>RÓTULA</b></span><span class="nota">Cliente:</span>
       ${ed ? `<input data-capa="cliente_nome" value="${esc(c.cliente_nome)}" placeholder="ex.: LYON" style="width:150px">` : `<b>${esc(c.cliente_nome || '—')}</b>`}
       ${c.cliente_logo ? `<img src="${c.cliente_logo}" alt="logo do cliente">` : '<span class="nota">sem logo do cliente (a capa mostra o nome)</span>'}
@@ -728,24 +727,15 @@
     </style>`;
     const nomeArq = `${insp.codigo ? insp.codigo + '_' : 'inspecao_sst_'}${insp.data}_${String(insp.empresa || '').replace(/[^\w]+/g, '_')}.html`;
     if (P) {
-      let html = P.tplDocumento({ titulo, subtitulo, meta: `${insp.codigo ? insp.codigo + ' · ' : ''}Inspeção de ${data} · empresa executante: ${insp.empresa}${d.local ? ' · ' + d.local : ''}`, corpo, css: cssRel });
-      // capa: gestão = Rótula; cliente = o definido na tela (logo ou nome), para todas as inspeções da obra
+      let html = P.tplDocumento({ titulo, subtitulo, meta: `${insp.codigo ? insp.codigo + ' · ' : ''}Inspeção de ${data} · empresa executante: ${insp.empresa}${d.local ? ' · ' + d.local : ''}`, corpo, css: cssRel, publico: 'cliente' });
+      // capa igual à dos demais relatórios para o cliente (Administração › Logos dos relatórios); só sem logo do cliente no sistema vale o nome/logo informado nesta tela
       const cp = capa();
       // nome em SVG: o gerador de PDF pinta as marcas da capa como imagem (texto solto no chip some no PDF)
       const nomeChip = t => { const n = String(t).toUpperCase(), w = Math.round(n.length * 15.5 + 12);
         return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="34" viewBox="0 0 ${w} 34" style="display:block"><text x="6" y="25" font-family="Arial, Helvetica, sans-serif" font-weight="800" font-size="21" letter-spacing="1" fill="#1f3a68">${esc(n)}</text></svg>`; };
-      if (!(typeof P.tplObraNova === 'function' && P.tplObraNova())) {   // obra da Rótula: a gestão é a Rótula (logo do sistema; sem ele, o desenho padrão)
-        const png = await logoRotula();
-        let rot = png ? `<img src="${png}" alt="Rótula" style="height:44px;display:block">` : '';
-        if (!rot) { try { rot = P.eval('typeof tplLogo === "function" ? tplLogo("rotula") : ""') || ''; } catch { rot = ''; } }   // o desenho da Rótula do próprio sistema (const do quadro principal)
-        if (!rot || /alt="Cliente"/.test(rot)) rot = nomeChip('RÓTULA');
-        html = html.replace(/(<div class="tpl-marca"><small>Gestão<\/small>)[\s\S]*?(<\/div>\s*<div class="tpl-marca" style="text-align:right">)/,
-          (m, a1, a2) => `${a1}<span class="tpl-chip">${rot}</span><div class="tpl-obra-leg">${esc(String(CFG.obra || '').toUpperCase())}</div>${a2}`);
-      }
-      const lg = logoCliente();
-      if (lg || cp.cliente_nome)
+      if (!ST.apoio.obra_logo && (cp.cliente_logo || cp.cliente_nome))
         html = html.replace(/(<div class="tpl-marca" style="text-align:right"><small>Cliente<\/small><span class="tpl-chip">)[\s\S]*?(<\/span><\/div>\s*<\/div>\s*<div class="tpl-titulos">)/,
-          (m, a1, a2) => a1 + (lg ? `<img src="${lg}" alt="${esc(cp.cliente_nome || 'Cliente')}" style="height:44px;max-width:240px;display:block">` : nomeChip(cp.cliente_nome)) + a2);
+          (m, a1, a2) => a1 + (cp.cliente_logo ? `<img src="${cp.cliente_logo}" alt="${esc(cp.cliente_nome || 'Cliente')}" style="height:44px;max-width:240px;display:block">` : nomeChip(cp.cliente_nome)) + a2);
       P.reAbrirPrevia(html, nomeArq, titulo);
     } else {
       const w = window.open('', '_blank');
@@ -753,17 +743,6 @@
       w.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(titulo)}</title>${cssRel}</head><body style="font-family:Arial,sans-serif;max-width:1000px;margin:20px auto"><h1>${esc(titulo)}</h1><p>${esc((insp.codigo ? insp.codigo + ' · ' : '') + subtitulo)}</p>${corpo}</body></html>`);
       w.document.close();
     }
-  }
-  let ROTULA_PNG;
-  async function logoRotula() {   // assets/logo_rotula.png do sistema, embutido no relatório ('' = não existe)
-    if (ROTULA_PNG !== undefined) return ROTULA_PNG;
-    try {
-      const r = await fetch('assets/logo_rotula.png', { cache: 'force-cache' });
-      if (!r.ok) throw 0;
-      const b = await r.blob();
-      ROTULA_PNG = await new Promise((ok, er) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = er; f.readAsDataURL(b); });
-    } catch { ROTULA_PNG = ''; }
-    return ROTULA_PNG;
   }
   function extenso(n) { return ['zero', 'um', 'dois', 'três', 'quatro', 'cinco', 'seis', 'sete', 'oito', 'nove', 'dez', 'onze', 'doze'][n] || String(n); }
 

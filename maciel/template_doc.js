@@ -125,18 +125,34 @@ function htmlSemG200(html) {
   return '<!doctype html>' + doc.documentElement.outerHTML;
 }
 function tplLogoCliente() {
-  const l = typeof TPL_IDENT !== 'undefined' && TPL_IDENT.obraLogo;
+  const l = typeof TPL_IDENT !== 'undefined' && ((TPL_IDENT.logosRel && TPL_IDENT.logosRel.cliente) || TPL_IDENT.obraLogo);   // logo do cliente (Administração › Logos dos relatórios) ou o logo da obra
   if (l) return `<img src="${l}" alt="Cliente" style="height:44px;max-width:240px;display:block">`;
   return tplObraNova() ? `<b style="display:block;font:800 20px Arial,Helvetica,sans-serif;letter-spacing:1px;padding:8px 6px;color:#1f3a68">${esc(tplNomeCliente())}</b>` : tplLogo('rotula');
 }
-// Documento completo no padrão Rótula × QPC.  corpo = HTML das seções; css = estilos extras do relatório; meta = linha pequena da capa.
-function tplDocumento({ titulo, subtitulo = '', meta = '', corpo = '', css = '', cssAntes = '', barra = '', empresa = '' }) {
+// Própria empresa (quem emite): identidade da empresa do relatório ou do usuário (terceirizada) → logo da gestão da obra (Administração › Logos dos
+// relatórios) → identidade da empresa cliente (Central) → na obra da Rótula, o desenho da Rótula. Sem nada: o nome da obra.
+function tplEmissor(empresa) {
+  const k = String(empresa || window.USUARIO_EMPRESA || '').trim().toUpperCase();
+  const d = k && TPL_IDENT.dados && TPL_IDENT.dados[k];
+  if (d && d.logo) return { nome: k, marca: `<img src="${d.logo}" alt="${esc(k)}" style="height:44px;max-width:240px;display:block">` };
+  const g = TPL_IDENT.logosRel && TPL_IDENT.logosRel.gestao;
+  if (g) return { nome: 'GESTÃO', marca: `<img src="${g}" alt="Gestão" style="height:44px;max-width:240px;display:block">` };
+  const o = TPL_IDENT.dados && TPL_IDENT.dados.__ORG__;
+  if (o && o.logo) return { nome: o.nome || 'EMPRESA', marca: `<img src="${o.logo}" alt="${esc(o.nome || 'Empresa')}" style="height:44px;max-width:240px;display:block">` };
+  if (!tplObraNova()) return { nome: 'RÓTULA', marca: tplLogo('rotula') };
+  return null;
+}
+// Documento completo no padrão do sistema.  corpo = HTML das seções; css = estilos extras do relatório; meta = linha pequena da capa.
+// publico: 'cliente' = capa com a própria empresa (Gestão) e o logo do cliente; 'gestao' (padrão) = uso interno, capa só com a própria empresa.
+function tplDocumento({ titulo, subtitulo = '', meta = '', corpo = '', css = '', cssAntes = '', barra = '', empresa = '', publico = 'gestao' }) {
   const quando = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
-  const obraNome = ((typeof D !== 'undefined' && D && D.obra && D.obra.nome) || 'OBRA').toString().trim().toUpperCase();   // gestão = a própria obra (cadastro do portal); cliente = Rótula
-  const ident = tplIdentidade(empresa);
-  const gestaoNome = ident ? ident.nome : 'GESTÃO';
-  const marcaGestao = ident && ident.logo
-    ? `<span class="tpl-chip"><img src="${ident.logo}" alt="${esc(ident.nome)}" style="height:44px;max-width:240px;display:block"></span><div class="tpl-obra-leg">${esc(obraNome)}</div>`
+  const obraNome = ((typeof D !== 'undefined' && D && D.obra && D.obra.nome) || 'OBRA').toString().trim().toUpperCase();
+  const ident = tplIdentidade(empresa);   // cores da capa
+  const emissor = tplEmissor(empresa);
+  const paraCliente = publico === 'cliente';
+  const gestaoNome = ident ? ident.nome : (emissor ? emissor.nome : 'GESTÃO');
+  const marcaGestao = emissor
+    ? `<span class="tpl-chip">${emissor.marca}</span><div class="tpl-obra-leg">${esc(obraNome)}</div>`
     : `<span class="tpl-chip tpl-chip-obra">${esc(obraNome)}</span>`;
   const corIdent = tplCoresCss(ident);
   const base = typeof RE_CSS === 'string' ? RE_CSS : '';   // classes de conteúdo já usadas pelo relatório das empresas
@@ -145,8 +161,8 @@ function tplDocumento({ titulo, subtitulo = '', meta = '', corpo = '', css = '',
     <div class="tpl-pagina">
       <header class="tpl-capa"><div class="tpl-capa-fundo">
         <div class="tpl-marcas">
-          <div class="tpl-marca"><small>Gestão</small>${marcaGestao}</div>
-          <div class="tpl-marca" style="text-align:right"><small>Cliente</small><span class="tpl-chip">${tplLogoCliente()}</span></div>
+          <div class="tpl-marca"><small>${paraCliente ? 'Gestão' : 'Emitido por'}</small>${marcaGestao}</div>
+          ${paraCliente ? `<div class="tpl-marca" style="text-align:right"><small>Cliente</small><span class="tpl-chip">${tplLogoCliente()}</span></div>` : '<div class="tpl-marca" style="text-align:right"><small>Uso interno</small></div>'}
         </div>
         <div class="tpl-titulos"><h1>${esc(titulo)}</h1>${subtitulo ? `<p>${esc(subtitulo)}</p>` : ''}</div>
         ${meta ? `<div class="tpl-meta">${esc(meta)}</div>` : ''}
@@ -154,7 +170,7 @@ function tplDocumento({ titulo, subtitulo = '', meta = '', corpo = '', css = '',
       ${tplFichaObra()}
       <div class="tpl-corpo">${corpo}</div>
     </div>
-    <div class="tpl-rodape"><span>${esc(obraNome)} · ${esc(gestaoNome)}</span><span>${esc(titulo)} · ${esc(tplNomeCliente())} · ${esc(quando)}</span></div>
+    <div class="tpl-rodape"><span>${esc(obraNome)} · ${esc(gestaoNome)}</span><span>${esc(titulo)}${paraCliente ? ' · ' + esc(tplNomeCliente()) : ''} · ${esc(quando)}</span></div>
   </body></html>`;
   return tplProtegerImpressao(html);
 }
@@ -186,14 +202,15 @@ function tplAdaptarRelatorio(html, tituloPadrao = 'Relatório') {
   if (sub) sub.remove();
   const estilos = [...doc.querySelectorAll('style')].map(s => s.textContent), tam = (estilos.join(' ').match(/@page\s*\{[^}]*?size\s*:\s*([^;}]+)/) || [])[1];   // mantém o formato do papel do relatório (ex.: A4 paisagem)
   const cssAntes = estilos.map(t => `<style>${t.replace(/@page\s*\{[^}]*\}/g, '')}</style>`).join('') + (tam ? `<style>@page{size:${tam.trim()}}</style>` : '');
-  return tplDocumento({ titulo, subtitulo, corpo: doc.body.innerHTML, cssAntes });
+  const publico = (doc.querySelector('meta[name="tpl-publico"]') || {}).content || 'gestao';   // relatório para o cliente marca <meta name="tpl-publico" content="cliente">
+  return tplDocumento({ titulo, subtitulo, corpo: doc.body.innerHTML, cssAntes, publico });
 }
 // ---- Identidade visual da empresa (Configurações › Identidade visual dos relatórios): logo e cor da empresa no lado "Gestão" da capa; o cliente continua a Rótula.
-const TPL_IDENT = { dados: {}, obraLogo: '' };   // obraLogo = logo cadastrado na obra aberta: aparece no lado "Cliente" da capa (sem ele, a Rótula)
+const TPL_IDENT = { dados: {}, obraLogo: '', logosRel: {} };   // logosRel = logos da obra para os relatórios: { gestao, cliente }   // obraLogo = logo cadastrado na obra aberta: aparece no lado "Cliente" da capa (sem ele, a Rótula)
 async function tplIdentidadeCarregar() {
   try {
     const r = await fetch(API + 'identidade', { cache: 'no-store' });
-    if (r.ok) { const j = await r.json(); TPL_IDENT.dados = j.dados || {}; TPL_IDENT.obraLogo = j.obra_logo || ''; }
+    if (r.ok) { const j = await r.json(); TPL_IDENT.dados = j.dados || {}; TPL_IDENT.obraLogo = j.obra_logo || ''; TPL_IDENT.logosRel = (j.logos_relatorio && !Array.isArray(j.logos_relatorio)) ? j.logos_relatorio : {}; }
   } catch { /* sem identidade: o relatório sai no padrão da Rótula */ }
 }
 // empresa explícita (relatório de uma empresa) ou, se o usuário é de uma empresa, a dele

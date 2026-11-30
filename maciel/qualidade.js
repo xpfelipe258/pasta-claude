@@ -642,7 +642,7 @@ async function qualHtml(f) {
   </div></section>`;
   const emp = individual && n0 ? (empresaUnica || (qualMulti(n0) ? '' : n0.empresa)) : empresaUnica;
   return tplDocumento({ titulo: individual && n0 ? `RNC — ${n0.codigo}` : 'Relatório de não conformidades', subtitulo: `${(D.obra && D.obra.nome) || ''} — ${individual && n0 ? rotulo(n0) : filtroTxt}`,
-    meta: 'Qualidade: não conformidades, antes × depois, resposta da empresa e validação', corpo, empresa: emp || '' });
+    meta: 'Qualidade: não conformidades, antes × depois, resposta da empresa e validação', corpo, empresa: emp || '', publico: 'cliente' });
 }
 async function qualGerar(f, btn) {
   const rot = btn ? btn.textContent : '';

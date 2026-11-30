@@ -537,7 +537,7 @@ async function rdoHtml(dia, modo) {
     ${fotos.length ? `<div class="rdo-fotos">${tFotos}</div>` : '<p class="rdo-sem">Sem fotos neste dia.</p>'}
   </div></section>`;
   return tplDocumento({ titulo: gestao ? 'RDO — Gestão' : 'Relatório Diário de Obra (RDO)', subtitulo: `${(D.obra && D.obra.nome) || ''} — ${rdoDiaTxt(dia)}`,
-    meta: gestao ? 'Uso interno: produção, efetivo, máquinas ativas e usadas, financeiro do dia, impactos em aberto e fotos' : 'Produção, efetivo, máquinas, remessas e fotos do dia', corpo });
+    meta: gestao ? 'Uso interno: produção, efetivo, máquinas ativas e usadas, financeiro do dia, impactos em aberto e fotos' : 'Produção, efetivo, máquinas, remessas e fotos do dia', corpo, publico: gestao ? 'gestao' : 'cliente' });
 }
 
 const RDO_REDMINE_CONFIG = 'rdo-redmine-of198-09-montagem-v1';
@@ -737,7 +737,7 @@ async function rdoPeriodoHtml(ini, fim, modo) {
     ${secDias || '<p class="rdo-sem">Nenhum dia do período tem observação ou foto.</p>'}
   </div></section>`;
   return tplDocumento({ titulo: gestao ? 'Registro do período — Gestão' : 'Registro do período (RDO)', subtitulo: `${(D.obra && D.obra.nome) || ''} — ${per}`,
-    meta: gestao ? 'Uso interno: produção total, financeiro, observações e fotos de cada dia' : 'Produção total do período, observações e fotos de cada dia', corpo });
+    meta: gestao ? 'Uso interno: produção total, financeiro, observações e fotos de cada dia' : 'Produção total do período, observações e fotos de cada dia', corpo, publico: gestao ? 'gestao' : 'cliente' });
 }
 async function rdoGerarPeriodo(modo) {
   const ini = $('#rdoPerIni').value, fim = $('#rdoPerFim').value;

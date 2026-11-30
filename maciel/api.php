@@ -552,6 +552,7 @@ function identidade_normalizar_logo(string $logo): string
         $bin = base64_decode($m[2], true);
         $im = $bin !== false ? @imagecreatefromstring($bin) : false;
         if ($im) {
+            $im = identidade_recortar_margem($im);   // logo quadrado com muita margem branca ficava minúsculo na capa (44 px de altura)
             $w = imagesx($im); $h = imagesy($im);
             $f = min(1, 480 / max(1, $w), 160 / max(1, $h));
             $nw = max(1, (int)round($w * $f)); $nh = max(1, (int)round($h * $f));
@@ -564,6 +565,29 @@ function identidade_normalizar_logo(string $logo): string
         }
     }
     return strlen($logo) <= 600 * 1024 ? $logo : '';
+}
+/** Corta a margem branca ou transparente em volta do logo (deixa 4% de folga). Devolve a mesma imagem se não houver margem. */
+function identidade_recortar_margem($im)
+{
+    $w = imagesx($im); $h = imagesy($im);
+    if ($w < 8 || $h < 8 || $w * $h > 4000000) { return $im; }
+    imagepalettetotruecolor($im);
+    $fundo = function ($x, $y) use ($im) {
+        $c = imagecolorat($im, $x, $y);
+        return (($c >> 24) & 127) >= 110 || ((($c >> 16) & 255) >= 236 && (($c >> 8) & 255) >= 236 && ($c & 255) >= 236);
+    };
+    $linhaVazia = function ($y) use ($w, $fundo) { for ($x = 0; $x < $w; $x += 2) { if (!$fundo($x, $y)) { return false; } } return true; };
+    $colunaVazia = function ($x, $y0, $y1) use ($fundo) { for ($y = $y0; $y <= $y1; $y += 2) { if (!$fundo($x, $y)) { return false; } } return true; };
+    $t = 0; while ($t < $h - 1 && $linhaVazia($t)) { $t++; }
+    if ($t >= $h - 1) { return $im; }   // tudo fundo
+    $b = $h - 1; while ($b > $t && $linhaVazia($b)) { $b--; }
+    $l = 0; while ($l < $w - 1 && $colunaVazia($l, $t, $b)) { $l++; }
+    $r = $w - 1; while ($r > $l && $colunaVazia($r, $t, $b)) { $r--; }
+    $fx = (int)round(($r - $l + 1) * 0.04); $fy = (int)round(($b - $t + 1) * 0.04);
+    $l = max(0, $l - $fx); $t = max(0, $t - $fy); $r = min($w - 1, $r + $fx); $b = min($h - 1, $b + $fy);
+    if ($l === 0 && $t === 0 && $r === $w - 1 && $b === $h - 1) { return $im; }
+    $novo = imagecrop($im, ['x' => $l, 'y' => $t, 'width' => $r - $l + 1, 'height' => $b - $t + 1]);
+    return $novo ?: $im;
 }
 function identidade_todas()
 {

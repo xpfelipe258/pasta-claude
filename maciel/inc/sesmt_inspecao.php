@@ -162,13 +162,15 @@ function insp_capa_salvar(array $bruto)
 function insp_obra_logo()
 {
     foreach (array_unique([(int)obra_atual_id(), (int)sesmt_obra_id()]) as $id) {
-        try {
-            $l = (string)q_global('SELECT logo FROM obras WHERE id = ?', [$id])->fetchColumn();
-        } catch (Throwable $e) {
-            $l = '';
-        }
-        if (preg_match('#^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$#', $l)) {
-            return $l;
+        foreach (['SELECT valor FROM obra_config WHERE obra_id = ? AND chave = \'logo_relatorio_cliente\'', 'SELECT logo FROM obras WHERE id = ?'] as $sql) {   // logo do cliente da obra; sem ele, o logo da obra
+            try {
+                $l = (string)q_global($sql, [$id])->fetchColumn();
+            } catch (Throwable $e) {
+                $l = '';
+            }
+            if (preg_match('#^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$#', $l)) {
+                return $l;
+            }
         }
     }
     return '';
@@ -274,6 +276,11 @@ function insp_garantir()
         $pdo->exec($driver === 'sqlite' ? 'CREATE UNIQUE INDEX IF NOT EXISTS idx_sesmt_insp_cod ON sesmt_inspecoes (obra_id, codigo)'
             : 'ALTER TABLE sesmt_inspecoes ADD UNIQUE KEY idx_sesmt_insp_cod (obra_id, codigo)');
     }
+    foreach ($pdo->query('SELECT id, codigo FROM sesmt_inspecoes WHERE codigo LIKE \'INSP-%\'')->fetchAll() as $r) {   // formato antigo INSP-2026-0001 → ROT-INSP-202601
+        if (preg_match('/^INSP-(\d{4})-(\d+)$/', (string)$r['codigo'], $m)) {
+            q_global('UPDATE sesmt_inspecoes SET codigo = ? WHERE id = ?', [sprintf('%s%s%02d', INSP_COD_PREFIXO, $m[1], (int)$m[2]), (int)$r['id']]);
+        }
+    }
     $sem = $pdo->query('SELECT id, obra_id, criado_em, data FROM sesmt_inspecoes WHERE codigo IS NULL OR codigo = \'\' ORDER BY criado_em, id')->fetchAll();
     foreach ($sem as $r) {   // as que já existiam ganham o código na ordem em que foram criadas
         $ano = substr((string)($r['criado_em'] ?: $r['data'] ?: sesmt_agora()), 0, 4);
@@ -281,14 +288,16 @@ function insp_garantir()
     }
 }
 
-/** Próximo código livre da obra no ano: INSP-2026-0001, 0002… */
+const INSP_COD_PREFIXO = 'ROT-INSP-';
+/** Próximo código livre da obra no ano: ROT-INSP-202601, 202602… (passa de 99 sem perder a ordem: 2026100) */
 function insp_proximo_codigo($obraId, $ano)
 {
+    $pre = INSP_COD_PREFIXO . $ano;
     $max = 0;
-    foreach (q_global('SELECT codigo FROM sesmt_inspecoes WHERE obra_id = ? AND codigo LIKE ?', [(int)$obraId, 'INSP-' . $ano . '-%'])->fetchAll() as $r) {
-        $max = max($max, (int)substr((string)$r['codigo'], 10));
+    foreach (q_global('SELECT codigo FROM sesmt_inspecoes WHERE obra_id = ? AND codigo LIKE ?', [(int)$obraId, $pre . '%'])->fetchAll() as $r) {
+        $max = max($max, (int)substr((string)$r['codigo'], strlen($pre)));
     }
-    return sprintf('INSP-%s-%04d', $ano, $max + 1);
+    return sprintf('%s%02d', $pre, $max + 1);
 }
 
 function insp_dir()
