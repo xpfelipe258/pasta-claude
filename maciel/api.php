@@ -3592,7 +3592,12 @@ function telha_cfg($tipo = 'TELHA')
 function bm_telhas_ajustar($empresa, $data, $deltaM2, $tipo = 'TELHA')
 {
     $cod = telha_cfg($tipo)['codigo'];
-    $atv = q('SELECT codigo, controle FROM bm_atividades WHERE empresa = ? AND (codigo = ? OR codigo LIKE ?) ORDER BY codigo = ? DESC', [$empresa, $cod, '%-' . bm_copia_sufixo($cod), $cod])->fetch();
+    // Sem parâmetro no ORDER BY: aplicar_escopo_obra() põe "AND obra_id = ?" antes dele e o valor da obra no fim,
+    // o que trocava os parâmetros e a atividade nunca era achada (as telhas não chegavam à medição nem a Lançamentos).
+    $atvs = q('SELECT codigo, controle FROM bm_atividades WHERE empresa = ? AND (codigo = ? OR codigo LIKE ?)', [$empresa, $cod, '%-' . bm_copia_sufixo($cod)])->fetchAll();
+    $atv = false;
+    foreach ($atvs as $a) { if ($a['codigo'] === $cod) { $atv = $a; break; } }
+    if (!$atv && $atvs) $atv = $atvs[0];
     if ($atv) $cod = $atv['codigo'];   // atividade copiada para outra empresa: mesmo sufixo, prefixo dela
     if (!$atv || !empty($atv['controle']) || abs($deltaM2) < 1e-9) {
         return null;   // a empresa não tem essa atividade no catálogo (ou ela vem da grade): só a produção é lançada
