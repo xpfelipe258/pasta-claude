@@ -340,7 +340,7 @@ if ($g !== '' && $reg === '' && $formReg === null && $v === '') {
 if ($reg === '' && $v === '') { $v = 'dashboard'; }
 // a empresa não abre as telas administrativas (listas, configurações, acessos) nem o painel geral: só dashboard e cadastros dela
 if (sesmt_escopo_empresa() !== '' && $reg === '' && in_array($v, ['painel', 'listas', 'config', 'acessos'], true)) { $v = 'dashboard'; }
-if ($reg === '' && !in_array($v, ['listas', 'config', 'acessos', 'dashboard'], true)) {
+if ($reg === '' && !in_array($v, ['listas', 'config', 'acessos', 'dashboard', 'inspecao'], true)) {
     $v = 'painel';
 }
 // Aberta direto pelo endereço (favorito, link antigo): leva para a mesma tela DENTRO do sistema, sem trocar de "versão".
@@ -350,7 +350,7 @@ if ($embed === '' && $_SERVER['REQUEST_METHOD'] === 'GET' && !isset($_GET['expor
     if ($reg !== '' && isset($REG[$reg]) && $REG[$reg]['grupo'] === 'Pessoas') {
         header('Location: index.php?' . http_build_query(['aba' => 'dp', 'reg' => $reg] + $q));
     } else {
-        header('Location: index.php?' . http_build_query(['aba' => 'sesmtocorr'] + ($reg !== '' ? ['reg' => $reg] : []) + $q));
+        header('Location: index.php?' . http_build_query(['aba' => 'sesmtocorr'] + ($reg !== '' ? ['reg' => $reg] : ($v === 'inspecao' ? ['v' => 'inspecao'] : [])) + $q));
     }
     exit;
 }
@@ -384,7 +384,7 @@ if ($reg !== '' && $modo === 'lista' && ($_GET['export'] ?? '') === 'csv') {
 
 // ----------------------------------------------------------------- layout
 
-$titulo = $reg !== '' ? $REG[$reg]['titulo'] : ['dashboard' => 'Dashboard de ocorrências', 'painel' => 'Painel SESMT', 'listas' => 'Fontes de dados', 'config' => 'Configurações', 'acessos' => 'Acessos'][$v];
+$titulo = $reg !== '' ? $REG[$reg]['titulo'] : ['dashboard' => 'Dashboard de ocorrências', 'inspecao' => 'Inspeção de frentes de serviço', 'painel' => 'Painel SESMT', 'listas' => 'Fontes de dados', 'config' => 'Configurações', 'acessos' => 'Acessos'][$v];
 pagina_inicio($titulo . ' · SESMT GERAL', true);
 // mesma aparência do sistema: cores da obra e faixa "← Todas as obras" no topo
 $corP = cor_segura($obra['cor_primaria'] ?? '', global_ler('cor_primaria', '#d97706'));
@@ -402,12 +402,13 @@ foreach ($REG as $k => $d) {
     $grupos[$d['grupo']][$k] = $d['titulo'];
 }
 $ehConfig = $reg === '' && in_array($v, ['listas', 'config', 'acessos'], true);
-$abaAtual = $ehConfig ? 'configurar' : ($reg !== '' ? $slugAba($REG[$reg]['grupo']) : ($v === 'dashboard' ? 'ocorrencias' : 'painel'));
+$abaAtual = $ehConfig ? 'configurar' : ($reg !== '' ? $slugAba($REG[$reg]['grupo']) : (in_array($v, ['dashboard', 'inspecao'], true) ? 'ocorrencias' : 'painel'));
 $subAbas = [];   // [rótulo, url, ativa]
-if ($reg !== '' || $v === 'dashboard') {
-    $grupoAtual = $v === 'dashboard' ? 'Ocorrências' : $REG[$reg]['grupo'];
+if ($reg !== '' || in_array($v, ['dashboard', 'inspecao'], true)) {
+    $grupoAtual = $reg === '' ? 'Ocorrências' : $REG[$reg]['grupo'];
     if ($grupoAtual === 'Ocorrências') {
         $subAbas[] = ['Dashboard', sv_url(['v' => 'dashboard']), $v === 'dashboard'];
+        $subAbas[] = ['Inspeção de frentes', sv_url(['v' => 'inspecao']), $v === 'inspecao'];
     }
     foreach ($grupos[$grupoAtual] as $k => $rot) {
         $subAbas[] = [$rot, sv_url(['reg' => $k]), $reg === $k];
@@ -668,6 +669,13 @@ elseif ($reg === '' && $v === 'dashboard'):
     desenhar();
   })();
   </script>
+<?php
+// ================================================================= INSPEÇÃO DE FRENTES (relatório automático)
+elseif ($reg === '' && $v === 'inspecao'):
+?>
+  <section class="bloco" id="inspApp"><div class="nota">Carregando as inspeções…</div></section>
+  <script>window.INSP_CFG = { csrf: <?= json_encode($csrf) ?>, obra: <?= json_encode((string)$obra['nome']) ?>, cliente: <?= json_encode((string)($obra['cliente'] ?? '')) ?>, hoje: <?= json_encode(sesmt_hoje()) ?>, abrir: <?= (int)($_GET['id'] ?? 0) ?> };</script>
+  <script src="sesmt_inspecao.js?v=<?= (int)@filemtime(__DIR__ . '/sesmt_inspecao.js') ?>"></script>
 <?php
 elseif ($reg === '' && $v === 'listas'):
     $listas = sesmt_listas_iniciais();

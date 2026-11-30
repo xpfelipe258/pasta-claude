@@ -1,0 +1,616 @@
+// SESMT › Ocorrências › Inspeção de frentes de serviço.
+// O técnico preenche a inspeção do dia (equipamentos de guindar e frentes), marca cada item como OK / não conforme / não se aplica,
+// anexa as fotos e o relatório técnico de conformidades em SST e liberação de atividades sai montado sozinho
+// (textos, numeração das evidências, quadro de conformidade por NR e encerramento), no template padrão dos relatórios.
+(function () {
+  'use strict';
+  const CFG = window.INSP_CFG || {};
+  const API = 'sesmt_inspecao.php';
+  const ST = { apoio: null, lista: [], atual: null, fotos: [], sujo: false, timer: null, salvando: null, excluir: 0 };
+  const app = document.getElementById('inspApp');
+  const P = (window.parent && window.parent !== window && typeof window.parent.tplDocumento === 'function') ? window.parent : null;
+
+  // ---------------------------------------------------------------- utilidades
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const br = iso => /^\d{4}-\d{2}-\d{2}$/.test(iso || '') ? iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4) : (iso || '');
+  const dois = n => String(n).padStart(2, '0');
+  const uid = () => Math.random().toString(16).slice(2, 10);
+  const lista = arr => { const a = arr.filter(Boolean); return a.length <= 1 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' e ' + a[a.length - 1]; };
+  const minusc = t => !t ? '' : /^[A-ZÀ-Ú]{2}/.test(t) ? t : t.charAt(0).toLowerCase() + t.slice(1);
+  const ponto = t => { t = String(t || '').trim(); return !t ? '' : /[.!?]$/.test(t) ? t : t + '.'; };
+  function aviso(msg, erro) {
+    let t = document.getElementById('inspToast');
+    if (!t) { t = document.createElement('div'); t.id = 'inspToast'; document.body.appendChild(t); }
+    t.textContent = msg; t.className = 'insp-toast' + (erro ? ' erro' : '') + ' vis';
+    clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('vis'), erro ? 6000 : 3200);
+  }
+  async function api(acao, q = {}, corpo, tipo) {
+    const url = API + '?' + new URLSearchParams(Object.assign({ acao }, q)).toString();
+    const op = { cache: 'no-store', headers: {} };
+    if (corpo !== undefined) {
+      op.method = 'POST'; op.headers['X-CSRF-Token'] = CFG.csrf || '';
+      if (tipo) { op.headers['Content-Type'] = tipo; op.body = corpo; } else { op.headers['Content-Type'] = 'application/json'; op.body = JSON.stringify(corpo); }
+    }
+    const r = await fetch(url, op);
+    let j = null; try { j = await r.json(); } catch { }
+    if (!r.ok || !j || j.erro) throw new Error((j && j.erro) || ('Falha no servidor (' + r.status + ').'));
+    return j;
+  }
+  const podeEditar = () => !!(ST.apoio && ST.apoio.pode_editar);
+  const cat = g => (ST.apoio && ST.apoio.catalogo && ST.apoio.catalogo[g]) || [];
+  const itemDef = k => cat('equipamento').concat(cat('frente')).find(x => x.k === k);
+
+  // ---------------------------------------------------------------- estilo da tela
+  const css = document.createElement('style');
+  css.textContent = `
+  #inspApp .insp-top{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:10px}
+  #inspApp .insp-sit{display:inline-block;padding:2px 9px;border-radius:12px;font-size:.74rem;font-weight:800;letter-spacing:.03em;white-space:nowrap}
+  .insp-sit.liberada{background:#dcfce7;color:#166534}.insp-sit.nao_liberada{background:#fee2e2;color:#991b1b}.insp-sit.rascunho{background:#e5e7eb;color:#374151}
+  #inspApp .insp-blk{border:1px solid var(--linha,#d8dee6);border-radius:10px;padding:12px 14px;margin:0 0 14px;background:var(--card,#fff)}
+  #inspApp .insp-blk > h3{margin:0 0 10px;font-size:1rem;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  #inspApp .insp-blk h3 .nota{font-weight:400}
+  #inspApp .insp-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px 14px}
+  #inspApp .insp-grid .full{grid-column:1/-1}
+  #inspApp label.cp{display:flex;flex-direction:column;gap:3px;font-size:.76rem;font-weight:700;color:var(--fg2,#556)}
+  #inspApp label.cp input,#inspApp label.cp select,#inspApp label.cp textarea,#inspApp .insp-nc input,#inspApp .insp-nc textarea,#inspApp .insp-nc select,#inspApp .insp-obs input{font:inherit;font-size:.9rem;font-weight:400;padding:7px 9px;border:1px solid var(--linha-forte,#c3ccd8);border-radius:6px;background:var(--bg,#fff);color:var(--fg,#111);width:100%;box-sizing:border-box;min-width:0}
+  #inspApp textarea{min-height:58px;resize:vertical}
+  #inspApp .insp-card{border:1px solid var(--linha,#d8dee6);border-left:5px solid var(--marca,#d97706);border-radius:8px;padding:10px 12px;margin:0 0 12px;background:var(--bg,#fff)}
+  #inspApp .insp-card-cab{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;justify-content:space-between;margin-bottom:8px}
+  #inspApp .insp-card-cab b{font-size:.98rem}
+  #inspApp .insp-itens{margin-top:10px;border-top:1px dashed var(--linha,#d8dee6)}
+  #inspApp .insp-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center;padding:8px 0;border-bottom:1px dashed var(--linha,#e2e8f0)}
+  #inspApp .insp-item .nome{font-size:.9rem}
+  #inspApp .insp-nr{display:inline-block;font-size:.66rem;font-weight:700;color:#1e3a8a;background:#e0e7ff;border-radius:8px;padding:1px 6px;margin-left:4px;white-space:nowrap}
+  #inspApp .insp-bt{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
+  #inspApp .insp-bt button{min-width:44px;min-height:34px;padding:4px 10px;border:1px solid var(--linha-forte,#c3ccd8);border-radius:7px;background:var(--bg,#fff);color:var(--fg,#111);font-weight:700;cursor:pointer;font-size:.8rem}
+  #inspApp .insp-bt button.ok.on{background:#16a34a;border-color:#16a34a;color:#fff}
+  #inspApp .insp-bt button.nc.on{background:#dc2626;border-color:#dc2626;color:#fff}
+  #inspApp .insp-bt button.na.on{background:#6b7280;border-color:#6b7280;color:#fff}
+  #inspApp .insp-bt button.foto{font-weight:600}
+  #inspApp .insp-bt button:disabled{opacity:.55;cursor:default}
+  #inspApp .insp-sub{grid-column:1/-1}
+  #inspApp .insp-nc{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px 12px;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:10px;margin-top:4px}
+  #inspApp .insp-nc .full{grid-column:1/-1}
+  #inspApp .insp-nc label{display:flex;flex-direction:column;gap:3px;font-size:.74rem;font-weight:700;color:#7f1d1d}
+  #inspApp .insp-nc label.chk{flex-direction:row;align-items:center;gap:6px}
+  #inspApp .insp-nc label.chk input{width:auto}
+  #inspApp .insp-obs input{margin-top:2px}
+  #inspApp .insp-lnk{border:0;background:none;color:var(--fg2,#556);font-size:.76rem;padding:0;cursor:pointer;text-decoration:underline}
+  #inspApp .insp-nc label.btn,#inspApp label.btn.anexar{display:inline-flex;flex-direction:row;width:auto;align-items:center;color:var(--fg,#111)}
+  #inspApp .insp-fotos{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+  #inspApp .insp-foto{width:150px;border:1px solid var(--linha,#d8dee6);border-radius:8px;overflow:hidden;background:var(--bg,#fff);font-size:.72rem}
+  #inspApp .insp-foto img{width:150px;height:110px;object-fit:cover;display:block;cursor:zoom-in}
+  #inspApp .insp-foto .tag{padding:2px 6px;font-weight:700;color:#fff;background:#334155}
+  #inspApp .insp-foto .tag.a{background:#dc2626}.insp-foto .tag.d{background:#16a34a}
+  #inspApp .insp-foto input{width:100%;box-sizing:border-box;border:0;border-top:1px solid var(--linha,#e2e8f0);padding:4px 6px;font:inherit;font-size:.74rem;background:transparent;color:var(--fg,#111)}
+  #inspApp .insp-foto .rod{display:flex;align-items:center;gap:4px;border-top:1px solid var(--linha,#e2e8f0)}
+  #inspApp .insp-foto .rod input{border:0;width:96px;min-width:96px}
+  #inspApp .insp-foto .rod button{margin-left:auto;border:0;background:none;color:#b91c1c;cursor:pointer;font-weight:800;padding:2px 8px}
+  #inspApp .insp-res{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:.86rem;margin:6px 0 0}
+  #inspApp .insp-res b{font-size:1.05rem}
+  #inspApp .insp-barra{position:sticky;bottom:0;z-index:4;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px;margin:0 -2px;background:var(--card,#fff);border-top:2px solid var(--linha-forte,#c3ccd8);box-shadow:0 -4px 14px rgba(0,0,0,.08)}
+  #inspApp .insp-barra .st{font-size:.82rem;color:var(--fg2,#556);margin-right:auto}
+  #inspApp table.insp-lista td,#inspApp table.insp-lista th{white-space:nowrap}
+  #inspApp table.insp-lista td.t{white-space:normal;min-width:180px}
+  #inspApp .vazio{padding:18px;text-align:center;color:var(--fg2,#556)}
+  .insp-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);background:#111827;color:#fff;padding:10px 16px;border-radius:8px;opacity:0;transition:.25s;z-index:99;max-width:92vw;font-size:.9rem}
+  .insp-toast.vis{opacity:1;transform:translateX(-50%)}.insp-toast.erro{background:#b91c1c}
+  .insp-zoom{position:fixed;inset:0;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center;z-index:98;cursor:zoom-out}
+  .insp-zoom img{max-width:94vw;max-height:92vh;border-radius:6px}
+  @media (max-width:700px){#inspApp .insp-item{grid-template-columns:1fr}#inspApp .insp-bt{justify-content:flex-start}}
+  `;
+  document.head.appendChild(css);
+
+  // ---------------------------------------------------------------- lista
+  async function iniciar() {
+    try {
+      ST.apoio = await api('apoio');
+      await carregarLista();
+      if (CFG.abrir) await abrir(CFG.abrir); else desenharLista();
+    } catch (e) { app.innerHTML = `<div class="faixa">${esc(e.message)}</div>`; }
+  }
+  async function carregarLista() { ST.lista = (await api('listar')).inspecoes || []; }
+
+  const SIT = { liberada: 'LIBERADA', nao_liberada: 'NÃO LIBERADA', rascunho: 'EM PREENCHIMENTO' };
+  function desenharLista() {
+    ST.atual = null;
+    const pe = podeEditar(), L = ST.lista;
+    app.innerHTML = `
+      <div class="insp-top"><div><h2 style="margin:0">Inspeção de frentes de serviço${ST.apoio.escopo ? ' — ' + esc(ST.apoio.escopo) : ''}</h2>
+        <span class="nota">Marque cada item como <b>OK</b>, <b>não conforme</b> ou <b>não se aplica</b>, anexe as fotos e gere o relatório técnico de SST e liberação das frentes. O texto, a numeração das evidências e o quadro das NRs saem sozinhos.</span></div>
+        ${pe ? '<button type="button" class="btn primario" data-i="novo">+ Nova inspeção</button>' : ''}</div>
+      ${L.length ? `<div class="tabela-rolagem"><table class="insp-lista" data-sem-ferramentas><thead><tr><th>Data</th><th>Empresa executante</th><th>Título</th><th class="n">Equip.</th><th class="n">Frentes</th><th class="n">Itens OK</th><th class="n">Não conf.</th><th class="n">Fotos</th><th>Situação</th><th></th></tr></thead><tbody>
+        ${L.map(r => `<tr><td>${br(r.data)}</td><td>${esc(r.empresa)}</td><td class="t">${esc(r.titulo || 'Relatório técnico de SST')}</td><td class="n">${r.equipamentos}</td><td class="n">${r.frentes}</td>
+          <td class="n">${r.ok}</td><td class="n">${r.nc ? `${r.nc}${r.nc_abertas ? ` <span style="color:#b91c1c">(${r.nc_abertas} aberta${r.nc_abertas > 1 ? 's' : ''})</span>` : ' (sanada' + (r.nc > 1 ? 's' : '') + ')'}` : '0'}</td><td class="n">${r.fotos}</td>
+          <td><span class="insp-sit ${esc(r.situacao)}">${SIT[r.situacao] || esc(r.situacao)}</span></td>
+          <td><button type="button" class="btn" data-i="abrir" data-id="${r.id}">${pe ? 'Abrir' : 'Ver'}</button> <button type="button" class="btn" data-i="rel" data-id="${r.id}">Relatório</button>
+          ${pe ? ` <button type="button" class="btn" data-i="copiar" data-id="${r.id}" title="Nova inspeção com os mesmos equipamentos e frentes, sem as marcações e as fotos">Copiar</button> <button type="button" class="btn" data-i="excluir" data-id="${r.id}" style="color:#b91c1c">${ST.excluir === r.id ? 'Confirmar exclusão' : 'Excluir'}</button>` : ''}</td></tr>`).join('')}
+        </tbody></table></div>` : `<div class="vazio">Nenhuma inspeção registrada ainda.${pe ? ' Clique em <b>+ Nova inspeção</b> para começar.' : ''}</div>`}`;
+  }
+
+  // ---------------------------------------------------------------- inspeção nova / aberta
+  function blocoEquip(o = {}) { return Object.assign({ uid: uid(), nome: '', prefixo: '', fornecedor: '', formulario: '', hora: '', frente: '', itens: {} }, o); }
+  function blocoFrente(n, o = {}) { return Object.assign({ uid: uid(), nome: 'Frente ' + dois(n), atividade: '', local: '', encarregado: '', operador: '', rigger: '', outros: '', hora: '', itens: {} }, o); }
+  function nova(base) {
+    const d = base ? JSON.parse(JSON.stringify(base.dados)) : {};
+    if (base) {   // cópia: mesmos equipamentos e frentes, sem marcações nem fotos
+      (d.equipamentos || []).forEach(e => { e.itens = {}; e.hora = ''; });
+      (d.frentes || []).forEach(f => { f.itens = {}; f.hora = ''; });
+      d.observacoes = '';
+    }
+    ST.atual = {
+      id: 0, data: CFG.hoje, empresa: base ? base.empresa : (ST.apoio.escopo || ''), situacao: 'rascunho',
+      dados: Object.assign({ titulo: '', subtitulo: '', apoio: '', contratante: CFG.cliente ? CFG.cliente + ' – ' + CFG.obra : CFG.obra, local: '',
+        resp_sesmt: ST.apoio.usuario ? ST.apoio.usuario + ' – Técnico em Segurança do Trabalho (SESMT)' : '', resp_eng: '', observacoes: '',
+        equipamentos: [blocoEquip()], frentes: [blocoFrente(1)] }, d)
+    };
+    ST.fotos = []; ST.sujo = !!base;
+    desenharEditor();
+    if (base) agendar(10);
+  }
+  // o servidor devolve lista vazia como [] (e não {}): itens precisam ser objeto, senão as marcações se perdem ao salvar
+  function normalizar(insp) {
+    const d = insp.dados = (insp.dados && !Array.isArray(insp.dados)) ? insp.dados : {};
+    d.equipamentos = Array.isArray(d.equipamentos) ? d.equipamentos : [];
+    d.frentes = Array.isArray(d.frentes) ? d.frentes : [];
+    [...d.equipamentos, ...d.frentes].forEach(b => { if (!b.itens || Array.isArray(b.itens)) b.itens = {}; if (!b.uid) b.uid = uid(); });
+    return insp;
+  }
+  async function abrir(id) {
+    const j = await api('abrir', { id });
+    ST.atual = normalizar(j.inspecao); ST.fotos = j.fotos || []; ST.sujo = false;
+    desenharEditor();
+  }
+
+  function datalists() {
+    const A = ST.apoio;
+    return `<datalist id="inspEquipLst">${A.equipamentos.map(e => `<option value="${esc(e.nome)}">${esc([e.tipo, e.locadora].filter(Boolean).join(' · '))}</option>`).join('')}</datalist>
+      <datalist id="inspColabLst">${A.colaboradores.map(c => `<option value="${esc(c.nome)}">${esc([c.funcao, c.empresa].filter(Boolean).join(' · '))}</option>`).join('')}</datalist>
+      <datalist id="inspEmpLst">${A.empresas.map(e => `<option value="${esc(e)}"></option>`).join('')}</datalist>`;
+  }
+  const ro = () => podeEditar() ? '' : ' disabled';
+  function campo(rot, path, val, extra = '', cls = '') { return `<label class="cp ${cls}">${rot}<input data-p="${path}" value="${esc(val)}"${extra}${ro()}></label>`; }
+
+  function desenharEditor() {
+    const a = ST.atual, d = a.dados, pe = podeEditar();
+    const res = resumo(d);
+    app.innerHTML = `${datalists()}
+      <div class="insp-top"><div><button type="button" class="btn" data-i="voltar">← Inspeções</button></div>
+        <div class="insp-res"><span><b>${res.ok}</b> OK</span><span><b style="color:${res.nc ? '#b91c1c' : 'inherit'}">${res.nc}</b> não conforme${res.nc !== 1 ? 's' : ''}${res.nc ? ` (${res.nc_abertas} aberta${res.nc_abertas !== 1 ? 's' : ''})` : ''}</span><span><b>${res.na}</b> não se aplica</span><span><b>${res.pend}</b> sem marcar</span><span><b>${ST.fotos.length}</b> foto${ST.fotos.length !== 1 ? 's' : ''}</span>
+          <span class="insp-sit ${situacaoDe(d)}">${SIT[situacaoDe(d)]}</span></div></div>
+
+      <section class="insp-blk"><h3>1. Dados da inspeção</h3><div class="insp-grid">
+        <label class="cp">Data da inspeção e liberação<input type="date" data-a="data" value="${esc(a.data)}" max="${esc(CFG.hoje)}"${ro()}></label>
+        <label class="cp">Empresa executante<input data-a="empresa" list="inspEmpLst" value="${esc(a.empresa)}"${ST.apoio.escopo ? ' disabled' : ro()}></label>
+        ${campo('Apoio operacional (locadoras, terceiros)', 'apoio', d.apoio)}
+        ${campo('Contratante / fiscalização', 'contratante', d.contratante)}
+        ${campo('Local da inspeção', 'local', d.local, ' placeholder="ex.: Galpão G200 – eixos 05 a 12"')}
+        ${campo('Responsável técnico SESMT', 'resp_sesmt', d.resp_sesmt, ' list="inspColabLst"')}
+        ${campo('Responsável técnico engenharia', 'resp_eng', d.resp_eng, ' placeholder="nome – cargo"')}
+        ${campo('Título do relatório (opcional)', 'titulo', d.titulo, ' placeholder="Relatório técnico de conformidades em SST e liberação de atividades"', 'full')}
+      </div></section>
+
+      <section class="insp-blk"><h3>2. Equipamentos de guindar <span class="nota">checklist pré-operacional de cada equipamento (NR-11 e NR-12)</span></h3>
+        ${d.equipamentos.map((e, i) => cartaoEquip(e, i)).join('') || '<div class="vazio">Nenhum equipamento nesta inspeção.</div>'}
+        ${pe ? '<button type="button" class="btn" data-i="add-eq">+ Equipamento</button>' : ''}</section>
+
+      <section class="insp-blk"><h3>3. Frentes de serviço e equipes <span class="nota">liberação da frente: isolamento, sinalização, rigging, EPI…</span></h3>
+        ${d.frentes.map((f, i) => cartaoFrente(f, i)).join('') || '<div class="vazio">Nenhuma frente nesta inspeção.</div>'}
+        ${pe ? '<button type="button" class="btn" data-i="add-fr">+ Frente</button>' : ''}</section>
+
+      <section class="insp-blk"><h3>4. Fotos complementares e encerramento</h3>
+        ${fotosHtml('geral', 'Fotos gerais (registro complementar)')}
+        <label class="cp" style="margin-top:10px">Observações finais (entram no encerramento do relatório)<textarea data-p="observacoes"${ro()}>${esc(d.observacoes)}</textarea></label>
+      </section>
+
+      <div class="insp-barra"><span class="st" id="inspSt">${a.id ? 'Salvo' + (a.atualizado_em ? ' em ' + esc(br(a.atualizado_em.slice(0, 10)) + ' ' + a.atualizado_em.slice(11, 16)) : '') : (pe ? 'Preencha a data e a empresa para salvar.' : '')}</span>
+        ${pe ? '<button type="button" class="btn" data-i="salvar">Salvar</button>' : ''}
+        <button type="button" class="btn primario" data-i="gerar">Gerar relatório</button></div>`;
+  }
+
+  function cabBloco(tipo, b, i) {
+    const pe = podeEditar(), alvo = (tipo === 'eq' ? 'e-' : 'f-') + b.uid;
+    return `<div class="insp-card-cab"><b>${tipo === 'eq' ? 'Equipamento ' + dois(i + 1) + (b.nome ? ' – ' + esc(b.nome) : '') : esc(b.nome || 'Frente ' + dois(i + 1))}</b>
+      <span class="insp-bt">${pe ? `<button type="button" data-i="todos-ok" data-t="${tipo}" data-k="${i}" title="Marca como OK os itens ainda sem marcação">Marcar restantes como OK</button>
+      <label class="btn" style="margin:0;cursor:pointer">📷 Foto geral<input type="file" accept="image/*" multiple hidden data-foto="${alvo}"></label>
+      <button type="button" data-i="rem" data-t="${tipo}" data-k="${i}" style="color:#b91c1c">${ST.remover === tipo + i ? 'Confirmar remoção' : 'Remover'}</button>` : ''}</span></div>`;
+  }
+  function cartaoEquip(e, i) {
+    const fr = ST.atual.dados.frentes;
+    return `<div class="insp-card">${cabBloco('eq', e, i)}
+      <div class="insp-grid">
+        ${campo('Equipamento', `equipamentos.${i}.nome`, e.nome, ' list="inspEquipLst" placeholder="ex.: Guindaste XCMG 70 t"')}
+        ${campo('Prefixo / TAG', `equipamentos.${i}.prefixo`, e.prefixo, ' placeholder="ex.: PJD-7915"')}
+        ${campo('Locadora / fornecedor', `equipamentos.${i}.fornecedor`, e.fornecedor)}
+        ${campo('Formulário do checklist', `equipamentos.${i}.formulario`, e.formulario, ' placeholder="ex.: F-PO-GT-01"')}
+        <label class="cp">Hora da inspeção<input type="time" data-p="equipamentos.${i}.hora" value="${esc(e.hora)}"${ro()}></label>
+        <label class="cp">Opera na frente<select data-p="equipamentos.${i}.frente"${ro()}><option value="">—</option>${fr.map(f => `<option value="${esc(f.uid)}"${f.uid === e.frente ? ' selected' : ''}>${esc(f.nome)}</option>`).join('')}</select></label>
+      </div>
+      ${fotosHtml('e-' + e.uid, '', true)}
+      <div class="insp-itens">${cat('equipamento').map(it => itemHtml('equipamentos', i, e, it, 'e')).join('')}</div></div>`;
+  }
+  function cartaoFrente(f, i) {
+    return `<div class="insp-card" style="border-left-color:#2563eb">${cabBloco('fr', f, i)}
+      <div class="insp-grid">
+        ${campo('Nome da frente', `frentes.${i}.nome`, f.nome)}
+        ${campo('Atividade', `frentes.${i}.atividade`, f.atividade, ' placeholder="ex.: Montagem estrutural / movimentação de carga"')}
+        ${campo('Local', `frentes.${i}.local`, f.local)}
+        ${campo('Encarregado', `frentes.${i}.encarregado`, f.encarregado, ' list="inspColabLst"')}
+        ${campo('Operador', `frentes.${i}.operador`, f.operador, ' list="inspColabLst"')}
+        ${campo('Rigger / sinaleiro', `frentes.${i}.rigger`, f.rigger, ' list="inspColabLst"')}
+        ${campo('Demais membros da equipe', `frentes.${i}.outros`, f.outros)}
+        <label class="cp">Hora da liberação<input type="time" data-p="frentes.${i}.hora" value="${esc(f.hora)}"${ro()}></label>
+      </div>
+      ${fotosHtml('f-' + f.uid, '', true)}
+      <div class="insp-itens">${cat('frente').map(it => itemHtml('frentes', i, f, it, 'f')).join('')}</div></div>`;
+  }
+  function itemHtml(lista, i, b, it, pre) {
+    const v = b.itens[it.k] || {}, st = v.st || '', alvo = `${pre}-${b.uid}-${it.k}`, pe = podeEditar();
+    const path = `${lista}.${i}.itens.${it.k}`;
+    const nFotos = ST.fotos.filter(f => f.alvo === alvo).length;
+    return `<div class="insp-item"><div class="nome">${esc(it.nome)}${it.nr.map(n => `<span class="insp-nr">${esc(n)}</span>`).join('')}</div>
+      <div class="insp-bt" data-item="${path}">
+        <button type="button" class="ok${st === 'ok' ? ' on' : ''}" data-st="ok"${pe ? '' : ' disabled'}>OK</button>
+        <button type="button" class="nc${st === 'nc' ? ' on' : ''}" data-st="nc" title="Não conforme"${pe ? '' : ' disabled'}>Não conf.</button>
+        <button type="button" class="na${st === 'na' ? ' on' : ''}" data-st="na" title="Não se aplica"${pe ? '' : ' disabled'}>N/A</button>
+        ${pe ? `<label class="btn foto" style="margin:0;cursor:pointer" title="Anexar foto (evidência) deste item">📷${nFotos ? ' ' + nFotos : ''}<input type="file" accept="image/*" multiple hidden data-foto="${alvo}"></label>` : ''}</div>
+      ${st && st !== 'nc' ? (v.obs || ST.obsAberta === path ? `<div class="insp-sub insp-obs"><input data-p="${path}.obs" value="${esc(v.obs || '')}" placeholder="Observação (opcional, entra no relatório)"${ro()}></div>` : pe ? `<div class="insp-sub"><button type="button" class="insp-lnk" data-obs="${path}">+ observação</button></div>` : '') : ''}
+      ${st === 'nc' ? `<div class="insp-sub insp-nc">
+        <label class="full">O que foi encontrado (não conformidade)<textarea data-p="${path}.descricao"${ro()} placeholder="ex.: dormente da patola com avaria lateral, comprometendo o apoio">${esc(v.descricao || '')}</textarea></label>
+        <label>Hora em que foi identificada<input type="time" data-p="${path}.hora" value="${esc(v.hora || '')}"${ro()}></label>
+        <label class="chk"><input type="checkbox" data-p="${path}.paralisou"${v.paralisou ? ' checked' : ''}${ro()}> Atividade paralisada pelo SESMT</label>
+        <label class="full">Ação corretiva executada<textarea data-p="${path}.acao"${ro()} placeholder="ex.: patola recolhida e dormente substituído por peça íntegra; nova inspeção pelo SESMT">${esc(v.acao || '')}</textarea></label>
+        <label>Situação<select data-p="${path}.corrigida"${ro()}><option value="nao"${v.corrigida !== 'sim' ? ' selected' : ''}>Pendente — frente NÃO liberada</option><option value="sim"${v.corrigida === 'sim' ? ' selected' : ''}>Corrigida — liberada após nova inspeção</option></select></label>
+        <div class="full">${fotosHtml(alvo + '-a', 'Foto da não conformidade (antes)', false, 'a')}${fotosHtml(alvo + '-d', 'Foto da correção (depois)', false, 'd')}</div>
+      </div>` : ''}
+      ${st !== 'nc' && nFotos ? `<div class="insp-sub">${fotosHtml(alvo, '', true)}</div>` : ''}</div>`;
+  }
+  function fotosHtml(alvo, titulo, soLista, tag) {
+    const fs = ST.fotos.filter(f => f.alvo === alvo), pe = podeEditar();
+    if (soLista && !fs.length) return '';
+    return `<div style="margin-top:6px">${titulo ? `<div style="font-size:.78rem;font-weight:700;margin-bottom:2px">${esc(titulo)} ${pe ? `<label class="btn anexar" style="margin:0 0 0 6px;padding:2px 8px;cursor:pointer;font-size:.76rem">📷 Anexar<input type="file" accept="image/*" multiple hidden data-foto="${alvo}"></label>` : ''}</div>` : ''}
+      <div class="insp-fotos">${fs.map(f => `<div class="insp-foto">${tag ? `<div class="tag ${tag}">${tag === 'a' ? 'ANTES' : 'DEPOIS'}</div>` : ''}<img src="${API}?acao=ver&id=${f.id}" alt="" loading="lazy" data-zoom="${f.id}">
+        <input data-fl="${f.id}" value="${esc(f.legenda || '')}" placeholder="Legenda (opcional)"${ro()}>
+        <div class="rod"><input type="time" data-fh="${f.id}" value="${esc(f.hora || '')}" title="Hora da foto"${ro()}>${pe ? `<button type="button" data-fx="${f.id}" title="Excluir foto">${ST.fotoExcluir === f.id ? 'confirmar' : '×'}</button>` : ''}</div></div>`).join('')}</div></div>`;
+  }
+
+  // ---------------------------------------------------------------- contagens
+  function blocos(d) { return [...(d.equipamentos || []).map(b => ['equipamento', b]), ...(d.frentes || []).map(b => ['frente', b])]; }
+  function resumo(d) {
+    const r = { ok: 0, nc: 0, nc_abertas: 0, na: 0, pend: 0, aval: 0 };
+    blocos(d).forEach(([g, b]) => cat(g).forEach(it => {
+      const v = b.itens[it.k] || {};
+      if (!v.st) { r.pend++; return; }
+      r.aval++;
+      if (v.st === 'ok') r.ok++; else if (v.st === 'na') r.na++; else { r.nc++; if (v.corrigida !== 'sim') r.nc_abertas++; }
+    }));
+    return r;
+  }
+  function situacaoDe(d) { const r = resumo(d); return !r.aval ? 'rascunho' : r.nc_abertas ? 'nao_liberada' : 'liberada'; }
+
+  // ---------------------------------------------------------------- gravação
+  function setPath(obj, path, val) {
+    const ps = path.split('.'); let o = obj;
+    for (let i = 0; i < ps.length - 1; i++) { const k = ps[i]; if (o[k] === undefined || o[k] === null || Array.isArray(o[k]) && !/^\d+$/.test(ps[i + 1])) o[k] = {}; o = o[k]; }
+    o[ps[ps.length - 1]] = val;
+  }
+  function agendar(ms = 1200) {
+    ST.sujo = true;
+    const s = document.getElementById('inspSt'); if (s) s.textContent = 'Alterações não salvas…';
+    clearTimeout(ST.timer); ST.timer = setTimeout(() => salvar(false), ms);
+  }
+  async function salvar(avisar) {
+    clearTimeout(ST.timer);
+    const a = ST.atual;
+    if (!a || !podeEditar()) return true;
+    if (!a.data || !String(a.empresa || '').trim()) { if (avisar) aviso('Informe a data e a empresa executante para salvar.', true); const s = document.getElementById('inspSt'); if (s) s.textContent = 'Preencha a data e a empresa para salvar.'; return false; }
+    if (ST.salvando) await ST.salvando.catch(() => { });
+    const p = api('salvar', {}, { id: a.id, data: a.data, empresa: a.empresa, dados: a.dados });
+    ST.salvando = p;
+    try {
+      const j = await p;
+      a.id = j.id; a.situacao = j.situacao; a.atualizado_em = j.atualizado_em; ST.sujo = false;
+      const s = document.getElementById('inspSt'); if (s) s.textContent = 'Salvo em ' + br(j.atualizado_em.slice(0, 10)) + ' ' + j.atualizado_em.slice(11, 16);
+      if (avisar) aviso('Inspeção salva.');
+      return true;
+    } catch (e) { aviso(e.message, true); const s = document.getElementById('inspSt'); if (s) s.textContent = 'Não salvo: ' + e.message; return false; }
+    finally { ST.salvando = null; }
+  }
+  function reduzir(arq, max = 1600, q = 0.82) {
+    return new Promise((ok, erro) => {
+      const url = URL.createObjectURL(arq), img = new Image();
+      img.onload = () => {
+        const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+        c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+        const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url); c.toBlob(b => b ? ok(b) : erro(new Error('não consegui reduzir a foto')), 'image/jpeg', q);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); erro(new Error('arquivo de imagem inválido')); };
+      img.src = url;
+    });
+  }
+  async function enviarFotos(alvo, arquivos) {
+    const a = ST.atual;
+    if (!a.id && !(await salvar(true))) return;
+    let n = 0;
+    for (const arq of arquivos) {
+      try {
+        const s = document.getElementById('inspSt'); if (s) s.textContent = `Enviando foto ${n + 1} de ${arquivos.length}…`;
+        const blob = await reduzir(arq);
+        const t = new Date(arq.lastModified || Date.now()), hora = dois(t.getHours()) + ':' + dois(t.getMinutes());
+        const j = await api('foto', { id: a.id, alvo, hora }, blob, 'image/jpeg');
+        ST.fotos = j.fotos; n++;
+      } catch (e) { aviso(`${arq.name}: ${e.message}`, true); }
+    }
+    if (n) aviso(n + (n > 1 ? ' fotos anexadas.' : ' foto anexada.'));
+    desenharEditor();
+  }
+
+  // ---------------------------------------------------------------- eventos
+  app.addEventListener('input', ev => {
+    const el = ev.target, a = ST.atual;
+    if (!a) return;
+    if (el.dataset.a) { a[el.dataset.a] = el.value; agendar(); return; }
+    if (el.dataset.p && el.type !== 'checkbox' && el.tagName !== 'SELECT') { setPath(a.dados, el.dataset.p, el.value); agendar(); }
+  });
+  app.addEventListener('change', async ev => {
+    const el = ev.target, a = ST.atual;
+    if (!a) return;
+    if (el.dataset.foto && el.files && el.files.length) { const fs = [...el.files]; el.value = ''; await enviarFotos(el.dataset.foto, fs); return; }
+    if (el.dataset.p && (el.type === 'checkbox' || el.tagName === 'SELECT')) {
+      setPath(a.dados, el.dataset.p, el.type === 'checkbox' ? (el.checked ? 1 : 0) : el.value);
+      agendar(300);
+      if (/\.corrigida$/.test(el.dataset.p) || /\.frente$/.test(el.dataset.p)) desenharEditor();
+      return;
+    }
+    if (el.dataset.a === 'data' || (el.dataset.p && /\.nome$/.test(el.dataset.p))) {
+      if (el.dataset.p && /^equipamentos\.\d+\.nome$/.test(el.dataset.p)) {   // equipamento do cadastro: preenche a locadora
+        const i = +el.dataset.p.split('.')[1], eq = ST.apoio.equipamentos.find(x => x.nome === el.value), b = a.dados.equipamentos[i];
+        if (eq && !b.fornecedor && eq.locadora) b.fornecedor = eq.locadora;
+      }
+      agendar(300); desenharEditor();
+    }
+    if (el.dataset.fl || el.dataset.fh) {
+      const id = +(el.dataset.fl || el.dataset.fh), f = ST.fotos.find(x => +x.id === id);
+      if (!f) return;
+      if (el.dataset.fl) f.legenda = el.value; else f.hora = el.value;
+      try { ST.fotos = (await api('foto_editar', { foto: id }, { legenda: f.legenda || '', hora: f.hora || '' })).fotos; } catch (e) { aviso(e.message, true); }
+    }
+  });
+  app.addEventListener('click', async ev => {
+    const ob = ev.target.closest('[data-obs]');
+    if (ob) { ST.obsAberta = ob.dataset.obs; desenharEditor(); const i = app.querySelector(`input[data-p="${ob.dataset.obs}.obs"]`); if (i) i.focus(); return; }
+    const z = ev.target.closest('[data-zoom]');
+    if (z) { const d = document.createElement('div'); d.className = 'insp-zoom'; d.innerHTML = `<img src="${API}?acao=ver&id=${z.dataset.zoom}" alt="">`; d.onclick = () => d.remove(); document.body.appendChild(d); return; }
+    const stb = ev.target.closest('.insp-bt[data-item] button[data-st]');
+    if (stb) {
+      const path = stb.parentElement.dataset.item, ps = path.split('.'), b = ST.atual.dados[ps[0]][+ps[1]], k = ps[3];
+      const v = b.itens[k] || {};
+      b.itens[k] = v.st === stb.dataset.st ? {} : Object.assign(v, { st: stb.dataset.st });
+      if (!b.itens[k].st) delete b.itens[k];
+      agendar(400); desenharEditor(); return;
+    }
+    const fx = ev.target.closest('[data-fx]');
+    if (fx) {
+      const id = +fx.dataset.fx;
+      if (ST.fotoExcluir !== id) { ST.fotoExcluir = id; desenharEditor(); return; }
+      ST.fotoExcluir = 0;
+      try { ST.fotos = (await api('foto_excluir', { foto: id }, {})).fotos; aviso('Foto excluída.'); } catch (e) { aviso(e.message, true); }
+      desenharEditor(); return;
+    }
+    const b = ev.target.closest('[data-i]');
+    if (!b) return;
+    const i = b.dataset.i, id = +b.dataset.id || 0;
+    try {
+      if (i === 'novo') nova();
+      else if (i === 'abrir') await abrir(id);
+      else if (i === 'copiar') { const j = await api('abrir', { id }); nova(normalizar(j.inspecao)); aviso('Cópia criada com os mesmos equipamentos e frentes. Marque os itens e anexe as fotos de hoje.'); }
+      else if (i === 'rel') { b.disabled = true; const t = b.textContent; b.textContent = 'Montando…'; try { const j = await api('abrir', { id }); await gerarRelatorio(normalizar(j.inspecao), j.fotos || []); } finally { b.disabled = false; b.textContent = t; } }
+      else if (i === 'excluir') {
+        if (ST.excluir !== id) { ST.excluir = id; desenharLista(); return; }
+        ST.excluir = 0; await api('excluir', { id }, {}); await carregarLista(); desenharLista(); aviso('Inspeção excluída.');
+      }
+      else if (i === 'voltar') { if (ST.sujo) await salvar(false); await carregarLista(); desenharLista(); }
+      else if (i === 'salvar') await salvar(true);
+      else if (i === 'add-eq') { ST.atual.dados.equipamentos.push(blocoEquip()); agendar(); desenharEditor(); }
+      else if (i === 'add-fr') { const fr = ST.atual.dados.frentes; fr.push(blocoFrente(fr.length + 1)); agendar(); desenharEditor(); }
+      else if (i === 'rem') {
+        const chave = b.dataset.t + b.dataset.k;
+        if (ST.remover !== chave) { ST.remover = chave; desenharEditor(); return; }
+        ST.remover = ''; ST.atual.dados[b.dataset.t === 'eq' ? 'equipamentos' : 'frentes'].splice(+b.dataset.k, 1); agendar(); desenharEditor();
+      }
+      else if (i === 'todos-ok') {
+        const bl = ST.atual.dados[b.dataset.t === 'eq' ? 'equipamentos' : 'frentes'][+b.dataset.k];
+        cat(b.dataset.t === 'eq' ? 'equipamento' : 'frente').forEach(it => { if (!bl.itens[it.k] || !bl.itens[it.k].st) bl.itens[it.k] = { st: 'ok' }; });
+        agendar(400); desenharEditor();
+      }
+      else if (i === 'gerar') {
+        if (ST.sujo || !ST.atual.id) { if (!(await salvar(true))) return; }
+        b.disabled = true; const t = b.textContent; b.textContent = 'Montando o relatório…';
+        try { await gerarRelatorio(ST.atual, ST.fotos); } finally { b.disabled = false; b.textContent = t; }
+      }
+    } catch (e) { aviso(e.message, true); }
+  });
+
+  // ---------------------------------------------------------------- relatório
+  async function fotoData(id) {
+    for (let t = 0; t < 3; t++) {
+      try {
+        const r = await fetch(`${API}?acao=ver&id=${id}`, { cache: 'no-store' });
+        if (r.status === 404) return '';
+        if (!r.ok) throw new Error(r.status);
+        const bl = await r.blob();
+        return await new Promise((ok, er) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = er; fr.readAsDataURL(bl); });
+      } catch { await new Promise(ok => setTimeout(ok, 400 * (t + 1))); }
+    }
+    return '';
+  }
+  async function fotosData(ids) {
+    const m = new Map(); let i = 0;
+    await Promise.all(Array.from({ length: Math.min(3, ids.length) }, async () => { while (i < ids.length) { const id = ids[i++]; m.set(id, await fotoData(id)); } }));
+    return m;
+  }
+  // "01 a 05, 07 e 09"
+  function faixas(nums) {
+    const n = [...new Set(nums)].sort((a, b) => a - b), out = [];
+    for (let i = 0; i < n.length;) { let j = i; while (j + 1 < n.length && n[j + 1] === n[j] + 1) j++; out.push(j - i >= 2 ? dois(n[i]) + ' a ' + dois(n[j]) : j > i ? dois(n[i]) + ', ' + dois(n[j]) : dois(n[i])); i = j + 1; }
+    return lista(out.join(', ').split(', '));
+  }
+
+  async function gerarRelatorio(insp, fotos) {
+    const d = insp.dados || {}, eqs = d.equipamentos || [], frs = d.frentes || [], data = br(insp.data), NRS = ST.apoio.nrs || {};
+    const frPorUid = Object.fromEntries(frs.map(f => [f.uid, f]));
+    // numeração das evidências na ordem em que aparecem no relatório
+    const ordem = [], num = new Map();
+    const pegar = alvo => fotos.filter(f => f.alvo === alvo);
+    const registrar = arr => arr.forEach(f => { if (!num.has(f.id)) { num.set(f.id, ordem.length + 1); ordem.push(f); } });
+    const ncs = [];
+    eqs.forEach(e => { registrar(pegar('e-' + e.uid)); cat('equipamento').forEach(it => { const v = e.itens[it.k]; if (v && v.st === 'nc') ncs.push({ tipo: 'e', b: e, it, v }); else registrar(pegar(`e-${e.uid}-${it.k}`)); }); });
+    frs.forEach(f => cat('frente').forEach(it => { const v = f.itens[it.k]; if (v && v.st === 'nc') ncs.push({ tipo: 'f', b: f, it, v }); }));
+    ncs.forEach(n => { const a = `${n.tipo}-${n.b.uid}-${n.it.k}`; registrar(pegar(a + '-a')); registrar(pegar(a + '-d')); registrar(pegar(a)); });
+    frs.forEach(f => { registrar(pegar('f-' + f.uid)); cat('frente').forEach(it => { const v = f.itens[it.k]; if (!v || v.st !== 'nc') registrar(pegar(`f-${f.uid}-${it.k}`)); }); });
+    registrar(pegar('geral'));
+    const imgs = await fotosData(ordem.map(f => f.id));
+    const faltou = ordem.filter(f => !imgs.get(f.id)).length;
+
+    const nomeEq = (e, i) => `Equipamento ${dois(i + 1)} – ${e.nome || 'sem nome'}${e.prefixo || e.fornecedor ? ` (${[e.prefixo, e.fornecedor].filter(Boolean).join(' | ')})` : ''}`;
+    const equipe = f => [f.encarregado && 'Encarregado ' + f.encarregado, f.operador && 'Operador ' + f.operador, f.rigger && 'Rigger ' + f.rigger, f.outros].filter(Boolean).join(' / ');
+    const fig = (f, titulo, leg) => `<figure class="in-ev">${imgs.get(f.id) ? `<img src="${imgs.get(f.id)}" alt="">` : '<div class="in-semfoto">foto não carregou — gere o relatório de novo</div>'}
+      <figcaption><b>Evidência ${dois(num.get(f.id))} – ${esc(titulo)}${f.hora ? ` (${esc(f.hora)})` : ''}:</b> ${esc(leg)}</figcaption></figure>`;
+    const grade = figs => figs.length ? `<div class="in-grade${figs.length === 1 ? ' um' : ''}">${figs.join('')}</div>` : '';
+    const evid = nums => nums.length ? (nums.length === 1 ? 'Evid. ' : 'Evid. ') + faixas(nums) : '';
+
+    // NR → itens avaliados, situação e evidências
+    const porNr = {};
+    const anotar = (b, it, v, pre) => {
+      if (!v || !v.st || v.st === 'na') return;
+      const alvo = `${pre}-${b.uid}-${it.k}`, ns = fotos.filter(f => f.alvo === alvo || f.alvo === alvo + '-a' || f.alvo === alvo + '-d' || (v.st === 'ok' && f.alvo === `${pre}-${b.uid}`)).map(f => num.get(f.id));
+      it.nr.forEach(nr => {
+        const x = porNr[nr] || (porNr[nr] = { req: [], aberta: 0, sanada: 0, ev: [] });
+        const rq = it.tit || it.nome; if (!x.req.includes(rq)) x.req.push(rq);
+        if (v.st === 'nc') { if (v.corrigida === 'sim') x.sanada++; else x.aberta++; }
+        x.ev.push(...ns);
+      });
+    };
+    eqs.forEach(e => cat('equipamento').forEach(it => anotar(e, it, e.itens[it.k], 'e')));
+    frs.forEach(f => cat('frente').forEach(it => anotar(f, it, f.itens[it.k], 'f')));
+    const sit = situacaoDe(d), res = resumo(d);
+    const abertas = ncs.filter(n => n.v.corrigida !== 'sim'), sanadas = ncs.filter(n => n.v.corrigida === 'sim');
+
+    // ---- ficha
+    const ficha = [
+      ['Empresa executante', insp.empresa + (d.apoio ? ` (apoio operacional: ${d.apoio})` : '')],
+      ['Contratante / fiscalização', d.contratante],
+      ['Local', d.local],
+      ['Data da inspeção e liberação', data],
+      [`Equipamentos mobilizados (total: ${dois(eqs.length)})`, eqs.map(e => [e.nome, e.prefixo && `(${e.prefixo})`].filter(Boolean).join(' ')).join(' • ')],
+      ['Frentes e equipes', frs.map(f => `${f.nome}: ${equipe(f) || 'equipe não informada'}`).join(' • ')],
+      ['Responsável técnico SESMT', d.resp_sesmt],
+      ['Responsável técnico engenharia', d.resp_eng],
+      ['Situação das frentes', sit === 'liberada' ? 'LIBERADAS para execução segura' : sit === 'nao_liberada' ? `NÃO LIBERADA(S) – ${abertas.length} não conformidade(s) pendente(s)` : 'inspeção em preenchimento'],
+    ].filter(([, v]) => v && String(v).trim());
+    let corpo = `<table class="in-ficha"><tbody>${ficha.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</tbody></table>`;
+    if (faltou) corpo += `<p class="aviso">${faltou} foto(s) não carregaram; gere o relatório de novo.</p>`;
+    if (!res.aval) corpo += `<p class="aviso">Nenhum item foi marcado ainda: o relatório sai sem conformidades verificadas.</p>`;
+
+    let s = 1;
+    // ---- 1. objetivo
+    corpo += `<h2>${s++}. Objetivo e escopo da liberação operacional (${data})</h2>
+      <p>Este relatório técnico consolida as inspeções de Segurança e Saúde no Trabalho (SST)${eqs.length ? `, as verificações pré-operacionais de ${dois(eqs.length)} (${extenso(eqs.length)}) equipamento${eqs.length > 1 ? 's' : ''} de guindar` : ''}${ncs.length ? ', as ações corretivas imediatas' : ''} e a liberação das frentes de serviço realizadas em ${data}${d.local ? ' – ' + esc(d.local) : ''}${frs.length ? `, contemplando ${frs.length > 1 ? 'as frentes' : 'a frente'} ${esc(lista(frs.map(f => f.nome + (f.atividade ? ' (' + minusc(f.atividade) + ')' : ''))))}` : ''}. Os critérios técnicos e controles preventivos foram avaliados em conformidade com as Normas Regulamentadoras (NRs) do Ministério do Trabalho e Emprego (MTE)${d.contratante ? ' e os padrões de segurança da contratante (' + esc(d.contratante) + ')' : ''}.</p>`;
+
+    // ---- 2. equipamentos
+    if (eqs.length) {
+      corpo += `<h2>${s++}. Inspeção pré-operacional e checklists dos equipamentos (${data})</h2>
+        <p>Antes do início das operações de movimentação de cargas, foram executadas e auditadas pelo SESMT as inspeções diárias pré-uso (checklists operacionais) dos equipamentos mobilizados, atendendo à NR-11 (Transporte, Movimentação, Armazenagem e Manuseio de Materiais) e à NR-12 (Segurança no Trabalho em Máquinas e Equipamentos):</p><ul class="in-ul">`;
+      const figsEq = [];
+      eqs.forEach((e, i) => {
+        const ok = cat('equipamento').filter(it => (e.itens[it.k] || {}).st === 'ok'), nc = cat('equipamento').filter(it => (e.itens[it.k] || {}).st === 'nc'), na = cat('equipamento').filter(it => (e.itens[it.k] || {}).st === 'na');
+        const fr = frPorUid[e.frente];
+        const obs = ok.map(it => (e.itens[it.k].obs || '').trim()).filter(Boolean);
+        corpo += `<li><b>${esc(nomeEq(e, i))}:</b> ${e.formulario ? 'Formulário ' + esc(e.formulario) : 'Checklist pré-operacional'} preenchido em ${data}${e.hora ? ' (' + esc(e.hora) + ')' : ''}${fr ? `, operando na ${esc(fr.nome)}${fr.encarregado ? ' do encarregado ' + esc(fr.encarregado) : ''}` : ''}${ok.length ? `, com avaliação positiva dos itens: ${esc(lista(ok.map(it => it.txt)))}` : ', ainda sem itens avaliados'}.${nc.length ? ` <span class="in-vm">Não conformidade: ${esc(lista(nc.map(it => minusc(it.nome))))} (ver item ${eqs.length ? 3 : 2}).</span>` : ''}${na.length ? ` Não se aplicam: ${esc(lista(na.map(it => minusc(it.nome))))}.` : ''}${obs.length ? ' ' + esc(obs.map(ponto).join(' ')) : ''}</li>`;
+        pegar('e-' + e.uid).forEach(f => figsEq.push(fig(f, `${nomeEq(e, i)}`, f.legenda || `registro do equipamento e do checklist pré-operacional em ${data}.`)));
+        cat('equipamento').forEach(it => { const v = e.itens[it.k]; if (!v || v.st === 'nc') return; pegar(`e-${e.uid}-${it.k}`).forEach(f => figsEq.push(fig(f, `${e.nome || 'Equipamento'} – ${it.nome}`, f.legenda || (v.st === 'ok' ? 'item verificado e conforme' + (v.obs ? ' (' + v.obs + ')' : '') + '.' : 'item não aplicável.')))); });
+      });
+      corpo += `</ul>${figsEq.length ? '<p class="in-legev">Evidências fotográficas dos equipamentos:</p>' : ''}${grade(figsEq)}`;
+    }
+
+    // ---- 3. não conformidades
+    const sNc = s++;
+    corpo += `<h2>${sNc}. Intervenções preventivas e correção de não conformidades</h2>`;
+    if (!ncs.length) corpo += `<p>Nenhuma não conformidade foi identificada nas inspeções de ${data}: todos os itens avaliados estavam conformes.</p>`;
+    ncs.forEach((n, i) => {
+      const fr = n.tipo === 'f' ? n.b : frPorUid[n.b.frente], onde = n.tipo === 'e' ? nomeEq(n.b, eqs.indexOf(n.b)) : n.b.nome + (n.b.atividade ? ' – ' + n.b.atividade : '');
+      const nrs = n.it.nr.join(', '), alvo = `${n.tipo}-${n.b.uid}-${n.it.k}`;
+      corpo += `<h3>${sNc}.${i + 1} ${esc(n.it.nome)} — ${esc(onde)}</h3>${fr && equipe(fr) ? `<p class="in-eq"><b>Frente de serviço:</b> ${esc(fr.nome)} • ${esc(equipe(fr))}</p>` : ''}
+        <ul class="in-ul"><li><b>Identificação de condição insegura${n.v.paralisou ? ' e paralisação imediata pelo SESMT' : ''} (${esc(nrs)}):</b> ${esc(ponto(n.v.descricao || 'Item "' + n.it.nome + '" não conforme'))}${n.v.hora ? ` Registro às ${esc(n.v.hora)} do dia ${data}.` : ''}${n.v.paralisou ? ' O serviço foi formalmente interrompido pelo SESMT até a correção.' : ''}</li>
+        <li><b>Ação corretiva${n.v.corrigida === 'sim' ? ' e liberação condicionada' : ''} (${esc(nrs)}):</b> ${n.v.acao ? esc(ponto(n.v.acao)) : 'ação corretiva não informada.'} ${n.v.corrigida === 'sim' ? 'Após nova inspeção visual e validação das condições pelo SESMT, a atividade foi liberada para continuidade segura.' : '<span class="in-vm">PENDENTE: a atividade permanece NÃO LIBERADA até a correção e nova inspeção pelo SESMT.</span>'}</li></ul>
+        ${grade([...pegar(alvo + '-a').map(f => fig(f, 'Não conformidade identificada', f.legenda || n.v.descricao || n.it.nome)), ...pegar(alvo + '-d').map(f => fig(f, 'Ação corretiva executada', f.legenda || n.v.acao || 'correção executada.')), ...pegar(alvo).map(f => fig(f, n.it.nome, f.legenda || 'registro da não conformidade.'))])}`;
+    });
+
+    // ---- 4. frentes
+    frs.forEach(f => {
+      corpo += `<h2>${s++}. Liberação da ${esc(f.nome)}${f.atividade ? ' – ' + esc(f.atividade) : ''}</h2>${equipe(f) ? `<p class="in-eq">${esc(equipe(f))}${f.local ? ' • Local: ' + esc(f.local) : ''}${f.hora ? ' • Liberação às ' + esc(f.hora) : ''}</p>` : ''}`;
+      const its = cat('frente').filter(it => (f.itens[it.k] || {}).st && f.itens[it.k].st !== 'na');
+      const eqsDaFrente = eqs.filter(e => e.frente === f.uid);
+      corpo += its.length || eqsDaFrente.length ? `<ul class="in-ul">${eqsDaFrente.length ? `<li><b>Equipamento${eqsDaFrente.length > 1 ? 's' : ''} da frente:</b> ${esc(lista(eqsDaFrente.map(e => [e.nome, e.prefixo && `(${e.prefixo})`].filter(Boolean).join(' '))))}, com checklist pré-operacional validado (item 2).</li>` : ''}${its.map(it => {
+        const v = f.itens[it.k];
+        return v.st === 'nc' ? `<li><b>${esc(it.tit || it.nome)} (${esc(it.nr.join(', '))}):</b> <span class="in-vm">não conforme${v.corrigida === 'sim' ? ', corrigido durante a inspeção' : ' — pendente'} (ver item ${sNc}).</span></li>`
+          : `<li><b>${esc(it.tit || it.nome)} (${esc(it.nr.join(', '))}):</b> ${esc(ponto(it.txt))}${v.obs ? ' ' + esc(ponto(v.obs)) : ''}</li>`;
+      }).join('')}</ul>` : '<p>Itens da frente ainda não avaliados.</p>';
+      const nAb = cat('frente').filter(it => (f.itens[it.k] || {}).st === 'nc' && f.itens[it.k].corrigida !== 'sim').length + eqsDaFrente.reduce((t, e) => t + cat('equipamento').filter(it => (e.itens[it.k] || {}).st === 'nc' && e.itens[it.k].corrigida !== 'sim').length, 0);
+      corpo += its.length ? `<p class="${nAb ? 'in-st vm' : 'in-st vd'}">${nAb ? `FRENTE NÃO LIBERADA — ${nAb} não conformidade(s) pendente(s).` : `FRENTE LIBERADA para execução segura em ${data}${f.hora ? ' às ' + esc(f.hora) : ''}.`}</p>` : '';
+      const figs = pegar('f-' + f.uid).map(x => fig(x, f.nome + (f.atividade ? ' – ' + f.atividade : ''), x.legenda || 'frente de serviço inspecionada.'));
+      cat('frente').forEach(it => { const v = f.itens[it.k]; if (!v || v.st === 'nc') return; pegar(`f-${f.uid}-${it.k}`).forEach(x => figs.push(fig(x, it.nome, x.legenda || (v.st === 'ok' ? ponto(it.txt) : 'item não aplicável.')))); });
+      corpo += grade(figs);
+    });
+    const gerais = pegar('geral');
+    if (gerais.length) corpo += `<h2>${s++}. Registro fotográfico complementar</h2>${grade(gerais.map(f => fig(f, 'Registro complementar', f.legenda || `registro da inspeção de ${data}.`)))}`;
+
+    // ---- quadro NR
+    const nrsOrd = Object.keys(porNr).sort();
+    corpo += `<h2>${s++}. Quadro resumo de conformidade às Normas Regulamentadoras (MTE)</h2>` + (nrsOrd.length ? `<table class="in-nr"><thead><tr><th>Norma regulamentadora</th><th>Requisito aplicável e controle verificado</th><th>Status / evidência</th></tr></thead><tbody>
+      ${nrsOrd.map(nr => { const x = porNr[nr], ev = evid(x.ev); const st = x.aberta ? ['vm', 'NÃO CONFORME'] : x.sanada ? ['am', 'CONFORME APÓS CORREÇÃO'] : ['vd', 'CONFORME']; return `<tr><td><b>${esc(NRS[nr] || nr)}</b></td><td>${esc(lista(x.req.map((r, i) => i ? minusc(r) : r)))}.</td><td class="in-${st[0]}"><b>${st[1]}</b>${ev ? ' (' + ev + ')' : ''}</td></tr>`; }).join('')}</tbody></table>` : '<p>Nenhum item avaliado.</p>');
+
+    // ---- encerramento
+    corpo += `<h2>${s++}. Encerramento e validação técnica</h2><p>${eqs.length ? `Atestamos que ${eqs.length > 1 ? 'os ' + dois(eqs.length) + ' (' + extenso(eqs.length) + ') equipamentos mobilizados foram submetidos' : 'o equipamento mobilizado foi submetido'} às inspeções pré-operacionais em ${data}` : `Atestamos que as frentes de serviço foram inspecionadas em ${data}`}${sanadas.length ? `, tendo sido sanada${sanadas.length > 1 ? 's' : ''} de imediato ${sanadas.length > 1 ? 'as ' + sanadas.length + ' não conformidades identificadas' : 'a não conformidade identificada'} (${esc(lista(sanadas.map(n => minusc(n.it.nome))))})` : ''}${frs.some(f => (f.itens.fr_isolamento || {}).st === 'ok' || (f.itens.fr_sinalizacao || {}).st === 'ok') ? ' e verificadas as barreiras de isolamento e sinalização' : ''}${abertas.length ? `. <span class="in-vm">Permanece${abertas.length > 1 ? 'm' : ''} pendente${abertas.length > 1 ? 's' : ''} ${abertas.length} não conformidade${abertas.length > 1 ? 's' : ''} (${esc(lista(abertas.map(n => minusc(n.it.nome))))}); as frentes afetadas ficam NÃO LIBERADAS até a correção e nova inspeção pelo SESMT.</span>` : res.aval ? ', encontrando-se as frentes de serviço devidamente liberadas para execução segura.' : '.'}</p>
+      ${d.observacoes ? `<p>${esc(d.observacoes).replace(/\n/g, '<br>')}</p>` : ''}
+      <div class="in-ass">${[d.resp_sesmt || 'Responsável técnico SESMT', d.resp_eng || 'Responsável técnico engenharia'].map(n => `<div><span></span>${esc(n)}</div>`).join('')}</div>`;
+
+    const titulo = d.titulo || 'Relatório técnico de conformidades em SST e liberação de atividades';
+    const subtitulo = d.subtitulo || `Inspeção pré-operacional${eqs.length ? ` de ${dois(eqs.length)} equipamento${eqs.length > 1 ? 's' : ''}` : ''}${ncs.length ? ', intervenção preventiva' : ''} e liberação de frentes – Normas Regulamentadoras (MTE)`;
+    const cssRel = `<style>
+      .in-ficha th{width:34%;background:#f1f5fb;color:var(--tae);font-weight:700;border-bottom:1px solid #dbe5f3}
+      .in-ficha td{font-weight:600}
+      .in-ul{margin:6px 0 10px 0;padding-left:18px}.in-ul li{margin:0 0 6px;line-height:1.45}
+      p{line-height:1.5;margin:6px 0}
+      .in-eq{color:var(--tae);font-weight:700}
+      .in-legev{font-weight:700;color:var(--tae);margin-top:10px}
+      .in-vm{color:#b91c1c;font-weight:700}
+      .in-st{padding:7px 12px;border-radius:2px 10px 2px 10px;font-weight:800;margin:8px 0}
+      .in-st.vd{background:#dcfce7;color:#166534;border-left:5px solid #16a34a}.in-st.vm{background:#fee2e2;color:#991b1b;border-left:5px solid #dc2626}
+      .in-grade{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:10px 0 14px}
+      .in-grade.um{grid-template-columns:1fr}.in-grade.um img{max-height:430px}
+      figure.in-ev{margin:0;border:1px solid #d6e0ee;border-radius:6px;background:#f8fafd;padding:8px;break-inside:avoid}
+      figure.in-ev img{display:block;width:100%;max-height:330px;object-fit:contain;background:#fff;border-radius:4px}
+      figure.in-ev figcaption{font-size:10.5px;line-height:1.4;margin-top:6px;color:#334155}
+      figure.in-ev figcaption b{color:var(--tae)}
+      .in-semfoto{height:120px;display:flex;align-items:center;justify-content:center;color:#b91c1c;font-weight:700}
+      .in-nr td.in-vd{color:#15803d}.in-nr td.in-am{color:#b45309}.in-nr td.in-vm{color:#b91c1c}
+      .in-ass{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin:46px 10px 10px}
+      .in-ass div{text-align:center;font-size:11px;font-weight:700;color:#334155}.in-ass span{display:block;border-top:1px solid #334155;margin-bottom:6px}
+    </style>`;
+    const nomeArq = `inspecao_sst_${insp.data}_${String(insp.empresa || '').replace(/[^\w]+/g, '_')}.pdf`;
+    if (P) {
+      const html = P.tplDocumento({ titulo, subtitulo, meta: `${insp.empresa} · inspeção de ${data}${d.local ? ' · ' + d.local : ''}`, corpo, css: cssRel, empresa: insp.empresa });
+      P.reAbrirPrevia(html, nomeArq, titulo);
+    } else {
+      const w = window.open('', '_blank');
+      if (!w) { aviso('Permita as janelas deste site para ver o relatório.', true); return; }
+      w.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(titulo)}</title>${cssRel}</head><body style="font-family:Arial,sans-serif;max-width:1000px;margin:20px auto"><h1>${esc(titulo)}</h1><p>${esc(subtitulo)}</p>${corpo}</body></html>`);
+      w.document.close();
+    }
+  }
+  function extenso(n) { return ['zero', 'um', 'dois', 'três', 'quatro', 'cinco', 'seis', 'sete', 'oito', 'nove', 'dez', 'onze', 'doze'][n] || String(n); }
+
+  iniciar();
+})();

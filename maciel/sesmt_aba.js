@@ -1,7 +1,7 @@
 // SESMT dentro do sistema: as telas de Pessoas (aba Pessoal) e de Ocorrências aparecem como abas do próprio sistema,
 // no mesmo layout, em vez de abrir a página separada sesmt.php. O quadro (iframe) carrega sesmt.php?embed=… (sem topo nem menu).
 const SESMT_SUBS = ['colaboradores', 'aso', 'treinamentos', 'presenca', 'advertencias', 'cipa'];
-const SESMT_QS = (() => { const q = new URLSearchParams(location.search), o = {}; ['reg', 'modo', 'id', 'empresa', 'q', 'sit', 'p'].forEach(k => { if (q.get(k)) o[k] = q.get(k); }); return o; })();
+const SESMT_QS = (() => { const q = new URLSearchParams(location.search), o = {}; ['reg', 'v', 'modo', 'id', 'empresa', 'q', 'sit', 'p'].forEach(k => { if (q.get(k)) o[k] = q.get(k); }); return o; })();
 let dpSub = (location.search.includes('aba=dp') && SESMT_SUBS.includes(SESMT_QS.reg)) ? SESMT_QS.reg : '';
 let SESMT_PARAMS_USADOS = false;   // os parâmetros do endereço valem só para a primeira abertura da tela
 
@@ -61,11 +61,15 @@ document.addEventListener('click', ev => {
 
 // ----- aba SESMT › Ocorrências
 function renderSesmtOcorr() {
+  const box = document.getElementById('sesmtOcorrBox'), atual = box && box.querySelector('iframe');
+  if (atual && SESMT_PARAMS_USADOS) { setTimeout(() => sesmtAjustar(atual), 50); return; }   // a aba é redesenhada a cada atualização dos dados: o quadro fica onde o usuário está
   const extra = {};
   if (!SESMT_PARAMS_USADOS && !(location.search.includes('aba=dp')) && location.search.includes('aba=sesmtocorr')) {
-    ['reg', 'modo', 'id', 'empresa', 'q', 'sit', 'p'].forEach(k => { if (SESMT_QS[k]) extra[k] = SESMT_QS[k]; });
+    ['reg', 'v', 'modo', 'id', 'empresa', 'q', 'sit', 'p'].forEach(k => { if (SESMT_QS[k]) extra[k] = SESMT_QS[k]; });
     SESMT_PARAMS_USADOS = true;
   }
-  if (!extra.reg) extra.g = 'ocorrencias';
-  sesmtCarregar(document.getElementById('sesmtOcorrBox'), sesmtUrl(extra, '1'), false);
+  if (extra.v !== 'inspecao') delete extra.v;
+  if (!extra.reg && !extra.v) extra.g = 'ocorrencias';
+  SESMT_PARAMS_USADOS = true;
+  sesmtCarregar(box, sesmtUrl(extra, '1'), false);
 }

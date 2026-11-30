@@ -1,0 +1,291 @@
+<?php
+// SESMT › Ocorrências › Inspeção de frentes: inspeção de SST e liberação das frentes de serviço (equipamentos de guindar,
+// frentes de montagem, não conformidades e correções) com fotos. O relatório é montado sozinho a partir dos itens marcados.
+// Fica na obra principal (como os demais cadastros do SESMT): a empresa vê e grava só as inspeções dela.
+require_once __DIR__ . '/sesmt_modelo.php';
+require_once __DIR__ . '/importacao.php';
+
+/** Itens que o técnico marca (OK / não conforme / não se aplica). Cada um com as NRs e o texto que vai para o relatório. */
+function insp_catalogo()
+{
+    return [
+        'equipamento' => [
+            ['k' => 'eq_checklist', 'tit' => 'Checklist pré-uso', 'nome' => 'Checklist diário pré-uso preenchido e assinado', 'nr' => ['NR-11', 'NR-12'], 'txt' => 'checklist diário pré-uso preenchido e assinado pelo operador'],
+            ['k' => 'eq_estrutura', 'tit' => 'Estrutura e gancho', 'nome' => 'Estrutura, lança e gancho giratório sem avarias', 'nr' => ['NR-12'], 'txt' => 'estrutura, lança e gancho giratório sem avarias'],
+            ['k' => 'eq_trava', 'tit' => 'Trava do gancho', 'nome' => 'Trava de segurança do gancho', 'nr' => ['NR-11'], 'txt' => 'trava de segurança do gancho'],
+            ['k' => 'eq_limitadores', 'tit' => 'Limitadores', 'nome' => 'Limitadores de moitão, bola e de carga funcionando', 'nr' => ['NR-12'], 'txt' => 'limitadores de moitão, bola e de carga'],
+            ['k' => 'eq_freios', 'tit' => 'Freios e hidráulico', 'nome' => 'Freios e sistema hidráulico sem vazamentos', 'nr' => ['NR-12'], 'txt' => 'freios e sistema hidráulico'],
+            ['k' => 'eq_cabos', 'tit' => 'Cabos de aço', 'nome' => 'Cabos de aço dos tambores principal e auxiliar íntegros', 'nr' => ['NR-11', 'NR-12'], 'txt' => 'cabos de aço dos tambores principal e auxiliar'],
+            ['k' => 'eq_eletrico', 'tit' => 'Sistema elétrico e alarmes', 'nome' => 'Sistema elétrico, buzina, alarme de ré e luzes', 'nr' => ['NR-12'], 'txt' => 'sistema elétrico, buzina, alarme de ré e luzes'],
+            ['k' => 'eq_extintor', 'tit' => 'Extintor', 'nome' => 'Extintor de incêndio dentro da validade', 'nr' => ['NR-23'], 'txt' => 'extintor de incêndio dentro da validade'],
+            ['k' => 'eq_patola', 'tit' => 'Patolamento', 'nome' => 'Patolamento estável, dormentes íntegros e bem apoiados', 'nr' => ['NR-11', 'NR-18'], 'txt' => 'patolamento estável com dormentes íntegros'],
+            ['k' => 'eq_operador', 'tit' => 'Operador habilitado', 'nome' => 'Operador habilitado, com treinamento válido', 'nr' => ['NR-11'], 'txt' => 'operador habilitado e com treinamento válido'],
+            ['k' => 'eq_docs', 'tit' => 'Documentação do equipamento', 'nome' => 'Documentação do equipamento (ART, laudo, manutenção) em dia', 'nr' => ['NR-12'], 'txt' => 'documentação do equipamento (ART, laudo e manutenção) em dia'],
+        ],
+        'frente' => [
+            ['k' => 'fr_apr', 'tit' => 'Permissão de trabalho e APR', 'nome' => 'APR / permissão de trabalho emitida e assinada', 'nr' => ['NR-01'], 'txt' => 'Análise preliminar de risco e permissão de trabalho emitidas e assinadas pela equipe'],
+            ['k' => 'fr_dds', 'tit' => 'DDS', 'nome' => 'DDS realizado com a equipe', 'nr' => ['NR-01'], 'txt' => 'Diálogo diário de segurança realizado com a equipe antes do início das atividades'],
+            ['k' => 'fr_rigging', 'tit' => 'Plano de rigging', 'nome' => 'Plano de rigging aprovado e disponível na frente', 'nr' => ['NR-11'], 'txt' => 'Plano de rigging aprovado e disponível na frente de serviço'],
+            ['k' => 'fr_isolamento', 'tit' => 'Isolamento perimetral', 'nome' => 'Isolamento perimetral (dupla faixa com pontaletes)', 'nr' => ['NR-18'], 'txt' => 'Área de patolamento, giro e varredura da carga isolada com dupla faixa sustentada por pontaletes, garantindo a segregação de terceiros'],
+            ['k' => 'fr_sinalizacao', 'tit' => 'Sinalização de içamento', 'nome' => 'Sinalização "ATENÇÃO – IÇAMENTO DE CARGA" visível', 'nr' => ['NR-26'], 'txt' => 'Placa de sinalização rígida e visível ("ATENÇÃO – IÇAMENTO DE CARGA") integrada ao isolamento'],
+            ['k' => 'fr_rigger', 'tit' => 'Rigger / sinaleiro', 'nome' => 'Rigger / sinaleiro designado e identificado', 'nr' => ['NR-11'], 'txt' => 'Rigger/sinaleiro formalmente designado para amarração, guiamento da carga e comunicação com o operador'],
+            ['k' => 'fr_acessorios', 'tit' => 'Acessórios de içamento', 'nome' => 'Acessórios de içamento inspecionados (cintas, cabos, manilhas)', 'nr' => ['NR-11', 'NR-12'], 'txt' => 'Acessórios de içamento (cintas, cabos de aço e manilhas) inspecionados antes do uso'],
+            ['k' => 'fr_encarregado', 'tit' => 'Liderança e supervisão', 'nome' => 'Encarregado presente e supervisionando a frente', 'nr' => ['NR-01', 'NR-18'], 'txt' => 'Encarregado presente, coordenando a frente e orientando a equipe sobre as regras de segurança'],
+            ['k' => 'fr_epi', 'tit' => 'Equipamentos de proteção individual', 'nome' => 'EPIs obrigatórios em uso por toda a equipe', 'nr' => ['NR-06'], 'txt' => 'Uso integral dos EPIs obrigatórios por líderes, operadores, riggers e equipe de montagem'],
+            ['k' => 'fr_solar', 'tit' => 'Proteção contra intempéries', 'nome' => 'Proteção contra radiação solar e intempéries', 'nr' => ['NR-21'], 'txt' => 'Proteção individual contra radiação solar e intempéries nas frentes externas'],
+            ['k' => 'fr_altura', 'tit' => 'Trabalho em altura', 'nome' => 'Trabalho em altura: cinto, linha de vida e PTA liberados', 'nr' => ['NR-35'], 'txt' => 'Controles de trabalho em altura implantados (cinto tipo paraquedista, linha de vida e plataforma liberada)'],
+            ['k' => 'fr_solo', 'tit' => 'Base e solo', 'nome' => 'Solo e base estáveis para patolamento e circulação', 'nr' => ['NR-18'], 'txt' => 'Solo e base estáveis para o patolamento e a circulação de equipamentos'],
+            ['k' => 'fr_ordem', 'tit' => 'Organização e limpeza', 'nome' => 'Frente organizada e limpa', 'nr' => ['NR-18'], 'txt' => 'Frente de serviço organizada e limpa'],
+        ],
+    ];
+}
+
+/** Descrição de cada NR no quadro resumo do relatório. */
+function insp_nrs()
+{
+    return [
+        'NR-01' => 'NR-01 (GRO / PGR)', 'NR-06' => 'NR-06 (EPI)', 'NR-11' => 'NR-11 (Movimentação)', 'NR-12' => 'NR-12 (Máquinas)',
+        'NR-18' => 'NR-18 (Construção)', 'NR-21' => 'NR-21 (Céu aberto)', 'NR-23' => 'NR-23 (Incêndio)', 'NR-26' => 'NR-26 (Sinalização)', 'NR-35' => 'NR-35 (Altura)',
+    ];
+}
+
+function insp_garantir()
+{
+    static $feito = false;
+    if ($feito) {
+        return;
+    }
+    $feito = true;
+    $pdo = bd();
+    $driver = sesmt_driver();
+    $pk = $driver === 'sqlite' ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : 'INT AUTO_INCREMENT PRIMARY KEY';
+    $longo = $driver === 'sqlite' ? 'TEXT' : 'MEDIUMTEXT';
+    $fim = $driver === 'mysql' ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4' : '';
+    $pdo->exec("CREATE TABLE IF NOT EXISTS sesmt_inspecoes (id $pk, obra_id INT NOT NULL, data VARCHAR(10) NULL, empresa VARCHAR(80) NULL,
+        situacao VARCHAR(20) NULL, dados $longo NULL, criado_por VARCHAR(120) NULL, criado_em VARCHAR(19) NULL, atualizado_por VARCHAR(120) NULL,
+        atualizado_em VARCHAR(19) NULL)$fim");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS sesmt_inspecao_fotos (id $pk, obra_id INT NOT NULL, inspecao_id INT NOT NULL, arquivo VARCHAR(80) NOT NULL,
+        alvo VARCHAR(80) NULL, legenda VARCHAR(400) NULL, hora VARCHAR(5) NULL, ordem DOUBLE NULL, por VARCHAR(120) NULL, em VARCHAR(19) NULL)$fim");
+    if ($driver === 'sqlite') {
+        $pdo->exec('CREATE INDEX IF NOT EXISTS idx_sesmt_insp_obra ON sesmt_inspecoes (obra_id)');
+        $pdo->exec('CREATE INDEX IF NOT EXISTS idx_sesmt_inspf_insp ON sesmt_inspecao_fotos (inspecao_id)');
+    }
+}
+
+function insp_dir()
+{
+    return importacao_diretorio(sesmt_obra_id()) . '/sesmt_inspecoes';
+}
+
+/** Inspeção da obra (e da empresa do usuário, se ele for de empresa) ou null. */
+function insp_obter($id)
+{
+    $r = q_global('SELECT * FROM sesmt_inspecoes WHERE id = ? AND obra_id = ?', [(int)$id, sesmt_obra_id()])->fetch();
+    if (!$r) {
+        return null;
+    }
+    $esc = sesmt_escopo_empresa();
+    if ($esc !== '' && sesmt_norm_empresa((string)$r['empresa']) !== $esc) {
+        return null;
+    }
+    return $r;
+}
+
+function insp_listar()
+{
+    $p = [sesmt_obra_id()];
+    $sql = 'SELECT i.*, (SELECT COUNT(*) FROM sesmt_inspecao_fotos f WHERE f.inspecao_id = i.id) AS fotos FROM sesmt_inspecoes i WHERE i.obra_id = ?';
+    if (($esc = sesmt_escopo_empresa()) !== '') {
+        $sql .= ' AND UPPER(TRIM(i.empresa)) = ?';
+        $p[] = $esc;
+    }
+    $sql .= ' ORDER BY i.data DESC, i.id DESC';
+    $out = [];
+    foreach (q_global($sql, $p)->fetchAll() as $r) {
+        $d = json_decode((string)$r['dados'], true) ?: [];
+        $res = insp_resumo($d);
+        $out[] = ['id' => (int)$r['id'], 'data' => $r['data'], 'empresa' => $r['empresa'], 'situacao' => $r['situacao'], 'fotos' => (int)$r['fotos'],
+            'titulo' => (string)($d['titulo'] ?? ''), 'equipamentos' => $res['equipamentos'], 'frentes' => $res['frentes'], 'ok' => $res['ok'],
+            'nc' => $res['nc'], 'nc_abertas' => $res['nc_abertas'], 'avaliados' => $res['avaliados'], 'criado_por' => $r['criado_por'], 'atualizado_em' => $r['atualizado_em']];
+    }
+    return $out;
+}
+
+/** Contagens da inspeção (lista e situação). Não conforme com "corrigida" = sanada; sem correção = aberta (a frente não é liberada). */
+function insp_resumo(array $d)
+{
+    $r = ['equipamentos' => 0, 'frentes' => 0, 'ok' => 0, 'nc' => 0, 'nc_abertas' => 0, 'avaliados' => 0];
+    foreach (['equipamentos' => 'equipamentos', 'frentes' => 'frentes'] as $lista => $cont) {
+        foreach ((array)($d[$lista] ?? []) as $bloco) {
+            $r[$cont]++;
+            foreach ((array)($bloco['itens'] ?? []) as $it) {
+                $st = (string)($it['st'] ?? '');
+                if ($st === '') {
+                    continue;
+                }
+                $r['avaliados']++;
+                if ($st === 'ok') {
+                    $r['ok']++;
+                } elseif ($st === 'nc') {
+                    $r['nc']++;
+                    if (($it['corrigida'] ?? '') !== 'sim') {
+                        $r['nc_abertas']++;
+                    }
+                }
+            }
+        }
+    }
+    return $r;
+}
+
+function insp_txt($v, $max = 400)
+{
+    return mb_substr(trim(preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F]/u', '', (string)$v)), 0, $max);
+}
+
+/** Limpa o que veio da tela: só os campos conhecidos, textos curtos, itens do catálogo e situações válidas. */
+function insp_sanear(array $d)
+{
+    $cat = insp_catalogo();
+    $hora = function ($v) { return preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', (string)$v) ? (string)$v : ''; };
+    $itens = function ($bruto, $grupo) use ($cat, $hora) {
+        $out = [];
+        $validos = array_column($cat[$grupo], 'k');
+        foreach ((array)$bruto as $k => $it) {
+            if (!in_array($k, $validos, true) || !is_array($it)) {
+                continue;
+            }
+            $st = in_array($it['st'] ?? '', ['ok', 'nc', 'na'], true) ? $it['st'] : '';
+            if ($st === '') {
+                continue;
+            }
+            $x = ['st' => $st, 'obs' => insp_txt($it['obs'] ?? '', 600)];
+            if ($st === 'nc') {
+                $x += ['descricao' => insp_txt($it['descricao'] ?? '', 1500), 'hora' => $hora($it['hora'] ?? ''),
+                    'acao' => insp_txt($it['acao'] ?? '', 1500), 'corrigida' => ($it['corrigida'] ?? '') === 'sim' ? 'sim' : 'nao',
+                    'paralisou' => !empty($it['paralisou']) ? 1 : 0];
+            }
+            $out[$k] = $x;
+        }
+        return $out;
+    };
+    $s = [
+        'titulo' => insp_txt($d['titulo'] ?? '', 160),
+        'subtitulo' => insp_txt($d['subtitulo'] ?? '', 300),
+        'apoio' => insp_txt($d['apoio'] ?? '', 200),
+        'contratante' => insp_txt($d['contratante'] ?? '', 200),
+        'local' => insp_txt($d['local'] ?? '', 200),
+        'resp_sesmt' => insp_txt($d['resp_sesmt'] ?? '', 160),
+        'resp_eng' => insp_txt($d['resp_eng'] ?? '', 160),
+        'observacoes' => insp_txt($d['observacoes'] ?? '', 3000),
+        'equipamentos' => [],
+        'frentes' => [],
+    ];
+    foreach (array_slice((array)($d['equipamentos'] ?? []), 0, 20) as $e) {
+        if (!is_array($e)) {
+            continue;
+        }
+        $s['equipamentos'][] = ['uid' => preg_replace('/[^a-z0-9]/', '', (string)($e['uid'] ?? '')) ?: bin2hex(random_bytes(4)),
+            'nome' => insp_txt($e['nome'] ?? '', 120), 'prefixo' => insp_txt($e['prefixo'] ?? '', 60), 'fornecedor' => insp_txt($e['fornecedor'] ?? '', 120),
+            'formulario' => insp_txt($e['formulario'] ?? '', 60), 'hora' => $hora($e['hora'] ?? ''), 'frente' => insp_txt($e['frente'] ?? '', 20),
+            'itens' => $itens($e['itens'] ?? [], 'equipamento')];
+    }
+    foreach (array_slice((array)($d['frentes'] ?? []), 0, 20) as $f) {
+        if (!is_array($f)) {
+            continue;
+        }
+        $s['frentes'][] = ['uid' => preg_replace('/[^a-z0-9]/', '', (string)($f['uid'] ?? '')) ?: bin2hex(random_bytes(4)),
+            'nome' => insp_txt($f['nome'] ?? '', 80), 'atividade' => insp_txt($f['atividade'] ?? '', 160), 'local' => insp_txt($f['local'] ?? '', 160),
+            'encarregado' => insp_txt($f['encarregado'] ?? '', 120), 'operador' => insp_txt($f['operador'] ?? '', 120),
+            'rigger' => insp_txt($f['rigger'] ?? '', 120), 'outros' => insp_txt($f['outros'] ?? '', 300), 'hora' => $hora($f['hora'] ?? ''),
+            'itens' => $itens($f['itens'] ?? [], 'frente')];
+    }
+    return $s;
+}
+
+function insp_situacao(array $d)
+{
+    $r = insp_resumo($d);
+    if ($r['avaliados'] === 0) {
+        return 'rascunho';
+    }
+    return $r['nc_abertas'] > 0 ? 'nao_liberada' : 'liberada';
+}
+
+function insp_salvar(array $u, $id, $data, $empresa, array $dadosBrutos)
+{
+    if (!data_valida((string)$data)) {
+        throw new InvalidArgumentException('Informe a data da inspeção.');
+    }
+    if ((string)$data > sesmt_hoje()) {
+        throw new InvalidArgumentException('A data da inspeção não pode ser futura.');
+    }
+    $esc = sesmt_escopo_empresa();
+    $empresa = $esc !== '' ? $esc : sesmt_norm_empresa((string)$empresa);
+    if ($empresa === '') {
+        throw new InvalidArgumentException('Informe a empresa executante.');
+    }
+    $d = insp_sanear($dadosBrutos);
+    $agora = sesmt_agora();
+    $quem = (string)($u['nome'] ?? $u['login'] ?? '');
+    $json = json_encode($d, JSON_UNESCAPED_UNICODE);
+    if ($id) {
+        if (!insp_obter($id)) {
+            throw new InvalidArgumentException('Inspeção não encontrada.');
+        }
+        q_global('UPDATE sesmt_inspecoes SET data = ?, empresa = ?, situacao = ?, dados = ?, atualizado_por = ?, atualizado_em = ? WHERE id = ? AND obra_id = ?',
+            [$data, $empresa, insp_situacao($d), $json, $quem, $agora, (int)$id, sesmt_obra_id()]);
+        return (int)$id;
+    }
+    q_global('INSERT INTO sesmt_inspecoes (obra_id, data, empresa, situacao, dados, criado_por, criado_em, atualizado_por, atualizado_em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [sesmt_obra_id(), $data, $empresa, insp_situacao($d), $json, $quem, $agora, $quem, $agora]);
+    return (int)bd()->lastInsertId();
+}
+
+function insp_fotos($inspId)
+{
+    return q_global('SELECT id, alvo, legenda, hora, ordem, por, em FROM sesmt_inspecao_fotos WHERE inspecao_id = ? AND obra_id = ? ORDER BY ordem, id',
+        [(int)$inspId, sesmt_obra_id()])->fetchAll();
+}
+
+function insp_excluir($id)
+{
+    if (!insp_obter($id)) {
+        throw new InvalidArgumentException('Inspeção não encontrada.');
+    }
+    $dir = insp_dir();
+    foreach (q_global('SELECT arquivo FROM sesmt_inspecao_fotos WHERE inspecao_id = ? AND obra_id = ?', [(int)$id, sesmt_obra_id()])->fetchAll(PDO::FETCH_COLUMN) as $a) {
+        @unlink($dir . '/' . basename((string)$a));
+    }
+    q_global('DELETE FROM sesmt_inspecao_fotos WHERE inspecao_id = ? AND obra_id = ?', [(int)$id, sesmt_obra_id()]);
+    q_global('DELETE FROM sesmt_inspecoes WHERE id = ? AND obra_id = ?', [(int)$id, sesmt_obra_id()]);
+}
+
+/** Listas de apoio para a tela: equipamentos do cadastro da obra, colaboradores (nome e função), empresas. */
+function insp_apoio()
+{
+    $equip = [];
+    try {
+        foreach (q('SELECT equipamento, tipo, locadora, situacao FROM equipamentos ORDER BY equipamento')->fetchAll() as $e) {
+            if (strtoupper((string)$e['situacao']) === 'DESMOBILIZADO') {
+                continue;
+            }
+            $equip[] = ['nome' => (string)$e['equipamento'], 'tipo' => (string)$e['tipo'], 'locadora' => (string)$e['locadora']];
+        }
+    } catch (Throwable $e) {
+    }
+    $colab = [];
+    try {
+        $p = [sesmt_obra_id()];
+        $sql = "SELECT nome, funcao, empresa FROM sesmt_colaboradores WHERE obra_id = ? AND (status IS NULL OR status <> 'Demitido')";
+        if (($esc = sesmt_escopo_empresa()) !== '') {
+            $sql .= ' AND UPPER(TRIM(empresa)) = ?';
+            $p[] = $esc;
+        }
+        foreach (q_global($sql . ' ORDER BY nome', $p)->fetchAll() as $c) {
+            $colab[] = ['nome' => (string)$c['nome'], 'funcao' => (string)$c['funcao'], 'empresa' => (string)$c['empresa']];
+        }
+    } catch (Throwable $e) {
+    }
+    return ['equipamentos' => $equip, 'colaboradores' => $colab, 'empresas' => sesmt_empresas()];
+}
