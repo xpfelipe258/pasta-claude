@@ -75,6 +75,11 @@
   #inspApp .insp-nc label.chk{flex-direction:row;align-items:center;gap:6px}
   #inspApp .insp-nc label.chk input{width:auto}
   #inspApp .insp-obs input{margin-top:2px}
+  #inspApp .insp-respnovo{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;font-weight:400}
+  #inspApp .insp-respnovo input{flex:1 1 140px}
+  #inspApp .insp-resp-lst{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 4px}
+  #inspApp .insp-resp-lst span{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--linha-forte,#c3ccd8);border-radius:14px;padding:3px 4px 3px 10px;font-size:.84rem}
+  #inspApp .insp-resp-lst button{border:0;background:none;color:#b91c1c;font-weight:800;cursor:pointer;padding:0 6px}
   #inspApp .insp-logo{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;border:1px dashed var(--linha-forte,#c3ccd8);border-radius:8px;padding:8px 10px}
   #inspApp .insp-logo .rot{font-size:.76rem;font-weight:700;color:var(--fg2,#556)}
   #inspApp .insp-logo input{font:inherit;font-size:.9rem;padding:6px 8px;border:1px solid var(--linha-forte,#c3ccd8);border-radius:6px;background:var(--bg,#fff);color:var(--fg,#111)}
@@ -150,7 +155,7 @@
     ST.atual = {
       id: 0, data: CFG.hoje, empresa: base ? base.empresa : (ST.apoio.escopo || ''), situacao: 'rascunho',
       dados: Object.assign({ titulo: '', subtitulo: '', apoio: '', contratante: capa().cliente_nome || CFG.cliente || '', local: '',
-        resp_sesmt: ST.apoio.usuario ? ST.apoio.usuario + ' – Técnico em Segurança do Trabalho (SESMT)' : '', resp_eng: '', observacoes: '',
+        resp_sesmt: ultimoResp('sesmt'), resp_eng: ultimoResp('eng'), observacoes: '',
         equipamentos: [blocoEquip()], frentes: [blocoFrente(1)] }, d)
     };
     ST.fotos = []; ST.sujo = !!base;
@@ -194,8 +199,8 @@
         ${campo('Apoio operacional (locadoras, terceiros)', 'apoio', d.apoio)}
         ${campo('Contratante / fiscalização', 'contratante', d.contratante)}
         ${campo('Local da inspeção', 'local', d.local, ' placeholder="ex.: Galpão G200 – eixos 05 a 12"')}
-        ${campo('Responsável técnico SESMT', 'resp_sesmt', d.resp_sesmt, ' list="inspColabLst"')}
-        ${campo('Responsável técnico engenharia', 'resp_eng', d.resp_eng, ' placeholder="nome – cargo"')}
+        ${respHtml('sesmt', 'Responsável técnico SESMT', d.resp_sesmt)}
+        ${respHtml('eng', 'Responsável técnico engenharia', d.resp_eng)}
         ${campo('Título do relatório (opcional)', 'titulo', d.titulo, ' placeholder="Relatório técnico de conformidades em SST e liberação de atividades"', 'full')}
         <div class="full insp-logo">${capaHtml()}</div>
       </div></section>
@@ -220,6 +225,20 @@
   }
 
   const capa = () => ST.apoio.capa || { cliente_nome: '', cliente_logo: '' };
+  // ---- responsáveis técnicos: escolhidos de listas cadastradas (SESMT e engenharia separadas)
+  const RESP = { sesmt: { campo: 'resp_sesmt', cargo: 'Técnico em Segurança do Trabalho (SESMT)' }, eng: { campo: 'resp_eng', cargo: 'Engenheiro Civil' } };
+  const respLista = t => ((ST.apoio.responsaveis || {})[t]) || [];
+  function ultimoResp(t) {
+    let v = ''; try { v = localStorage.getItem('inspResp_' + t) || ''; } catch { }
+    const l = respLista(t);
+    return l.includes(v) ? v : (l.length === 1 ? l[0] : '');
+  }
+  function respHtml(t, rot, val) {
+    const l = respLista(t), pe = podeEditar();
+    const fora = val && !l.includes(val) ? `<option value="${esc(val)}" selected>${esc(val)} (não cadastrado)</option>` : '';
+    return `<label class="cp">${rot}<select data-resp="${t}"${ro()}><option value="">Selecione…</option>${l.map(n => `<option value="${esc(n)}"${n === val ? ' selected' : ''}>${esc(n)}</option>`).join('')}${fora}${pe ? '<option value="__novo">+ Cadastrar novo…</option>' : ''}</select>
+      ${ST.respNovo === t ? `<span class="insp-respnovo"><input data-rn="nome" placeholder="Nome" autocomplete="off"><input data-rn="cargo" value="${esc(RESP[t].cargo)}" placeholder="Cargo / registro"><button type="button" class="btn primario" data-i="resp-salvar" data-t="${t}">Salvar</button><button type="button" class="btn" data-i="resp-cancelar">Cancelar</button></span>` : ''}</label>`;
+  }
   function capaHtml() {
     const c = capa(), ed = !!ST.apoio.pode_catalogo;
     return `<span class="rot">Capa do relatório</span><span class="nota">Gestão: <b>RÓTULA</b></span><span class="nota">Cliente:</span>
@@ -261,6 +280,8 @@
     app.innerHTML = `<div class="insp-top"><div><button type="button" class="btn" data-i="voltar-lista">← Inspeções</button></div>
         <span class="nota">Itens do checklist desta obra. Valem para todas as empresas.</span></div>
       ${tab('equipamento', 'Itens dos equipamentos de guindar')}${tab('frente', 'Itens das frentes de serviço')}
+      <section class="insp-blk"><h3>Responsáveis técnicos cadastrados <span class="nota">aparecem para escolha na inspeção; cadastre novos pela própria inspeção ("+ Cadastrar novo")</span></h3>
+        ${['sesmt', 'eng'].map(t => `<div><b>${t === 'sesmt' ? 'SESMT' : 'Engenharia'}</b><div class="insp-resp-lst">${respLista(t).map(n => `<span>${esc(n)}<button type="button" data-i="resp-tirar" data-t="${t}" data-n="${esc(n)}" title="Tirar da lista">×</button></span>`).join('') || '<span class="nota" style="border:0">nenhum cadastrado</span>'}</div></div>`).join('')}</section>
       <div class="insp-barra"><span class="st">As inspeções já feitas não mudam: o relatório delas usa o texto atual dos itens.</span>
         <button type="button" class="btn" data-i="cat-padrao">${ST.catPadrao ? 'Confirmar: voltar aos itens padrão' : 'Voltar aos itens padrão'}</button>
         <button type="button" class="btn primario" data-i="cat-salvar">Salvar itens</button></div>`;
@@ -417,6 +438,12 @@
     const el = ev.target, a = ST.atual;
     if (!a) return;
     if (el.dataset.logo && el.files && el.files[0]) { const f = el.files[0]; el.value = ''; try { await capaSalvar({ cliente_logo: await logoReduzir(f) }, 'Logo do cliente gravado.'); } catch (e) { aviso(e.message, true); } return; }
+    if (el.dataset.resp) {
+      const t = el.dataset.resp;
+      if (el.value === '__novo') { ST.respNovo = t; desenharEditor(); const n = app.querySelector('[data-rn=nome]'); if (n) n.focus(); return; }
+      a.dados[RESP[t].campo] = el.value; try { if (el.value) localStorage.setItem('inspResp_' + t, el.value); } catch { }
+      agendar(300); return;
+    }
     if (el.dataset.capa) { await capaSalvar({ [el.dataset.capa]: el.value }, 'Cliente da capa gravado.'); return; }
     if (el.dataset.foto && el.files && el.files.length) { const fs = [...el.files]; el.value = ''; await enviarFotos(el.dataset.foto, fs); return; }
     if (el.dataset.p && (el.type === 'checkbox' || el.tagName === 'SELECT')) {
@@ -477,6 +504,20 @@
         ST.apoio.catalogo = j.catalogo; ST.catEd = null; ST.catPadrao = false; aviso(i === 'cat-padrao' ? 'Itens padrão restaurados.' : 'Itens do checklist salvos.'); desenharLista();
       }
       else if (i === 'voltar-lista') { ST.catEd = null; desenharLista(); }
+      else if (i === 'resp-cancelar') { ST.respNovo = ''; desenharEditor(); }
+      else if (i === 'resp-salvar') {
+        const t = b.dataset.t, nome = (app.querySelector('[data-rn=nome]').value || '').trim(), cargo = (app.querySelector('[data-rn=cargo]').value || '').trim();
+        if (nome.length < 3) { aviso('Informe o nome do responsável.', true); return; }
+        const valor = cargo ? `${nome} – ${cargo}` : nome;
+        const j = await api('resp', {}, { tipo: t, nome: valor });
+        ST.apoio.responsaveis = j.responsaveis; ST.respNovo = '';
+        if (ST.atual) { ST.atual.dados[RESP[t].campo] = valor; try { localStorage.setItem('inspResp_' + t, valor); } catch { } agendar(300); desenharEditor(); }
+        aviso('Responsável cadastrado: ' + valor);
+      }
+      else if (i === 'resp-tirar') {
+        const j = await api('resp', {}, { tipo: b.dataset.t, nome: b.dataset.n, remover: 1 });
+        ST.apoio.responsaveis = j.responsaveis; desenharCatalogo(); aviso('Responsável tirado da lista.');
+      }
       else if (i === 'logo-tirar') await capaSalvar({ cliente_logo: '' }, 'Logo do cliente removido.');
       else if (i === 'abrir') await abrir(id);
       else if (i === 'copiar') { const j = await api('abrir', { id }); nova(normalizar(j.inspecao)); aviso('Cópia criada com os mesmos equipamentos e frentes. Marque os itens e anexe as fotos de hoje.'); }

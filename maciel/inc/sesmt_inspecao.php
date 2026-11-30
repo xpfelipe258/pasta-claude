@@ -158,6 +158,33 @@ function insp_capa_salvar(array $bruto)
     return insp_capa();
 }
 
+/** Responsáveis técnicos cadastrados para escolher na inspeção: SESMT e engenharia (listas separadas, da obra). */
+function insp_responsaveis()
+{
+    $r = insp_cfg_ler('sesmt_insp_resp') ?: [];
+    return ['sesmt' => array_values((array)($r['sesmt'] ?? [])), 'eng' => array_values((array)($r['eng'] ?? []))];
+}
+function insp_responsavel_salvar($tipo, $nome, $remover)
+{
+    if (!in_array($tipo, ['sesmt', 'eng'], true)) {
+        throw new InvalidArgumentException('Tipo de responsável inválido.');
+    }
+    $nome = insp_txt($nome, 160);
+    if (mb_strlen($nome) < 3) {
+        throw new InvalidArgumentException('Informe o nome do responsável.');
+    }
+    $r = insp_responsaveis();
+    $lista = array_values(array_filter($r[$tipo], function ($x) use ($nome) { return mb_strtoupper($x, 'UTF-8') !== mb_strtoupper($nome, 'UTF-8'); }));
+    if (!$remover) {
+        $lista[] = $nome;
+        natcasesort($lista);
+        $lista = array_values($lista);
+    }
+    $r[$tipo] = $lista;
+    insp_cfg_gravar('sesmt_insp_resp', $r);
+    return $r;
+}
+
 /** Descrição de cada NR no quadro resumo do relatório. */
 function insp_nrs()
 {
@@ -350,6 +377,13 @@ function insp_salvar(array $u, $id, $data, $empresa, array $dadosBrutos)
     foreach ($d['equipamentos'] as $e) {
         if ($e['nome'] !== '' && !in_array(mb_strtoupper(trim($e['nome']), 'UTF-8'), $cadastro, true)) {
             throw new InvalidArgumentException('O equipamento "' . $e['nome'] . '" não está cadastrado (ou está desmobilizado) em Consumo › Equipamentos.');
+        }
+    }
+    $resp = insp_responsaveis();
+    foreach (['resp_sesmt' => ['sesmt', 'SESMT'], 'resp_eng' => ['eng', 'engenharia']] as $campo => [$tipo, $rot]) {
+        $v = $d[$campo];
+        if ($v !== '' && !in_array(mb_strtoupper($v, 'UTF-8'), array_map(function ($x) { return mb_strtoupper($x, 'UTF-8'); }, $resp[$tipo]), true)) {
+            throw new InvalidArgumentException('O responsável técnico de ' . $rot . ' "' . $v . '" não está cadastrado: use "+ Cadastrar novo" na lista.');
         }
     }
     $antes = $id ? insp_obter($id) : null;

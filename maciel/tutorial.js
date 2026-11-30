@@ -174,7 +174,8 @@ const TUT_TOPICOS = [
     resumo: 'O técnico marca cada item da inspeção como OK, não conforme ou não se aplica, anexa as fotos e o relatório técnico de SST e liberação das frentes sai pronto.',
     passos: [
       { t: 'Abra SESMT GERAL › Ocorrências e clique na sub-aba "Inspeção de frentes". Depois clique em "+ Nova inspeção".' },
-      { t: 'Preencha a data, a empresa executante, o contratante, o local e os responsáveis (SESMT e engenharia). Tudo é salvo sozinho enquanto você digita.' },
+      { t: 'Preencha a data, a empresa executante, o contratante e o local. Tudo é salvo sozinho enquanto você digita.' },
+      { t: 'Escolha o responsável técnico do SESMT e o da engenharia nas listas. Se o nome não estiver lá, use "+ Cadastrar novo…": ele fica salvo para as próximas inspeções. A gestão tira nomes da lista em "Itens do checklist".' },
       { t: 'Capa do relatório: a gestão é a Rótula; informe o nome do cliente (ex.: LYON) e, se quiser, envie o logo dele. Vale para todas as inspeções da obra.' },
       { t: 'Em cada equipamento de guindar, escolha o equipamento na lista (são os cadastrados em Consumo › Equipamentos; a locadora vem junto), informe o prefixo e marque os itens do checklist. "Marcar restantes como OK" marca de uma vez o que ainda está em branco.' },
       { t: 'Em cada frente de serviço, informe o encarregado, o operador e o rigger e marque os itens: isolamento, sinalização, rigging, EPI, trabalho em altura…' },

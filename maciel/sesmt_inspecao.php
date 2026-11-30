@@ -62,7 +62,7 @@ try {
             'atualizado_por' => $r['atualizado_por'], 'atualizado_em' => $r['atualizado_em']], 'fotos' => insp_fotos($r['id'])]);
     }
     if ($acao === 'apoio') {
-        insp_resp(200, ['ok' => true, 'catalogo' => insp_catalogo(), 'nrs' => insp_nrs(), 'escopo' => sesmt_escopo_empresa(), 'capa' => insp_capa(),
+        insp_resp(200, ['ok' => true, 'catalogo' => insp_catalogo(), 'nrs' => insp_nrs(), 'escopo' => sesmt_escopo_empresa(), 'capa' => insp_capa(), 'responsaveis' => insp_responsaveis(),
             'pode_editar' => $podeEditar, 'pode_catalogo' => $podeEditar && sesmt_escopo_empresa() === '', 'usuario' => (string)($u['nome'] ?? '')] + insp_apoio());
     }
 
@@ -93,6 +93,13 @@ try {
         $cat = insp_catalogo_salvar(!empty($c['padrao']) ? null : (array)($c['catalogo'] ?? []));
         registrar_global('sesmt_inspecao_itens', ['obra' => sesmt_obra_id(), 'padrao' => !empty($c['padrao'])]);
         insp_resp(200, ['ok' => true, 'catalogo' => $cat]);
+    }
+    if ($acao === 'resp') {   // cadastra (qualquer um que edita) ou tira (só a gestão) um responsável técnico da lista
+        $c = json_decode((string)file_get_contents('php://input'), true) ?: [];
+        if (!empty($c['remover']) && sesmt_escopo_empresa() !== '') {
+            insp_resp(403, ['erro' => 'Só a gestão tira responsáveis da lista.']);
+        }
+        insp_resp(200, ['ok' => true, 'responsaveis' => insp_responsavel_salvar((string)($c['tipo'] ?? ''), (string)($c['nome'] ?? ''), !empty($c['remover']))]);
     }
     if ($acao === 'capa') {
         $c = json_decode((string)file_get_contents('php://input'), true) ?: [];
