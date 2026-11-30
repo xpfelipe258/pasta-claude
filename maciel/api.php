@@ -516,7 +516,59 @@ function configuracoes_ler(array $usuario)
         'senha_alterada_em' => $ult ?: null,
         'idiomas' => IDIOMAS_VALIDOS, 'temas' => TEMAS_VALIDOS,
         'identidade' => ['empresas' => identidade_empresas_editaveis($usuario), 'dados' => identidade_mapa($usuario)],
+        'logos_obra' => logos_obra_estado($usuario),
     ];
+}
+
+// ---- Logos da capa dos relatórios da obra aberta (Configurações › painel "Logos dos relatórios desta obra"; também em Administração e em
+// Central de obras › Editar dados da obra): própria empresa (gestão) e cliente, em obra_config.logo_relatorio_gestao / logo_relatorio_cliente.
+function logos_obra_estado(array $usuario)
+{
+    $obraId = (int)obra_atual_id();
+    if ($obraId <= 0 || !usuario_admin_da_obra($usuario, $obraId)) {
+        return ['pode' => false];
+    }
+    $r = ['pode' => true, 'obra' => (string)q_global('SELECT nome FROM obras WHERE id = ?', [$obraId])->fetchColumn(), 'gestao' => '', 'cliente' => '',
+        'obra_logo' => identidade_logo_da_obra(),
+        'legada' => q_global("SELECT valor FROM obra_config WHERE obra_id = ? AND chave = 'dados_legados'", [$obraId])->fetchColumn() !== '0'];
+    foreach (identidade_logos_relatorio() as $k => $v) {
+        $r[$k] = $v;
+    }
+    return $r;
+}
+function acao_logos_obra(array $corpo, array $usuario)
+{
+    $obraId = (int)obra_atual_id();
+    if ($obraId <= 0 || !usuario_admin_da_obra($usuario, $obraId)) {
+        throw new ErroValidacao('Só o administrador da obra altera os logos dos relatórios.');
+    }
+    $mud = [];
+    foreach (['gestao' => 'logo_relatorio_gestao', 'cliente' => 'logo_relatorio_cliente'] as $tipo => $chave) {
+        $remover = !empty($corpo['remover_' . $tipo]);
+        $logo = (string)($corpo[$tipo] ?? '');
+        if (!$remover && $logo === '') {
+            continue;
+        }
+        if (!$remover) {
+            if (!preg_match('#^data:image/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$#', $logo, $m) || strlen($logo) > 2800000) {
+                throw new ErroValidacao('Envie o logo em PNG, JPG ou WEBP de até 2 MB.');
+            }
+            $bin = base64_decode($m[2], true);
+            if ($bin === false || !@getimagesizefromstring($bin)) {
+                throw new ErroValidacao('O arquivo enviado não é uma imagem válida.');
+            }
+        }
+        q_global('DELETE FROM obra_config WHERE obra_id = ? AND chave = ?', [$obraId, $chave]);
+        if (!$remover) {
+            q_global('INSERT INTO obra_config (obra_id, chave, valor) VALUES (?, ?, ?)', [$obraId, $chave, $logo]);
+        }
+        $mud[] = ($remover ? 'removido o logo ' : 'novo logo ') . ($tipo === 'gestao' ? 'da própria empresa' : 'do cliente');
+    }
+    if (!$mud) {
+        throw new ErroValidacao('Escolha um logo ou marque para voltar ao padrão.');
+    }
+    registrar_alteracao('logos_relatorio', ['alteracoes' => $mud]);
+    return ['ok' => true, 'logos_obra' => logos_obra_estado($usuario)];
 }
 
 // ---- Identidade visual dos relatórios por empresa (2026-10-26): logo + cor; o cliente continua sendo a Rótula.
@@ -679,6 +731,9 @@ function acao_configuracoes(array $corpo, array $usuario)
     garantir_preferencias_usuario();
     if ($acao === 'identidade' || $acao === 'identidade_remover') {
         return acao_identidade($corpo, $usuario);
+    }
+    if ($acao === 'logos_obra') {
+        return acao_logos_obra($corpo, $usuario);
     }
     if ($acao === 'perfil') {
         $nome = trim(strip_tags((string)($corpo['nome'] ?? '')));

@@ -245,7 +245,7 @@
   function capaHtml() {
     const c = capa(), ed = !!ST.apoio.pode_catalogo;
     if (ST.apoio.obra_logo) return `<span class="rot">Capa do relatório</span><span class="nota">Gestão: <b>RÓTULA</b></span><span class="nota">Cliente:</span>
-      <img src="${ST.apoio.obra_logo}" alt="logo do cliente"><span class="nota">o mesmo logo do RDO e dos demais relatórios para o cliente (Administração › Logos dos relatórios)</span>`;
+      <img src="${ST.apoio.obra_logo}" alt="logo do cliente"><span class="nota">o mesmo logo do RDO e dos demais relatórios para o cliente (Configurações › Logos dos relatórios desta obra)</span>`;
     return `<span class="rot">Capa do relatório</span><span class="nota">Gestão: <b>RÓTULA</b></span><span class="nota">Cliente:</span>
       ${ed ? `<input data-capa="cliente_nome" value="${esc(c.cliente_nome)}" placeholder="ex.: LYON" style="width:150px">` : `<b>${esc(c.cliente_nome || '—')}</b>`}
       ${c.cliente_logo ? `<img src="${c.cliente_logo}" alt="logo do cliente">` : '<span class="nota">sem logo do cliente (a capa mostra o nome)</span>'}
@@ -728,7 +728,7 @@
     const nomeArq = `${insp.codigo ? insp.codigo + '_' : 'inspecao_sst_'}${insp.data}_${String(insp.empresa || '').replace(/[^\w]+/g, '_')}.html`;
     if (P) {
       let html = P.tplDocumento({ titulo, subtitulo, meta: `${insp.codigo ? insp.codigo + ' · ' : ''}Inspeção de ${data} · empresa executante: ${insp.empresa}${d.local ? ' · ' + d.local : ''}`, corpo, css: cssRel, publico: 'cliente' });
-      // capa igual à dos demais relatórios para o cliente (Administração › Logos dos relatórios); só sem logo do cliente no sistema vale o nome/logo informado nesta tela
+      // capa igual à dos demais relatórios para o cliente (Configurações › Logos dos relatórios desta obra); só sem logo do cliente no sistema vale o nome/logo informado nesta tela
       const cp = capa();
       // nome em SVG: o gerador de PDF pinta as marcas da capa como imagem (texto solto no chip some no PDF)
       const nomeChip = t => { const n = String(t).toUpperCase(), w = Math.round(n.length * 15.5 + 12);

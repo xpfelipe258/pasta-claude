@@ -93,6 +93,7 @@ function cfgHtml(c) {
       </form>
     </section>
 
+    ${cfgLogosObraHtml(c)}
     ${cfgIdentidadeHtml(c)}
 
     <section class="bloco cfg-bloco cfg-largo">
@@ -120,12 +121,12 @@ function cfgIdentidadeHtml(c) {
   return `<section class="bloco cfg-bloco cfg-largo" id="cfgIdent">
     <div class="bloco-cab"><h2>${esc(tx('Identidade visual dos relatórios'))}</h2></div>
     <form id="cfgFormIdent" class="cfg-form" autocomplete="off">
-      <p class="nota">${esc(tx('O logo e as duas cores da empresa (principal e secundária) mudam todo o layout dos relatórios: capa, títulos de seção, tabelas e rodapé. No lado do cliente aparece o logo cadastrado na obra (sem logo na obra, a RÓTULA).'))}</p>
+      <p class="nota">${esc(tx('O logo e as duas cores da empresa (principal e secundária) mudam todo o layout dos relatórios: capa, títulos de seção, tabelas e rodapé. No lado do cliente aparece o logo do cliente da obra (painel Logos dos relatórios desta obra) ou a identificação da empresa responsável.'))}</p>
       ${emps.length > 1 ? `<label>${esc(tx('Empresa'))}<select name="empresa" id="cfgIdentEmp">${emps.map(e => `<option${e === emp ? ' selected' : ''}>${esc(e)}</option>`).join('')}</select></label>` : `<b>${esc(emp)}</b><input type="hidden" name="empresa" value="${esc(emp)}">`}
       <div class="cfg-ident-linha">
         <label>${esc(tx('Logo da empresa'))}<input type="file" id="cfgIdentArq" accept="image/png,image/jpeg,image/webp"><small>${esc(tx('PNG, JPG ou WEBP. A imagem é reduzida automaticamente (até 480 × 160 px). Fundo transparente fica melhor.'))}</small></label>
-        <div class="cfg-campo-id"><label for="cfgIdentCor">${esc(tx('Cor principal (capa e detalhes)'))}</label><input type="color" name="cor" id="cfgIdentCor" value="${esc(d.cor || '#d2301f')}"><label class="cfg-check"><input type="checkbox" id="cfgIdentSemCor"${d.cor ? '' : ' checked'}> ${esc(tx('Usar a cor principal padrão da Rótula'))}</label></div>
-        <div class="cfg-campo-id"><label for="cfgIdentCor2">${esc(tx('Cor secundária (títulos, tabelas e rodapé)'))}</label><input type="color" name="cor2" id="cfgIdentCor2" value="${esc(d.cor2 || '#0b4f9c')}"><label class="cfg-check"><input type="checkbox" id="cfgIdentSemCor2"${d.cor2 ? '' : ' checked'}> ${esc(tx('Usar a cor secundária padrão da Rótula'))}</label></div>
+        <div class="cfg-campo-id"><label for="cfgIdentCor">${esc(tx('Cor principal (capa e detalhes)'))}</label><input type="color" name="cor" id="cfgIdentCor" value="${esc(d.cor || '#d2301f')}"><label class="cfg-check"><input type="checkbox" id="cfgIdentSemCor"${d.cor ? '' : ' checked'}> ${esc(tx('Usar a cor principal padrão do sistema'))}</label></div>
+        <div class="cfg-campo-id"><label for="cfgIdentCor2">${esc(tx('Cor secundária (títulos, tabelas e rodapé)'))}</label><input type="color" name="cor2" id="cfgIdentCor2" value="${esc(d.cor2 || '#0b4f9c')}"><label class="cfg-check"><input type="checkbox" id="cfgIdentSemCor2"${d.cor2 ? '' : ' checked'}> ${esc(tx('Usar a cor secundária padrão do sistema'))}</label></div>
       </div>
       <div class="cfg-ident-previa" id="cfgIdentPrevia"></div>
       <div class="cfg-acoes">
@@ -147,16 +148,16 @@ function cfgIdentPrevia() {
   box.style.setProperty('--prev', cor);
   box.innerHTML = `<div class="cfg-ident-capa" style="background:linear-gradient(115deg,${tplEscurecer(cor)} 0%,${cor} 40%,${tplMisturar(cor, cor2)} 68%,${cor2} 100%)">
       <div><small>${esc(tx('Gestão'))}</small><span class="cfg-ident-chip">${logo ? `<img src="${logo}" alt="">` : `<b>${esc(emp)}</b>`}</span></div>
-      <div style="text-align:right"><small>${esc(tx('Cliente'))}</small><span class="cfg-ident-chip">${(typeof TPL_IDENT !== 'undefined' && TPL_IDENT.obraLogo) ? `<img src="${TPL_IDENT.obraLogo}" alt="">` : '<b style="color:#0b4f9c">RÓTULA</b>'}</span></div></div>
+      <div style="text-align:right"><small>${esc(tx('Cliente'))}</small><span class="cfg-ident-chip">${typeof tplLogoCliente === 'function' ? tplLogoCliente() : '<b>Cliente não informado</b>'}</span></div></div>
     <div class="cfg-ident-faixas"><span style="background:linear-gradient(100deg,${tplEscurecer(cor2, 0.55)},${cor2} 70%,${tplMisturar(cor2, '#ffffff', 0.25)})">${esc(tx('TÍTULO DE SEÇÃO'))}</span><i style="border-left-color:${cor}"></i><u style="border-bottom-color:${cor2}">${esc(tx('Cabeçalho de tabela'))}</u></div>`;
 }
 // reduz o logo no navegador (máx. 480 × 160) e devolve um data URI PNG/JPG pequeno
-function cfgReduzLogo(arq) {
+function cfgReduzLogo(arq, maxL = 480, maxA = 160) {
   return new Promise((ok, erro) => {
     if (!/^image\/(png|jpeg|webp)$/.test(arq.type)) return erro(new Error(tx('Envie o logo em PNG, JPG ou WEBP.')));
     const url = URL.createObjectURL(arq), img = new Image();
     img.onload = () => {
-      const f = Math.min(1, 480 / img.width, 160 / img.height), w = Math.max(1, Math.round(img.width * f)), h = Math.max(1, Math.round(img.height * f));
+      const f = Math.min(1, maxL / img.width, maxA / img.height), w = Math.max(1, Math.round(img.width * f)), h = Math.max(1, Math.round(img.height * f));
       const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
       const cx = cv.getContext('2d'); cx.drawImage(img, 0, 0, w, h); URL.revokeObjectURL(url);
       ok(arq.type === 'image/jpeg' ? cv.toDataURL('image/jpeg', 0.9) : cv.toDataURL('image/png'));
@@ -200,6 +201,56 @@ function cfgIdentLigar(c) {
     const j = await cfgEnviar({ acao: 'identidade_remover', empresa: CFG.identEmp }, 'cfgMsgIdent');
     if (!j) return;
     aplica(j); cfgMsg('cfgMsgIdent', tx('Identidade removida: os relatórios voltam ao padrão.'));
+  });
+}
+
+// ---- Logos da capa dos relatórios desta obra (só o administrador da obra): própria empresa (gestão) e cliente
+function cfgLogosObraHtml(c) {
+  const L = c.logos_obra || {};
+  if (!L.pode) return '';
+  CFG.logos = CFG.logos || { gestao: '', cliente: '', remover_gestao: false, remover_cliente: false };
+  const novo = CFG.logos;
+  const cartao = (tipo, titulo, padrao) => {
+    const atual = novo['remover_' + tipo] ? '' : (novo[tipo] || L[tipo] || '');
+    const usaObra = tipo === 'cliente' && !atual && L.obra_logo;
+    const img = atual || (usaObra ? L.obra_logo : '');
+    return `<div class="cfg-logo-cartao"><b>${esc(tx(titulo))}</b>
+      <div class="cfg-logo-img">${img ? `<img src="${img}" alt="">` : `<span class="nota">${esc(tx(padrao))}</span>`}</div>
+      <small class="nota">${novo[tipo] ? esc(tx('novo logo — clique em Salvar logos')) : novo['remover_' + tipo] ? esc(tx('volta ao padrão ao salvar')) : usaObra ? esc(tx('usando o logo cadastrado na obra')) : atual ? esc(tx('logo atual')) : esc(tx('padrão'))}</small>
+      <label class="btn">${esc(tx(img ? 'Trocar logo' : 'Enviar logo'))}<input type="file" accept="image/png,image/jpeg,image/webp" hidden data-cfg-logo="${tipo}"></label>
+      ${(L[tipo] || novo[tipo]) && !novo['remover_' + tipo] ? `<button type="button" class="btn" data-cfg-logo-tirar="${tipo}">${esc(tx('Voltar ao padrão'))}</button>` : ''}</div>`;
+  };
+  return `<section class="bloco cfg-bloco cfg-largo" id="cfgLogosObra">
+    <div class="bloco-cab"><h2>${esc(tx('Logos dos relatórios desta obra'))}</h2></div>
+    <p class="nota">${esc(tx('Obra'))}: <b>${esc(L.obra || '')}</b>. ${esc(tx('Relatório para o cliente (RDO do cliente, inspeção de frentes, não conformidades, impactos do cliente): capa com a própria empresa e o logo do cliente. Relatório da gestão (RDO gestão, BM, produção, equipamentos, projeção…): capa só com a própria empresa. Vale para todos os usuários desta obra.'))}</p>
+    <div class="cfg-logos">
+      ${cartao('gestao', 'Própria empresa (gestão)', L.legada ? 'padrão: emblema da Rótula' : 'padrão: nome da obra')}
+      ${cartao('cliente', 'Cliente', L.legada ? 'padrão: emblema da Rótula' : 'padrão: nome do cliente')}
+    </div>
+    <div class="cfg-acoes"><button type="button" class="btn primario" id="cfgLogosSalvar"${novo.gestao || novo.cliente || novo.remover_gestao || novo.remover_cliente ? '' : ' disabled'}>${esc(tx('Salvar logos'))}</button>
+      <span class="nota" id="cfgMsgLogos" role="status"></span></div>
+  </section>`;
+}
+function cfgLogosObraLigar() {
+  const sec = document.getElementById('cfgLogosObra');
+  if (!sec) return;
+  const redesenhar = () => { sec.outerHTML = cfgLogosObraHtml(CFG.dados); cfgLogosObraLigar(); };
+  sec.querySelectorAll('[data-cfg-logo]').forEach(inp => inp.addEventListener('change', async () => {
+    const arq = inp.files && inp.files[0]; if (!arq) return;
+    try {
+      CFG.logos[inp.dataset.cfgLogo] = await cfgReduzLogo(arq, 1200, 600);   // o servidor corta a margem branca e ajusta para a capa
+      CFG.logos['remover_' + inp.dataset.cfgLogo] = false; redesenhar();
+    } catch (e) { cfgMsg('cfgMsgLogos', e.message, true); }
+  }));
+  sec.querySelectorAll('[data-cfg-logo-tirar]').forEach(b => b.addEventListener('click', () => {
+    const t = b.dataset.cfgLogoTirar; CFG.logos[t] = ''; CFG.logos['remover_' + t] = true; redesenhar();
+  }));
+  document.getElementById('cfgLogosSalvar').addEventListener('click', async ev => {
+    const j = await cfgEnviar(Object.assign({ acao: 'logos_obra' }, CFG.logos), 'cfgMsgLogos', ev.currentTarget);
+    if (!j) return;
+    CFG.dados.logos_obra = j.logos_obra; CFG.logos = null;
+    if (typeof tplIdentidadeCarregar === 'function') await tplIdentidadeCarregar();   // os próximos relatórios já saem com os logos novos
+    redesenhar(); cfgMsg('cfgMsgLogos', tx('Logos salvos. Os próximos relatórios já saem com eles.'));
   });
 }
 
@@ -291,6 +342,7 @@ function cfgLigar(c) {
   });
 
   cfgIdentLigar(c);
+  cfgLogosObraLigar();
 
   // tutorial
   corpo.querySelector('#cfgAbrirTut').addEventListener('click', () => mudarAba('tutorial'));
@@ -311,6 +363,7 @@ async function renderConfig() {
     if (abaAtual !== 'config') return;
     const h2 = document.querySelector('#aba-config > .bloco-cab h2'); if (h2) h2.textContent = tx('Configurações');
     const nota = document.getElementById('cfgNota'); if (nota) nota.textContent = tx('Seus dados, senha, idioma e aparência. Vale só para o seu usuário.');
+    CFG.logos = null;
     corpo.innerHTML = cfgHtml(c);
     cfgLigar(c);
   } catch (e) {
