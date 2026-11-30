@@ -4,6 +4,7 @@
 require __DIR__.'/inc/nucleo.php';
 require __DIR__.'/inc/modelo.php';
 require __DIR__.'/inc/menu_paginas.php';
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 $eu=exigir_login_pagina(); $obra=exigir_obra_pagina();
 $pode=fn($m)=>usuario_pode_modulo($eu,$m);
 $EP=$pode('suprimentos')?(estoque_planilha_ler() ?: []):[];

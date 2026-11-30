@@ -4,7 +4,9 @@
 require __DIR__ . '/inc/nucleo.php';
 require_once __DIR__ . '/inc/sesmt_modelo.php';
 require __DIR__ . '/inc/menu_paginas.php';
+require_once __DIR__ . '/inc/rh_colaboradores_obra.php';
 
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 $eu = exigir_login_pagina();
 if (isset($_GET['acesso'])) {
     responder_json(200, ['ok' => sesmt_pode_ver($eu)]);
@@ -232,7 +234,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!$podeEditar) {
             throw new InvalidArgumentException('Seu perfil é somente consulta.');
         }
-        if ($acao === 'salvar') {
+        if ($acao === 'doc_colaborador_enviar') {
+            $formReg = 'colaboradores';
+            $formId = (int)($_POST['id'] ?? 0);
+            rhp_documento_enviar($formId, $_POST, $eu, 's');
+            sv_flash('ok', 'Documento anexado à ficha.');
+            sv_redirecionar(sv_url(['reg' => 'colaboradores', 'modo' => 'form', 'id' => $formId]) . '#docs');
+        } elseif ($acao === 'salvar') {
             if (!isset($REG[$reg])) {
                 throw new InvalidArgumentException('Cadastro inválido.');
             }
@@ -359,7 +367,7 @@ $filtros = [
 
 // exportação em CSV (antes de qualquer saída)
 if ($reg !== '' && $modo === 'lista' && ($_GET['export'] ?? '') === 'csv') {
-    $linhas = sesmt_listar($reg, $filtros);
+    $linhas = sv_listar_com_rh($reg, $filtros, $eu);
     $cols = sv_colunas($reg);
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename="sesmt_' . $reg . '_' . sesmt_hoje() . '.csv"');
@@ -455,7 +463,7 @@ a.btn.primario{color:#fff}
 <header class="topo">
   <div class="marca"><span class="marca-sigla">SST</span><div><h1>SESMT GERAL</h1>
     <div class="arquivo"><span class="ponto ok"></span><?= h($obra['nome']) ?> · segurança e saúde do trabalho</div>
-    <div class="usuario"><span><?= h($eu['nome']) ?></span><?php if ($ehAdmin): ?><a href="admin.php">Administração</a><?php endif; ?><a href="sair.php">Sair</a></div></div></div>
+    <div class="usuario"><span><?= h(usuario_rotulo_empresa($eu)) ?></span><?php if ($ehAdmin): ?><a href="admin.php">Administração</a><?php endif; ?><a href="sair.php">Sair</a></div></div></div>
 </header>
 <button class="sidebar-toggle" id="sidebarToggle" aria-label="Menu">☰</button>
 <aside class="sidebar" id="sidebar"><nav class="sidebar-nav">
@@ -749,7 +757,7 @@ elseif ($reg !== '' && $modo === 'form'):
     }
 ?>
   <section class="bloco">
-    <div class="bloco-cab"><div><h2><?= $id ? 'Editar' : 'Novo' ?> · <?= h($def['titulo']) ?></h2><span class="nota"><?= h($def['ajuda']) ?></span></div>
+    <div class="bloco-cab"><div><h2><?= $id ? 'Editar' : 'Novo' ?> · <?= h($def['titulo']) ?></h2><span class="nota"><?= h($def['ajuda']) ?><?php if ($reg === 'colaboradores'): ?> Inclui os colaboradores alocados nesta obra pelo Painel RH.<?php endif; ?></span></div>
       <a class="btn" href="<?= h(sv_url(['reg' => $reg])) ?>">&larr; Voltar à lista</a></div>
     <?php if ($erros): ?><div class="sv-erros" role="alert"><b>Corrija antes de salvar:</b><ul><?php foreach ($erros as $e) { echo '<li>' . h($e) . '</li>'; } ?></ul></div><?php endif; ?>
     <?php if (!$podeEditar): ?><div class="faixa">Seu perfil é somente consulta.</div><?php endif; ?>
@@ -832,6 +840,38 @@ elseif ($reg !== '' && $modo === 'form'):
       <?php endif; ?>
       <div class="sv-acoes"><?php if ($podeEditar): ?><button class="btn primario">Salvar</button><?php endif; ?><a class="btn" href="<?= h(sv_url(['reg' => $reg])) ?>">Cancelar</a></div>
     </form>
+    <?php if ($reg === 'colaboradores' && $id && rhp_documento_colaborador_obra($id, $eu)): ?>
+    <fieldset class="sv-grupo" id="docs"><legend>Documentos do colaborador</legend>
+      <p class="nota">PDF, imagens, Word, Excel ou ZIP, até 10 MB por arquivo.</p>
+      <?php $documentos = array_filter(rhp_documentos($id, 's'), static function ($doc) { return (int)$doc['obra_id'] === sesmt_obra_id(); }); ?>
+      <?php if (!$documentos): ?><p class="nota">Nenhum documento anexado.</p><?php else: ?>
+        <ul><?php foreach ($documentos as $doc): ?>
+          <li><strong><?= h($doc['tipo']) ?></strong> · <?= h($doc['arquivo_nome']) ?>
+            <a class="btn" target="_blank" rel="noopener" href="rh_arquivo.php?id=<?= (int)$doc['id'] ?>">Visualizar</a>
+            <a class="btn" href="rh_arquivo.php?id=<?= (int)$doc['id'] ?>&amp;baixar=1">Baixar</a>
+          </li>
+        <?php endforeach; ?></ul>
+      <?php endif; ?>
+      <?php if ($podeEditar): ?>
+      <form method="post" enctype="multipart/form-data">
+        <input type="hidden" name="csrf" value="<?= h($csrf) ?>">
+        <input type="hidden" name="acao" value="doc_colaborador_enviar">
+        <input type="hidden" name="reg" value="colaboradores">
+        <input type="hidden" name="id" value="<?= (int)$id ?>">
+        <div class="campos">
+          <label>Tipo de documento<select name="tipo" required>
+            <option value="">Selecione</option>
+            <?php foreach (rhp_tipos_documento() as $tipo): ?><option><?= h($tipo) ?></option><?php endforeach; ?>
+          </select></label>
+          <label>Descrição<input name="titulo" maxlength="160"></label>
+          <label>Validade<input type="date" name="validade"></label>
+          <label>Arquivo<input type="file" name="arquivo" accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx,.zip" required></label>
+        </div>
+        <div class="sv-acoes"><button class="btn primario" type="submit">Anexar documento</button></div>
+      </form>
+      <?php endif; ?>
+    </fieldset>
+    <?php endif; ?>
     <?php if ($id && $podeEditar): ?>
     <form method="post" class="sv-acoes" onsubmit="return confirm('Excluir este registro? Esta ação não pode ser desfeita.')"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="acao" value="excluir"><input type="hidden" name="reg" value="<?= h($reg) ?>"><input type="hidden" name="id" value="<?= (int)$id ?>">
       <button class="btn">Excluir <?= h($def['singular']) ?></button></form>
@@ -843,7 +883,7 @@ elseif ($reg !== '' && $modo === 'form'):
 // ================================================================= LISTA
 elseif ($reg !== ''):
     $def = $REG[$reg];
-    $linhas = sesmt_listar($reg, $filtros);
+    $linhas = sv_listar_com_rh($reg, $filtros, $eu);
     $cols = sv_colunas($reg);
     $pagina = max(1, (int)($_GET['p'] ?? 1));
     $total = count($linhas);
@@ -861,7 +901,7 @@ elseif ($reg !== ''):
       </div></div>
     <form method="get" class="barra-filtros"><input type="hidden" name="reg" value="<?= h($reg) ?>"><?php if ($embed !== ''): ?><input type="hidden" name="embed" value="<?= h($embed) ?>"><?php endif; ?>
       <?php if ($mostraEmpresa): ?><label>Empresa<select name="empresa"><option value="">Todas as empresas</option>
-        <?php foreach (sesmt_empresas() as $e): ?><option value="<?= h($e) ?>" <?= sesmt_norm_empresa($filtros['empresa']) === $e ? 'selected' : '' ?>><?= h($e) ?></option><?php endforeach; ?></select></label><?php endif; ?>
+        <?php foreach (($reg === 'colaboradores' ? sv_empresas_com_rh($eu) : sesmt_empresas()) as $e): ?><option value="<?= h($e) ?>" <?= sesmt_norm_empresa(sv_empresa_nome($filtros['empresa'],$eu)) === sesmt_norm_empresa($e) ? 'selected' : '' ?>><?= h($reg === 'colaboradores' ? sv_empresa_nome($e, $eu) : $e) ?></option><?php endforeach; ?></select></label><?php endif; ?>
       <label>Buscar<input type="search" name="q" value="<?= h($filtros['q']) ?>" placeholder="Digite para buscar" autocomplete="off"></label>
       <?php if (sv_tem_situacao($reg)): ?><label>Situação<select name="sit"><option value="">Todas</option>
         <option value="critico" <?= $filtros['sit'] === 'critico' ? 'selected' : '' ?>>Críticos / vencidos</option>
@@ -877,7 +917,10 @@ elseif ($reg !== ''):
       <thead><tr><?php foreach ($cols as $c) { echo '<th>' . h($c[0]) . '</th>'; } ?><th></th></tr></thead>
       <tbody><?php foreach ($visiveis as $r): ?>
         <tr><?php foreach ($cols as $c) { echo '<td>' . $c[1]($r) . '</td>'; } ?>
-          <td><a class="btn" href="<?= h(sv_url(['reg' => $reg, 'modo' => 'form', 'id' => $r['id']])) ?>"><?= $podeEditar ? 'Editar' : 'Ver' ?></a></td></tr>
+          <td><?php if (!empty($r['_origem_rh'])): ?>
+            <?php if ((($eu['perfil'] ?? '') === 'admin' || usuario_admin_organizacao($eu) || obras_que_administra($eu)) && rhp_obter((int)$r['id'], $eu)): ?><a class="btn" href="colaborador.php?id=<?= (int)$r['id'] ?>&amp;ficha=1" target="_blank" rel="noopener" data-ficha-popup>Abrir ficha</a><?php else: ?><span class="nota">Cadastro no RH</span><?php endif; ?>
+          <?php elseif(!empty($r['_somente_consulta'])): ?><span class="nota">Cadastro da executora</span>
+          <?php else: ?><a class="btn" href="<?= h(sv_url(['reg' => $reg, 'modo' => 'form', 'id' => $r['id']])) ?>"<?= $reg === 'colaboradores' ? ' target="_blank" rel="noopener" data-ficha-popup' : '' ?>><?= $reg === 'colaboradores' ? 'Abrir ficha' : ($podeEditar ? 'Editar' : 'Ver') ?></a><?php endif; ?></td></tr>
       <?php endforeach; ?></tbody>
     </table></div>
     <?php if ($paginas > 1): ?><nav class="sv-pag" aria-label="Páginas"><?php for ($i = 1; $i <= $paginas; $i++) { echo '<a class="' . ($i === $pagina ? 'atual' : '') . '" href="' . h(sv_url($params + ['p' => $i])) . '">' . $i . '</a>'; } ?></nav><?php endif; ?>
@@ -895,5 +938,13 @@ document.getElementById('sidebarToggle').onclick=function(){document.getElementB
 <script>
 // aqui o foco é o SESMT (ou Gestão, na aba Pessoas): os demais grupos do menu começam recolhidos (um clique no título abre)
 if (!(document.documentElement.dataset.menu === 'topo' && innerWidth > 900)) { document.querySelectorAll('.sidebar-titulo[data-grupo]').forEach(function (t) { if (t.dataset.grupo !== '<?= $abaAtual === 'pessoas' ? 'gestao' : 'sesmt' ?>') { t.classList.remove('aberto'); var g = document.getElementById('grp-' + t.dataset.grupo); if (g) g.classList.remove('aberto'); } }); }
+</script>
+<script>
+document.addEventListener('click', event => {
+  const link = event.target.closest('a[data-ficha-popup]');
+  if (!link || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  window.open(link.href, '_blank', 'popup,width=1120,height=820,noopener');
+});
 </script>
 </body></html>
