@@ -185,6 +185,39 @@ function insp_responsavel_salvar($tipo, $nome, $remover)
     return $r;
 }
 
+/** Último cabeçalho usado (responsáveis, empresa executante, apoio), guardado na obra por escopo (gestão ou empresa): toda inspeção nova já vem com ele, em qualquer aparelho. */
+function insp_padrao()
+{
+    $p = (array)(insp_cfg_ler('sesmt_insp_padrao') ?: []);
+    $v = (array)($p[sesmt_escopo_empresa() ?: '_gestao'] ?? []);
+    $resp = insp_responsaveis();
+    $ok = function ($nome, $tipo) use ($resp) {   // responsável tirado da lista deixa de ser padrão
+        foreach ($resp[$tipo] as $x) {
+            if (mb_strtoupper($x, 'UTF-8') === mb_strtoupper((string)$nome, 'UTF-8')) {
+                return $x;
+            }
+        }
+        return count($resp[$tipo]) === 1 ? $resp[$tipo][0] : '';
+    };
+    return ['resp_sesmt' => $ok($v['resp_sesmt'] ?? '', 'sesmt'), 'resp_eng' => $ok($v['resp_eng'] ?? '', 'eng'),
+        'empresa' => (string)($v['empresa'] ?? ''), 'apoio' => (string)($v['apoio'] ?? '')];
+}
+function insp_padrao_gravar(array $campos)
+{
+    $p = (array)(insp_cfg_ler('sesmt_insp_padrao') ?: []);
+    $k = sesmt_escopo_empresa() ?: '_gestao';
+    $v = (array)($p[$k] ?? []);
+    foreach (['resp_sesmt', 'resp_eng', 'empresa', 'apoio'] as $c) {
+        if (isset($campos[$c]) && trim((string)$campos[$c]) !== '') {   // em branco não apaga o padrão
+            $v[$c] = insp_txt($campos[$c], 200);
+        }
+    }
+    if ($v !== ($p[$k] ?? [])) {
+        $p[$k] = $v;
+        insp_cfg_gravar('sesmt_insp_padrao', $p);
+    }
+}
+
 /** Descrição de cada NR no quadro resumo do relatório. */
 function insp_nrs()
 {
@@ -402,6 +435,7 @@ function insp_salvar(array $u, $id, $data, $empresa, array $dadosBrutos)
             [sesmt_obra_id(), $data, $empresa, insp_situacao($d), $json, $quem, $agora, $quem, $agora]);
         $id = (int)bd()->lastInsertId();
     }
+    insp_padrao_gravar(['resp_sesmt' => $d['resp_sesmt'], 'resp_eng' => $d['resp_eng'], 'empresa' => $empresa, 'apoio' => $d['apoio'] ?? '']);
     $d['_desvios'] = insp_sincronizar_desvios((int)$id, $data, $empresa, $d, (array)$mapaAntes);
     q_global('UPDATE sesmt_inspecoes SET dados = ? WHERE id = ? AND obra_id = ?', [json_encode($d, JSON_UNESCAPED_UNICODE), (int)$id, sesmt_obra_id()]);
     return (int)$id;

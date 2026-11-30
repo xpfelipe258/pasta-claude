@@ -62,7 +62,7 @@ try {
             'atualizado_por' => $r['atualizado_por'], 'atualizado_em' => $r['atualizado_em']], 'fotos' => insp_fotos($r['id'])]);
     }
     if ($acao === 'apoio') {
-        insp_resp(200, ['ok' => true, 'catalogo' => insp_catalogo(), 'nrs' => insp_nrs(), 'escopo' => sesmt_escopo_empresa(), 'capa' => insp_capa(), 'responsaveis' => insp_responsaveis(),
+        insp_resp(200, ['ok' => true, 'catalogo' => insp_catalogo(), 'nrs' => insp_nrs(), 'escopo' => sesmt_escopo_empresa(), 'capa' => insp_capa(), 'responsaveis' => insp_responsaveis(), 'padrao' => insp_padrao(),
             'pode_editar' => $podeEditar, 'pode_catalogo' => $podeEditar && sesmt_escopo_empresa() === '', 'usuario' => (string)($u['nome'] ?? '')] + insp_apoio());
     }
 
@@ -99,7 +99,12 @@ try {
         if (!empty($c['remover']) && sesmt_escopo_empresa() !== '') {
             insp_resp(403, ['erro' => 'Só a gestão tira responsáveis da lista.']);
         }
-        insp_resp(200, ['ok' => true, 'responsaveis' => insp_responsavel_salvar((string)($c['tipo'] ?? ''), (string)($c['nome'] ?? ''), !empty($c['remover']))]);
+        $tipo = (string)($c['tipo'] ?? '');
+        $lista = insp_responsavel_salvar($tipo, (string)($c['nome'] ?? ''), !empty($c['remover']));
+        if (empty($c['remover'])) {   // quem acabou de ser cadastrado passa a vir nas inspeções novas
+            insp_padrao_gravar([$tipo === 'eng' ? 'resp_eng' : 'resp_sesmt' => (string)($c['nome'] ?? '')]);
+        }
+        insp_resp(200, ['ok' => true, 'responsaveis' => $lista, 'padrao' => insp_padrao()]);
     }
     if ($acao === 'capa') {
         $c = json_decode((string)file_get_contents('php://input'), true) ?: [];

@@ -153,8 +153,8 @@
       d.observacoes = '';
     }
     ST.atual = {
-      id: 0, data: CFG.hoje, empresa: base ? base.empresa : (ST.apoio.escopo || ''), situacao: 'rascunho',
-      dados: Object.assign({ titulo: '', subtitulo: '', apoio: '', contratante: capa().cliente_nome || CFG.cliente || '', local: '',
+      id: 0, data: CFG.hoje, empresa: base ? base.empresa : (ST.apoio.escopo || padrao().empresa || ''), situacao: 'rascunho',
+      dados: Object.assign({ titulo: '', subtitulo: '', apoio: padrao().apoio || '', contratante: capa().cliente_nome || CFG.cliente || '', local: '',
         resp_sesmt: ultimoResp('sesmt'), resp_eng: ultimoResp('eng'), observacoes: '',
         equipamentos: [blocoEquip()], frentes: [blocoFrente(1)] }, d)
     };
@@ -228,9 +228,11 @@
   // ---- responsáveis técnicos: escolhidos de listas cadastradas (SESMT e engenharia separadas)
   const RESP = { sesmt: { campo: 'resp_sesmt', cargo: 'Técnico em Segurança do Trabalho (SESMT)' }, eng: { campo: 'resp_eng', cargo: 'Engenheiro Civil' } };
   const respLista = t => ((ST.apoio.responsaveis || {})[t]) || [];
-  function ultimoResp(t) {
+  const padrao = () => ST.apoio.padrao || {};
+  function ultimoResp(t) {   // padrão gravado no servidor (vale em qualquer aparelho); depois o último deste aparelho; depois o único da lista
+    const l = respLista(t), p = padrao()[RESP[t].campo] || '';
+    if (l.includes(p)) return p;
     let v = ''; try { v = localStorage.getItem('inspResp_' + t) || ''; } catch { }
-    const l = respLista(t);
     return l.includes(v) ? v : (l.length === 1 ? l[0] : '');
   }
   function respHtml(t, rot, val) {
@@ -390,6 +392,8 @@
     try {
       const j = await p;
       a.id = j.id; a.situacao = j.situacao; a.atualizado_em = j.atualizado_em; ST.sujo = false;
+      const pd = ST.apoio.padrao = Object.assign({}, padrao());   // igual ao servidor: o preenchido vira o padrão das próximas
+      [['resp_sesmt', a.dados.resp_sesmt], ['resp_eng', a.dados.resp_eng], ['empresa', a.empresa], ['apoio', a.dados.apoio]].forEach(([k, v]) => { if (String(v || '').trim()) pd[k] = v; });
       const s = document.getElementById('inspSt'); if (s) s.textContent = 'Salvo em ' + br(j.atualizado_em.slice(0, 10)) + ' ' + j.atualizado_em.slice(11, 16);
       if (avisar) aviso('Inspeção salva.');
       return true;
@@ -510,7 +514,7 @@
         if (nome.length < 3) { aviso('Informe o nome do responsável.', true); return; }
         const valor = cargo ? `${nome} – ${cargo}` : nome;
         const j = await api('resp', {}, { tipo: t, nome: valor });
-        ST.apoio.responsaveis = j.responsaveis; ST.respNovo = '';
+        ST.apoio.responsaveis = j.responsaveis; if (j.padrao) ST.apoio.padrao = j.padrao; ST.respNovo = '';
         if (ST.atual) { ST.atual.dados[RESP[t].campo] = valor; try { localStorage.setItem('inspResp_' + t, valor); } catch { } agendar(300); desenharEditor(); }
         aviso('Responsável cadastrado: ' + valor);
       }
