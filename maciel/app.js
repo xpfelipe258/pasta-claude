@@ -6226,13 +6226,17 @@ function bmItens(emp, ate, snap) {
 // nada nela (o realizado fica no que estava no fechamento; o resto é medido pela empresa que recebeu, no item do aditivo).
 function bmRealCapTransf(emp, a, ate) {
   const real = bmRealizado(a, ate);
-  let transf = 0;
+  let transf = 0, ajustado = false;
   for (const t of bmTransfs()) {
     if (t.de !== emp) continue;
     const corte = t.corte || ((bmTab('bm_periodos').filter(p => p.empresa === emp && ehISO(p.corte)).sort((x, y) => x.corte.localeCompare(y.corte))[t.bm - 1]) || {}).corte;
     if (!corte || ate <= corte) continue;
-    transf += soma0((t.linhas || []).filter(x => x.codigo_de === a.codigo), x => +x.saldo || 0);
+    const ls = (t.linhas || []).filter(x => x.codigo_de === a.codigo);
+    if (!ls.length) continue;
+    if (t.ajustado) ajustado = true;   // a quantidade transferida já saiu do catálogo: só não passa do que ficou
+    else transf += soma0(ls, x => +x.saldo || 0);
   }
+  if (ajustado) return Math.min(real, +a.qtd || 0);
   return transf > 0 ? Math.min(real, Math.max(0, (+a.qtd || 0) - transf)) : real;   // a cedente só mede o que sobrou depois da transferência
 }
 
@@ -6349,9 +6353,10 @@ function bmDeducoes(emp, p, medido = 0) {
 // aparece como ajuste (diferença entre o realizado atual até o corte anterior e a foto daquele fechamento).
 // saldo cedido a outra empresa (Transferir saldo): a empresa que cede fica com saldo zero nessas atividades
 const bmTransfs = () => (M && M.bm_transferencias) || [];
-const bmTransfAtiv = (emp, cod) => soma0(bmTransfs().filter(t => t.de === emp).flatMap(t => t.linhas || []).filter(l => l.codigo_de === cod), l => l.valor_de);
-const bmTransfItem = (emp, item) => soma0(bmTransfs().filter(t => t.de === emp).flatMap(t => t.linhas || []).filter(l => l.item === item), l => l.valor_de);
-const bmTransfTotal = emp => soma0(bmTransfs().filter(t => t.de === emp), t => t.total_de);
+// transferências antigas (sem ajustado) não tiravam a quantidade do catálogo: o saldo a medir desconta o valor delas
+const bmTransfAtiv = (emp, cod) => soma0(bmTransfs().filter(t => t.de === emp && !t.ajustado).flatMap(t => t.linhas || []).filter(l => l.codigo_de === cod), l => l.valor_de);
+const bmTransfItem = (emp, item) => soma0(bmTransfs().filter(t => t.de === emp && !t.ajustado).flatMap(t => t.linhas || []).filter(l => l.item === item), l => l.valor_de);
+const bmTransfTotal = emp => soma0(bmTransfs().filter(t => t.de === emp && !t.ajustado), t => t.total_de);
 function bmCalc(emp, p) {
   const ps = bmPeriodos(emp), i = ps.findIndex(x => x.chave === p.chave), prev = i > 0 ? ps[i - 1] : null;
   const fimIt = p.fechado ? bmItens(emp, null, bmFechAtiv(emp, p.n)) : bmItens(emp, p.fim);
@@ -6360,24 +6365,28 @@ function bmCalc(emp, p) {
     if (prev.fechado) {
       antIt = bmItens(emp, null, bmFechAtiv(emp, prev.n));
       if (!p.fechado) {
-        const vivo = new Map(bmItens(emp, prev.fim).map(it => [it.item, it.pct]));
-        antIt.forEach(it => ajuste.set(it.item, (vivo.get(it.item) || 0) - it.pct));
+        const vivo = new Map(bmItens(emp, prev.fim).map(it => [it.item, it]));   // ajuste em R$: produção lançada depois do fechamento
+        antIt.forEach(it => { const v = vivo.get(it.item), vf = it.valor['RÓTULA'] || 0; ajuste.set(it.item, vf > 0 ? ((v ? v.pct * (v.valor['RÓTULA'] || 0) : 0) - it.pct * vf) / vf : 0); });
       }
     } else antIt = bmItens(emp, prev.fim);
   }
+  // medido até o BM anterior = o valor em R$ daquele BM (% × valor do item NAQUELE BM): se o item ganhou ou perdeu quantidade e valor
+  // depois (transferência de saldo entre empresas, aditivo), o que já foi medido não muda; o % anterior é refeito sobre o valor atual
   const ant = new Map((antIt || []).map(it => [it.item, it]));
   const itens = fimIt.map(it => {
-    const a = ant.get(it.item), pctAnt = a ? a.pct : 0;
+    const a = ant.get(it.item), antV = {}, ajV = {};
+    BM_CONTRATOS.forEach(c => { antV[c] = a ? a.pct * (a.valor[c] || 0) : 0; ajV[c] = (ajuste.get(it.item) || 0) * (a ? a.valor[c] || 0 : 0); });
+    const vR = it.valor['RÓTULA'] || 0, pctAnt = vR > 0 ? antV['RÓTULA'] / vR : (a ? a.pct : 0);
     const reaisAnt = a ? new Map(a.ats.map(x => [x.a.codigo, x.real])) : new Map();
-    return { ...it, pctAnt, pctPer: it.pct - pctAnt, pctAjuste: ajuste.get(it.item) || 0,
+    return { ...it, pctAnt, antV, pctPer: it.pct - pctAnt, pctAjuste: vR > 0 ? ajV['RÓTULA'] / vR : 0, ajV,
       ats: it.ats.map(x => ({ ...x, realAnt: reaisAnt.get(x.a.codigo) || 0 })) };
   });
   const tot = {};
   BM_CONTRATOS.forEach(c => {
     const contrato = soma0(itens, it => it.valor[c]);
     const acum = soma0(itens, it => it.pct * it.valor[c]);
-    const antV = soma0(itens, it => it.pctAnt * it.valor[c]);
-    tot[c] = { contrato, acum, ant: antV, per: acum - antV, ajuste: soma0(itens, it => it.pctAjuste * it.valor[c]),
+    const antV = soma0(itens, it => it.antV[c]);
+    tot[c] = { contrato, acum, ant: antV, per: acum - antV, ajuste: soma0(itens, it => it.ajV[c]),
       pctAcum: contrato ? acum / contrato : 0, pctPer: contrato ? (acum - antV) / contrato : 0 };
   });
   const ded = bmDeducoes(emp, p, tot['RÓTULA'].per);
@@ -6660,11 +6669,17 @@ function renderBMPeriodos(box) {
 }
 
 // ---- Transferência de saldo entre empresas (Períodos e deduções) ----
+// Atividade igual na que recebe (mesmo código sem o prefixo e mesma unidade) = SOMADA; sem ela = atividade NOVA com o mesmo código.
+function bmTransfDestino(l, r) {
+  if (l.modo === 'somada') return `<span class="farol f-verde">SOMADA</span> <span class="nota">${esc(l.codigo_para)}${l.qtd_para_antes != null && l.qtd_para_antes !== '' ? ` · ${nf(+l.qtd_para_antes, 2)} → ${nf(+l.qtd_para_antes + +l.saldo, 2)} ${esc(l.unidade || '')}` : ''}</span>`;
+  if (l.modo === 'nova') return `<span class="farol f-amarelo">NOVA</span> <span class="nota">${esc(l.codigo_para)}</span>`;
+  return `<span class="nota">${esc(l.codigo_para || '—')}${r.item_para ? ' · item ' + esc(r.item_para) : ''}</span>`;   // transferência antiga (item ADT)
+}
 function bmTransfTabela(r, comCedente = true) {
   const un = l => esc(l.unidade || '');
   const linhas = r.linhas.map(l => `<tr><td class="nota" style="white-space:nowrap">${esc(l.codigo_de)}</td><td>${esc(l.atividade)}<div class="nota">${esc(l.item)} ${esc(cap(l.item_desc || ''))}</div></td><td class="n">${nf(l.qtd, 2)} ${un(l)}</td><td class="n">${nf(l.realizado, 2)}${l.ja_transferido ? `<div class="nota">já transferido antes: ${nf(l.ja_transferido, 2)}</div>` : ''}</td><td class="n"><b>${nf(l.saldo, 2)} ${un(l)}</b>${l.disponivel != null && l.disponivel - l.saldo > 1e-6 ? `<div class="nota">de ${nf(l.disponivel, 2)} disponível</div>` : ''}</td>
-    ${comCedente ? `<td class="n">${rs2(l.unit_de)}</td><td class="n">${rs2(l.valor_de)}</td>` : ''}<td class="n">${rs2(l.unit_para)}${l.preco_de_cedente ? '<div class="nota">sem atividade igual: preço da cedente</div>' : ''}</td><td class="n"><b>${rs2(l.valor_para)}</b></td><td class="nota" style="white-space:nowrap">${esc(l.codigo_para || '—')}</td></tr>`).join('');
-  return `<div class="tabela-rolagem" style="max-height:55vh"><table data-sem-ferramentas><thead><tr><th>Código</th><th>Atividade</th><th class="n">Contratado</th><th class="n">Realizado até o BM${r.bm}</th><th class="n">Quantidade transferida</th>${comCedente ? `<th class="n">Preço ${esc(r.de)}</th><th class="n">Valor ${esc(r.de)}</th>` : ''}<th class="n">Preço ${esc(r.para)}</th><th class="n">Valor ${esc(r.para)}</th><th>Atividade igual na ${esc(r.para)}</th></tr></thead>
+    ${comCedente ? `<td class="n">${rs2(l.unit_de)}</td><td class="n">${rs2(l.valor_de)}</td>` : ''}<td class="n">${rs2(l.unit_para)}${l.preco_de_cedente ? '<div class="nota">sem atividade igual: preço da cedente</div>' : ''}</td><td class="n"><b>${rs2(l.valor_para)}</b></td><td style="white-space:nowrap">${bmTransfDestino(l, r)}</td></tr>`).join('');
+  return `<div class="tabela-rolagem" style="max-height:55vh"><table data-sem-ferramentas><thead><tr><th>Código</th><th>Atividade</th><th class="n">Contratado</th><th class="n">Realizado até o BM${r.bm}</th><th class="n">Quantidade transferida</th>${comCedente ? `<th class="n">Preço ${esc(r.de)}</th><th class="n">Valor ${esc(r.de)}</th>` : ''}<th class="n">Preço ${esc(r.para)}</th><th class="n">Valor ${esc(r.para)}</th><th>Na ${esc(r.para)}</th></tr></thead>
     <tbody>${linhas || '<tr><td colspan="10" class="vazio">Nenhuma atividade com saldo.</td></tr>'}</tbody>
     <tfoot><tr><th colspan="5">Total (${r.linhas.length} atividade(s))</th>${comCedente ? `<th></th><th class="n">${rs2(r.total_de)}</th>` : ''}<th></th><th class="n">${rs2(r.total_para)}</th><th></th></tr></tfoot></table></div>`;
 }
@@ -6673,9 +6688,9 @@ function bmTransfSelHtml(r) {
   const un = l => esc(l.unidade || '');
   const linhas = r.linhas.map((l, i) => `<tr data-bt-lin="${i}"><td><input type="checkbox" data-bt-chk checked aria-label="Transferir ${esc(l.codigo_de)}"></td><td class="nota" style="white-space:nowrap">${esc(l.codigo_de)}</td><td>${esc(l.atividade)}<div class="nota">${esc(l.item)} ${esc(cap(l.item_desc || ''))}</div></td><td class="n">${nf(l.qtd, 2)} ${un(l)}</td><td class="n">${nf(l.realizado, 2)}${l.ja_transferido ? `<div class="nota">já transferido: ${nf(l.ja_transferido, 2)}</div>` : ''}</td><td class="n"><b>${nf(l.disponivel, 2)}</b> ${un(l)}</td>
     <td class="n" style="white-space:nowrap"><input type="number" data-bt-qtd min="0" max="${l.disponivel}" step="any" value="${l.disponivel}" style="width:7.5em;text-align:right"> ${un(l)}</td>
-    <td class="n">${rs2(l.unit_de)}</td><td class="n" data-bt-vde></td><td class="n">${rs2(l.unit_para)}${l.preco_de_cedente ? '<div class="nota">sem atividade igual: preço da cedente</div>' : ''}</td><td class="n"><b data-bt-vpara></b></td><td class="nota" style="white-space:nowrap">${esc(l.codigo_para || '—')}</td></tr>`).join('');
+    <td class="n">${rs2(l.unit_de)}</td><td class="n" data-bt-vde></td><td class="n">${rs2(l.unit_para)}${l.preco_de_cedente ? '<div class="nota">sem atividade igual: preço da cedente</div>' : ''}</td><td class="n"><b data-bt-vpara></b></td><td style="white-space:nowrap">${bmTransfDestino(l, r)}</td></tr>`).join('');
   return `<div class="bm-transf-sel"><button type="button" class="btn" data-bt-todas>Selecionar todas</button><button type="button" class="btn" data-bt-nenhuma>Limpar seleção</button><button type="button" class="btn" data-bt-restante>Quantidade = todo o saldo</button><span data-bt-resumo class="nota"></span></div>
-    <div class="tabela-rolagem" style="max-height:52vh"><table data-sem-ferramentas><thead><tr><th><input type="checkbox" data-bt-chk-todas checked aria-label="Selecionar todas"></th><th>Código</th><th>Atividade</th><th class="n">Contratado</th><th class="n">Realizado até o BM${r.bm}</th><th class="n">Saldo disponível</th><th class="n">Quantidade a transferir</th><th class="n">Preço ${esc(r.de)}</th><th class="n">Valor ${esc(r.de)}</th><th class="n">Preço ${esc(r.para)}</th><th class="n">Valor ${esc(r.para)}</th><th>Atividade igual na ${esc(r.para)}</th></tr></thead>
+    <div class="tabela-rolagem" style="max-height:52vh"><table data-sem-ferramentas><thead><tr><th><input type="checkbox" data-bt-chk-todas checked aria-label="Selecionar todas"></th><th>Código</th><th>Atividade</th><th class="n">Contratado</th><th class="n">Realizado até o BM${r.bm}</th><th class="n">Saldo disponível</th><th class="n">Quantidade a transferir</th><th class="n">Preço ${esc(r.de)}</th><th class="n">Valor ${esc(r.de)}</th><th class="n">Preço ${esc(r.para)}</th><th class="n">Valor ${esc(r.para)}</th><th>Na ${esc(r.para)}</th></tr></thead>
     <tbody>${linhas}</tbody><tfoot><tr><th colspan="8" data-bt-tot-rot>Total</th><th class="n" data-bt-tot-de></th><th></th><th class="n" data-bt-tot-para></th><th></th></tr></tfoot></table></div>`;
 }
 function bmTransfDialogo(html) {
@@ -6685,7 +6700,7 @@ function bmTransfDialogo(html) {
 function bmTransfAbrir(de) {
   const outras = (M.empresas || []).map(e => e.nome).filter(n => n !== de);
   const dlg = bmTransfDialogo(`<form method="dialog"><h2>Transferir saldo da ${esc(de)} para outra empresa</h2>
-    <p class="nota">Escolha as atividades e a quantidade de cada uma (o padrão é todo o saldo: contratado − realizado no fechamento do último BM − o que já foi transferido antes). O selecionado passa para a empresa escolhida como <b>aditivo de contrato</b> (item novo ADT), com o <b>preço unitário da empresa que recebe</b>, e sai do saldo da ${esc(de)}; os BMs já fechados não mudam. Fica registrado em Descontos e aditivos das duas empresas.</p>
+    <p class="nota">Escolha as atividades e a quantidade de cada uma (o padrão é todo o saldo: contratado − realizado no fechamento do último BM − o que já foi transferido antes). Na empresa escolhida, a <b>atividade igual</b> (mesmo código, ex.: 3.1.1-01, e mesma unidade) recebe a quantidade e o valor <b>somados</b>, no <b>preço unitário dela</b>; a atividade que ela não tem entra como <b>atividade nova</b> com o mesmo código (preço da ${esc(de)}). Na ${esc(de)}, a quantidade e o valor transferidos saem do catálogo; os BMs já fechados não mudam. Fica registrado em Descontos e aditivos das duas empresas.</p>
     <label class="rot-sel">Empresa que recebe <select data-bt-para>${outras.map(n => `<option>${esc(n)}</option>`).join('')}</select></label>
     <div data-bt-prev><p class="vazio">Calculando…</p></div>
     <div class="acoes"><button type="button" class="btn" data-bt-cancelar>Cancelar</button><button type="button" class="btn primario" data-bt-ok disabled>Transferir</button></div></form>`);
@@ -6734,7 +6749,7 @@ function bmTransfAbrir(de) {
     const linhas = selecao().filter(s => s.marcado).map(s => ({ codigo: s.l.codigo_de, qtd: s.qtd }));
     if (!linhas.length) return;
     if (ok.dataset.conf !== '1') { ok.dataset.conf = '1'; ok.textContent = `Confirmar: transferir ${linhas.length} atividade(s) · ${rs2(ok._tot)} para a ${ultimo.para}`; return; }
-    try { const r = await postar(API + 'bm/transferir', { de, para: ultimo.para, linhas }); dlg.close(); await carregar(); toast(`Saldo da ${r.de} transferido para a ${r.para}: aditivo ${r.item_para} de ${rs2(r.total_para)}`); }
+    try { const r = await postar(API + 'bm/transferir', { de, para: ultimo.para, linhas }); dlg.close(); await carregar(); toast(`Saldo da ${r.de} transferido para a ${r.para}: ${r.somadas} atividade(s) somada(s) e ${r.novas} nova(s) · ${rs2(r.total_para)}`); }
     catch (err) { toast(err.message, true); }
   };
   prev();
@@ -6742,9 +6757,10 @@ function bmTransfAbrir(de) {
 function bmTransfVer(id) {
   const r = bmTransfs().find(t => t.id === id);
   if (!r) return toast('Transferência não encontrada (recarregue a página).', true);
+  const nSom = r.linhas.filter(l => l.modo === 'somada').length, nNov = r.linhas.filter(l => l.modo === 'nova').length;
   const dlg = bmTransfDialogo(`<form method="dialog"><h2>Aditivo — transferência nº ${r.id}</h2>
-    <p>Saldo da <b>${esc(r.de)}</b> após o <b>BM${r.bm}</b> passado para a <b>${esc(r.para)}</b> em ${fdA(r.data)}${r.por ? ' por ' + esc(r.por) : ''}. Item do aditivo na ${esc(r.para)}: <b>${esc(r.item_para || '')}</b>.</p>
-    <div class="tiles">${bmTile('Atividades transferidas', nf(r.linhas.length, 0), 'saldo depois do fechamento do BM' + r.bm, 'var(--acento)')}${bmTile(`Valor cedido pela ${r.de}`, rs2(r.total_de), `quantidade transferida a preço da ${r.de}`, 'var(--vermelho)')}${bmTile(`Aditivo na ${r.para}`, rs2(r.total_para), `item ${r.item_para || ''} · preço da ${r.para}`, 'var(--verde)')}${bmTile('Diferença de preço', rs2(r.total_para - r.total_de), `${r.para} − ${r.de}`, 'var(--fg3)')}</div>
+    <p>Saldo da <b>${esc(r.de)}</b> após o <b>BM${r.bm}</b> passado para a <b>${esc(r.para)}</b> em ${fdA(r.data)}${r.por ? ' por ' + esc(r.por) : ''}.${r.ajustado ? ` Na ${esc(r.para)}: <b>${nSom}</b> atividade(s) somada(s) às que ela já tinha e <b>${nNov}</b> atividade(s) nova(s); na ${esc(r.de)} a quantidade e o valor saíram do catálogo.${r.corrigida_em ? ` <span class="nota">(Refeita em ${fdA(String(r.corrigida_em).slice(0, 10))}: antes tinha ido para o item separado ${esc(r.item_antigo || 'ADT')}.)</span>` : ''}` : ` Item do aditivo na ${esc(r.para)}: <b>${esc(r.item_para || '')}</b>.`}</p>
+    <div class="tiles">${bmTile('Atividades transferidas', nf(r.linhas.length, 0), r.ajustado ? `${nSom} somada(s) · ${nNov} nova(s)` : 'saldo depois do fechamento do BM' + r.bm, 'var(--acento)')}${bmTile(`Valor cedido pela ${r.de}`, rs2(r.total_de), `quantidade transferida a preço da ${r.de}`, 'var(--vermelho)')}${bmTile(`Recebido pela ${r.para}`, rs2(r.total_para), r.ajustado ? `somado no catálogo · preço da ${r.para}` : `item ${r.item_para || ''} · preço da ${r.para}`, 'var(--verde)')}${bmTile('Diferença de preço', rs2(r.total_para - r.total_de), `${r.para} − ${r.de}`, 'var(--fg3)')}</div>
     ${bmTransfTabela(r)}
     <div class="acoes"><button type="button" class="btn primario" data-bt-fechar>Fechar</button></div></form>`);
   dlg.querySelector('[data-bt-fechar]').onclick = () => dlg.close();

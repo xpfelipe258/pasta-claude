@@ -5,6 +5,7 @@ require __DIR__ . '/inc/modelo.php';
 require_once __DIR__ . '/inc/leitura_util.php';
 require_once __DIR__ . '/inc/fixadores_conciliacao.php';
 require_once __DIR__ . '/inc/estrutura_conciliacao.php';
+require_once __DIR__ . '/inc/bm_transferencia.php';   // transferência de saldo entre empresas (soma na atividade igual)
 
 if (!class_exists('ErroValidacao')) {   // inc/modelo3d.php declara a mesma classe para o ponto de entrada modelo3d.php
     class ErroValidacao extends Exception
@@ -2103,11 +2104,6 @@ function acao_bm_zerar(array $corpo, array $usuario)
 // Copia atividades do catálogo de OUTRA empresa para esta (mesmo item e sufixo do código, prefixo desta empresa).
 // Se a atividade tem coluna no controle (ou um serviço da outra empresa ligado a ela, ex.: telhas), a coluna é criada
 // nesta empresa também: assim ela passa a aparecer no Apontar montagem e a produção apontada é lançada nela.
-function bm_copia_sufixo($cod)
-{
-    $p = strpos((string)$cod, '-');
-    return $p === false ? (string)$cod : substr((string)$cod, $p + 1);
-}
 function bm_copia_servico(array $a)
 {
     $src = q('SELECT id FROM empresas WHERE nome = ?', [$a['empresa']])->fetchColumn();
@@ -2184,32 +2180,23 @@ function acao_bm_copiar_atividade(array $corpo, array $usuario)
     return ['criados' => $criados, 'pulados' => $pulados, 'servicos' => array_values(array_unique($servicos))];
 }
 
-// Transfere TODO o saldo do catálogo de uma empresa (quantidade contratada − realizado congelado no fechamento do último BM)
-// para outra empresa, como ADITIVO de contrato dela (item novo ADTnn, mesmas atividades, preço unitário da empresa que recebe).
-// A empresa que cede fica com saldo zero nessas atividades (sistema.bm_transferencias), sem mexer nos BMs já fechados.
-// Registro em Períodos e deduções (tipo ADITIVO, informativo: não desconta do BM). simular = só a prévia.
+// Transfere saldo do catálogo de uma empresa (quantidade contratada − realizado congelado no fechamento do último BM) para outra.
+// Atividade que a empresa que recebe JÁ TEM (mesmo código sem o prefixo e mesma unidade) recebe a quantidade e o valor somados, no
+// preço dela; a que ela não tem entra como atividade nova com o mesmo código. Na empresa que cede, a quantidade e o valor saem do
+// catálogo (BMs fechados não mudam). Fica em sistema.bm_transferencias (ajustado = catálogo já ajustado) e em Períodos e deduções
+// (tipo ADITIVO, informativo: não desconta do BM). simular = só a prévia. Regras em inc/bm_transferencia.php.
 function bm_transf_ler() { $j = json_decode((string)sistema_ler('bm_transferencias', '[]'), true); return is_array($j) ? $j : []; }
-function bm_transf_preco(array $a, array $doItem)
-{
-    $soma = 0; foreach ($doItem as $x) $soma += (float)$x['peso'];
-    $peso = $soma > 0 ? (float)$a['peso'] / $soma : 0;
-    $val = (float)$a['valor_rotula'] * $peso;
-    return ['valor' => $val, 'unit' => (float)$a['qtd'] > 0 ? $val / (float)$a['qtd'] : 0];
-}
 function acao_bm_transferir(array $corpo, array $usuario)
 {
     if (!usuario_admin_da_obra($usuario)) throw new ErroValidacao('Só o administrador da obra transfere saldo entre empresas.');
-    require_once __DIR__ . '/inc/empresas_obra.php';
     $de = (string)($corpo['de'] ?? ''); $para = (string)($corpo['para'] ?? '');
     if ($de === '' || $para === '' || $de === $para) throw new ErroValidacao('Escolha a empresa que cede e a que recebe (diferentes).');
-    $empPara = q('SELECT * FROM empresas WHERE nome = ?', [$para])->fetch();
-    if (!$empPara || !q('SELECT 1 FROM empresas WHERE nome = ?', [$de])->fetchColumn()) throw new ErroValidacao('Empresa inválida.');
+    if (!q('SELECT 1 FROM empresas WHERE nome = ?', [$para])->fetchColumn() || !q('SELECT 1 FROM empresas WHERE nome = ?', [$de])->fetchColumn()) throw new ErroValidacao('Empresa inválida.');
     $n = (int)q('SELECT MAX(bm) FROM bm_fechamentos WHERE empresa = ?', [$de])->fetchColumn();
     if ($n < 1) throw new ErroValidacao("$de ainda não tem BM fechado: feche o último BM antes de transferir o saldo.");
-    $ja = [];   // quantidade já transferida antes, por atividade da empresa que cede
-    foreach (bm_transf_ler() as $t) if (($t['de'] ?? '') === $de) foreach (($t['linhas'] ?? []) as $l) $ja[$l['codigo_de']] = ($ja[$l['codigo_de']] ?? 0) + (float)($l['saldo'] ?? 0);
-    // seleção (só ao gravar): {codigo: quantidade a transferir}; sem seleção = todo o saldo disponível
-    $sel = null;
+    $ja = [];   // já transferido antes (só as transferências antigas, que não tiravam a quantidade do catálogo)
+    foreach (bm_transf_ler() as $t) if (($t['de'] ?? '') === $de && empty($t['ajustado'])) foreach (($t['linhas'] ?? []) as $l) $ja[$l['codigo_de']] = ($ja[$l['codigo_de']] ?? 0) + (float)($l['saldo'] ?? 0);
+    $sel = null;   // seleção (só ao gravar): {codigo: quantidade a transferir}; sem seleção = todo o saldo disponível
     if (empty($corpo['simular']) && isset($corpo['linhas'])) {
         if (!is_array($corpo['linhas'])) throw new ErroValidacao('Seleção de atividades inválida.');
         $sel = [];
@@ -2226,7 +2213,8 @@ function acao_bm_transferir(array $corpo, array $usuario)
     $ativPara = q('SELECT * FROM bm_atividades WHERE empresa = ?', [$para])->fetchAll();
     $porItem = function ($lista) { $m = []; foreach ($lista as $a) $m[$a['item']][] = $a; return $m; };
     $itDe = $porItem($ativDe); $itPara = $porItem($ativPara);
-    $linhas = []; $totDe = 0; $totPara = 0;
+    $prefixo = bm_tr_prefixo($para);
+    $linhas = []; $totDe = 0; $totPara = 0; $usados = [];
     foreach ($ativDe as $a) {
         $qtd = (float)$a['qtd']; $real = min($qtd, $fech[$a['codigo']] ?? 0); $jaT = (float)($ja[$a['codigo']] ?? 0);
         $disp = round(max(0, $qtd - $real - $jaT), 4);
@@ -2238,32 +2226,35 @@ function acao_bm_transferir(array $corpo, array $usuario)
             unset($sel[$a['codigo']]);
         } else $saldo = $disp;
         $pDe = bm_transf_preco($a, $itDe[$a['item']]);
-        $par = null; foreach ($ativPara as $b) if (bm_copia_sufixo($b['codigo']) === bm_copia_sufixo($a['codigo'])) { $par = $b; break; }
+        $par = bm_tr_par($a, $ativPara);
         $pPara = $par ? bm_transf_preco($par, $itPara[$par['item']]) : null;
-        $unit = $pPara && $pPara['unit'] > 0 ? $pPara['unit'] : $pDe['unit'];
+        $somada = $pPara && $pPara['unit'] > 0;   // atividade igual com preço: soma; sem ela, atividade nova a preço da cedente
+        $unit = $somada ? $pPara['unit'] : $pDe['unit'];
+        if ($somada) $cod = $par['codigo']; else { $cod = bm_tr_codigo_novo($prefixo, $a['codigo'], $usados); $usados[] = $cod; }
         $vDe = round($saldo * $pDe['unit'], 2); $vPara = round($saldo * $unit, 2);
         $totDe += $vDe; $totPara += $vPara;
-        $linhas[] = ['codigo_de' => $a['codigo'], 'codigo_para' => $par['codigo'] ?? '', 'item' => $a['item'], 'item_desc' => $a['item_desc'], 'atividade' => $a['atividade'], 'unidade' => $a['unidade'],
-            'qtd' => $qtd, 'realizado' => $real, 'ja_transferido' => round($jaT, 4), 'disponivel' => $disp, 'saldo' => $saldo, 'unit_de' => $pDe['unit'], 'unit_para' => $unit,   // sem arredondar: a tela recalcula o valor com o mesmo preço 'preco_de_cedente' => !$pPara || !($pPara['unit'] > 0),
-            'valor_de' => $vDe, 'valor_para' => $vPara];
+        $linhas[] = ['codigo_de' => $a['codigo'], 'codigo_para' => $cod, 'modo' => $somada ? 'somada' : 'nova', 'item' => $a['item'], 'item_desc' => $a['item_desc'], 'atividade' => $a['atividade'], 'unidade' => $a['unidade'],
+            'qtd' => $qtd, 'realizado' => $real, 'ja_transferido' => round($jaT, 4), 'disponivel' => $disp, 'saldo' => $saldo, 'unit_de' => $pDe['unit'], 'unit_para' => $unit,
+            'qtd_para_antes' => $somada ? (float)$par['qtd'] : 0, 'preco_de_cedente' => !$somada, 'valor_de' => $vDe, 'valor_para' => $vPara];
     }
     if ($sel) throw new ErroValidacao('Atividade sem saldo disponível na seleção: ' . implode(', ', array_keys($sel)) . '.');
     $pers = bm_periodos_numerados($de); $corte = isset($pers[$n]) ? substr((string)$pers[$n], 0, 10) : '';
     $res = ['de' => $de, 'para' => $para, 'bm' => $n, 'corte' => $corte, 'linhas' => $linhas, 'total_de' => round($totDe, 2), 'total_para' => round($totPara, 2)];
     if (!empty($corpo['simular']) || !$linhas) return $res;
-    $data = (new DateTimeImmutable('now', new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d');
-    try {
-        $adt = eo_aditivo((int)$empPara['id'], ['data' => $data, 'motivo' => "Saldo transferido da $de após o BM$n", 'criar_colunas' => false,
-            'linhas' => array_map(function ($l) { return ['atividade' => $l['atividade'], 'unidade' => $l['unidade'] ?: 'un', 'qtd' => str_replace('.', ',', (string)$l['saldo']), 'valor' => number_format($l['valor_para'], 2, ',', '.'), 'origem' => $l['codigo_para']]; }, $linhas)]);
-    } catch (InvalidArgumentException $e) { throw new ErroValidacao($e->getMessage()); }
+    $agora = new DateTimeImmutable('now', new DateTimeZone('America/Sao_Paulo'));
     $lista = bm_transf_ler();
     $id = $lista ? max(array_column($lista, 'id')) + 1 : 1;
-    $reg = $res + ['id' => $id, 'data' => $data, 'aditivo' => $adt['aditivo'], 'item_para' => $adt['item'], 'por' => $usuario['nome'] ?? '', 'em' => (new DateTimeImmutable('now', new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d H:i')];
+    $reg = $res + ['id' => $id, 'data' => $agora->format('Y-m-d'), 'ajustado' => true, 'bm_para' => bm_tr_bm_aberto($para),
+        'somadas' => count(array_filter($linhas, function ($l) { return $l['modo'] === 'somada'; })), 'novas' => count(array_filter($linhas, function ($l) { return $l['modo'] !== 'somada'; })),
+        'por' => $usuario['nome'] ?? '', 'em' => $agora->format('Y-m-d H:i')];
+    $ap = bm_tr_aplicar($reg);   // o roteador abre a transação: falhou, nada fica gravado
+    $reg['servicos'] = $ap['servicos'];
     $lista[] = $reg; sistema_gravar('bm_transferencias', json_encode($lista, JSON_UNESCAPED_UNICODE));
     // registro em Períodos e deduções (Descontos e aditivos): informativo, não entra no valor a faturar
+    $txt = bm_tr_descricoes($reg);
     $ins = 'INSERT INTO bm_deducoes (empresa, bm, data, tipo, descricao, valor, contrato) VALUES (?, ?, ?, ?, ?, ?, ?)';
-    q($ins, [$para, $n + 1, $data, 'ADITIVO', "Transferência nº $id: saldo recebido da $de após o BM$n (item {$adt['item']}, " . count($linhas) . ' atividade(s), preço da ' . $para . ')', $reg['total_para'], 'RÓTULA']);
-    q($ins, [$de, $n + 1, $data, 'ADITIVO', "Transferência nº $id: saldo cedido para a $para após o BM$n (" . count($linhas) . ' atividade(s); quantidades saem do saldo da ' . $de . ')', -$reg['total_de'], 'RÓTULA']);
+    q($ins, [$para, $reg['bm_para'], $reg['data'], 'ADITIVO', $txt['recebe'], $reg['total_para'], 'RÓTULA']);
+    q($ins, [$de, $n + 1, $reg['data'], 'ADITIVO', $txt['cede'], -$reg['total_de'], 'RÓTULA']);
     return $reg;
 }
 

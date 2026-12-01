@@ -267,6 +267,14 @@ function plAtividades(forcar) {
     if (a.codigos.length > 1) a.codigos.forEach(c => migra.set('BM|' + c, [a.chave]));
     return a;
   });
+  const migraEmp = new Map();
+  // saldo transferido para outra empresa (Medição › Períodos e deduções): plano salvo com a atividade da empresa que cedeu (que ficou sem
+  // saldo e saiu da lista) passa para a atividade que recebeu a quantidade (somada à que ela já tinha ou nova com o mesmo código)
+  ((typeof M !== 'undefined' && M && M.bm_transferencias) || []).filter(t => t.ajustado).forEach(t => (t.linhas || []).forEach(l => {
+    const ant = 'BM|' + l.codigo_de, dest = final.find(x => (x.codigos || []).includes(l.codigo_para));
+    if (dest && ant !== dest.chave && !migra.has(ant)) { migra.set(ant, [dest.chave]); migraEmp.set(ant, { de: t.de, para: t.para }); }
+  }));
+  PL._migraEmp = migraEmp;
   migra.forEach((ks, chave) => migra.set(chave, [...new Set(ks.map(k => chaveDe.get(k) || k))]));
   PL._migra = migra;
   PL._atvEmp = new Map();
@@ -514,8 +522,17 @@ function plMigrarAnexos(planos) {
   if (!mapa || !mapa.size) return;
   planos.forEach(p => {
     if (!(p.itens || []).some(i => !vivas.has(i.chave) && mapa.has(i.chave))) return;
+    const troca = PL._migraEmp || new Map();
     p.itens = p.itens.flatMap(i => {
       if (vivas.has(i.chave) || !mapa.has(i.chave)) return [i];
+      const tr = troca.get(i.chave);
+      if (tr) {   // saldo transferido: quem executa passa a ser a empresa que recebeu
+        const tem = e => String(e || '').split(/\s*\/\s*/).filter(Boolean);
+        const sub = e => [...new Set(tem(e).map(x => x === tr.de ? tr.para : x))].join(' / ');
+        i = { ...i, empresa: i.empresa ? sub(i.empresa) : tr.para, quem: i.quem && i.quem === i.empresa ? sub(i.quem) : i.quem,
+          divisao: Array.isArray(i.divisao) ? i.divisao.map(d => d.empresa === tr.de ? { ...d, empresa: tr.para } : d) : i.divisao };
+        if (Array.isArray(p.empresas) && p.empresas.length && p.empresas.includes(tr.de) && !p.empresas.includes(tr.para)) p.empresas = [...p.empresas, tr.para];
+      }
       const destinos = mapa.get(i.chave).map(plAtivPorChave).filter(Boolean);
       const f = Number(i.qtd_contrato) > 0 ? Math.min(1, Math.max(0, Number(i.qtd) / Number(i.qtd_contrato))) : 1;
       return destinos.map(a => {
