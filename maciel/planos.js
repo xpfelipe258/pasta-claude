@@ -1079,6 +1079,10 @@ function plWizRender() {
               <label><span>Custo estimado (R$)</span><input type="number" step="any" min="0" data-pl-i="custo" data-k="${k}" value="${it.custo ?? ''}"></label><label><span>Meta/dia (${esc(it.unidade)}) <span class="nota">em branco = meta atual${a?.it?.meta_dia ? ': ' + plFmtTaxa(a.it.meta_dia) : ''}</span></span><input type="number" step="any" min="0" data-pl-i="meta_dia" data-k="${k}" value="${it.meta_dia ?? ''}"></label>${plTaxaSelect(it, a, k)}<label><span>Peso na curva S</span><input type="number" step="any" min="0.1" data-pl-i="peso" data-k="${k}" value="${it.peso ?? 1}"></label></div></div>
           <div class="pl-prev nota" data-pl-prev="${k}">${plPrevTexto(it)}</div></div>`; }).join('') + '</div>';
   }
+  // Mantém a rolagem ao redesenhar o mesmo passo (marcar uma atividade não pode jogar a lista para o topo)
+  const rolaSel = '.pl-modal, .pl-modal-corpo, .tabela-rolagem, .scroll-topo';
+  const rolagem = m.dataset.passo === String(w.passo) ? [m.scrollTop, m.scrollLeft, ...[...m.querySelectorAll(rolaSel)].map(e => [e.scrollTop, e.scrollLeft])] : null;
+  m.dataset.passo = String(w.passo);
   m.innerHTML = `<div class="pl-modal" role="dialog" aria-modal="true" aria-label="${titulo}"><div class="pl-modal-cab"><h2>${titulo}</h2><button class="btn" data-pl-fechar>Fechar</button></div>
     <div class="pl-passos">${passos.map((p, i) => `<button data-pl-passo="${i + 1}" class="${w.passo === i + 1 ? 'ativo' : ''} ${w.passo > i + 1 ? 'feito' : ''}"><span>${i + 1}</span> ${p}</button>`).join('')}</div>
     <div class="pl-modal-corpo">${corpo}</div>
@@ -1087,6 +1091,10 @@ function plWizRender() {
       ${w.passo < 3 ? '<button class="btn primario" data-pl-proximo>Próximo</button>' : `<button class="btn primario" data-pl-criar>${w.status === 'rascunho' ? 'Publicar planejamento' : w.id ? 'Salvar alterações' : 'Criar planejamento'}</button>`}</div></div></div>`;
   const alvo = m.querySelector('[data-pl-w="nome"]');
   if (alvo && !w.nome) alvo.focus();
+  if (rolagem) {
+    const volta = () => { m.scrollTop = rolagem[0]; m.scrollLeft = rolagem[1]; [...m.querySelectorAll(rolaSel)].forEach((e, i) => { const r = rolagem[i + 2]; if (r) { e.scrollTop = r[0]; e.scrollLeft = r[1]; } }); };
+    volta(); requestAnimationFrame(volta);   // de novo depois que a barra de rolagem de cima é recriada
+  }
   plRascunhoSalvar();
 }
 // Taxa por dia do item: escolher entre a taxa NECESSÁRIA para fechar a quantidade no período, o RITMO REAL (semana anterior) e a META do cronograma.
