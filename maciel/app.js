@@ -4296,6 +4296,7 @@ function apSelecao(ctx) {
       nTelFech += nTel;
       m2TelFech += (cel && cel.m2) || apTelhaM2(cfgF);
     }
+    if (f.tipo === 'CONTRAVENTAMENTO') nTel = apContravUnid(f.parte);   // kit em X = 2 un; extremidade (TP/CTH06) = 1 un
     const gSel = grupo(f.emp, chaveF === 'contraventamento' ? 'CONTRAVENTAMENTO' : (f.etapa || cfgF.servico || null));
     gSel.delta += nTel;
     if (f.tipo === 'TELHAFECH') gSel.m2 = (gSel.m2 || 0) + (((cfgF.partes || []).find(p => p.id === f.parte)?.celulas || []).find(c => c.trecho === f.trecho)?.m2 || apTelhaM2(cfgF));
@@ -4331,7 +4332,7 @@ function apEfeitosHtml(regras, ctx) {
         t += ` Semana ${nf(real, ehTel ? 1 : 0)} → ${nf(real + dl, ehTel ? 1 : 0)} de ${nf(alvo, 1)} previstos${alvo ? ` (${nf((real + dl) / alvo * 100, 0)}%)` : ''}.`;
       } else t += ' Sem meta para essa semana.';
     } else t += `${nf(dl, ehTel ? 1 : 0)} em regularização (já estão no Lançamentos).`;
-    const ats = bmAtiv(g.emp).filter(a => a.controle === g.servico);
+    const ats = g.servico === 'CONTRAVENTAMENTO' ? [apContravAtiv(g.emp)].filter(Boolean) : bmAtiv(g.emp).filter(a => a.controle === g.servico);
     const perBm = bmPeriodos(g.emp).find(p => data >= p.ini && data <= p.fim);
     if (ats.length) {
       const a = ats[0], acum = bmRealizado(a, '9999-12-31');
@@ -4492,6 +4493,9 @@ function apMapaSvg(ctx) {
 // junto às bordas. Três escalas mudam só quantos milímetros cabem em cada pixel.
 const APC_MM_PX = { compacto: 420, normal: 350, grande: 245 };
 const APC = { mEsq: 54, mTop: 78, mBase: 32 };
+// Contraventamento em Lançamentos: kit em X (CTH01 a CTH05) = 2 un; peça individual das extremidades (TP e CTH06) = 1 un
+const apContravUnid = marca => { const m = String(marca || '').toUpperCase(); return m.startsWith('TP') || m === 'CTH06' ? 1 : 2; };
+const apContravAtiv = emp => bmAtiv(emp).find(a => !a.controle && /CONTRAVENT/.test(ganNorm(a.atividade || '')) && /PILAR/.test(ganNorm(a.atividade || '')));
 const APC_COR = { CTH01: 'var(--acento)', CTH02: 'var(--fg2)', CTH03: 'var(--acento)',
   CTH04: 'var(--fg2)', CTH05: 'var(--amarelo)' };
 const apcChave = (marca, rua, trecho) => `${marca}|${rua}|${trecho}`;
@@ -4651,7 +4655,7 @@ function apContravHtml(fr, feitas, legenda) {
     <div class="ap-legenda"><span>T · TP</span><span>C · CTH06</span><span>X · kit CTH</span>${legenda}</div></div>
     <div class="tabela-rolagem apm-caixa">${apContravSvg(visiveis, feitas)}</div>
     <details id="apcLista"><summary>Selecionar pela lista (${nf(visiveis.length)})</summary><div class="tabela-rolagem" style="max-height:24rem;overflow:auto"><table><thead><tr><th>Marca</th><th>Rua</th><th>Trecho</th><th>Empresa / data</th><th>Ação</th></tr></thead><tbody>${lista || '<tr><td colspan="5">Nenhum item com esses filtros.</td></tr>'}</tbody></table></div></details>
-    <p class="nota">Cada kit CTH ou peça individual TP/CTH06 selecionada soma uma unidade em Contraventamento nos Lançamentos. A regularização só atualiza o mapa.</p>`;
+    <p class="nota">Ao salvar, cada <b>kit em X (CTH) soma 2 un</b> e cada <b>peça das extremidades (T · TP e C · CTH06) soma 1 un</b> em Lançamentos, na atividade “Contraventamentos de pilares intermediários” da empresa que montou (e na coluna Contraventamento). A regularização só atualiza o mapa.</p>`;
 }
 // Desenhos do Apontar montagem para os relatórios (RDO, relatório das empresas, mapa geral): mesma vista da tela, até a data de corte,
 // com os estilos da página copiados para dentro do SVG (o relatório é um documento à parte).
@@ -5265,7 +5269,7 @@ function renderApont() {
 
 // "Últimos apontamentos": filtros por empresa, tipo, produção, período e texto (valem para todo o histórico; a lista continua mostrando 40 até "Ver todos").
 const apHistSomaProducao = a => (a.lanca_producao || '').toUpperCase() === 'SIM'
-  && ((a.tipo || '').toUpperCase() !== 'CONTRAVENTAMENTO' || a.viga_id === 'producao:contraventamento');
+  && ((a.tipo || '').toUpperCase() !== 'CONTRAVENTAMENTO' || String(a.viga_id || '').startsWith('producao:contraventamento'));
 const apHistTipoRot = a => ({ FECHAMENTO: 'Fechamento', MARQUISE: 'Marquise', CONTRAVENTAMENTO: 'Contravent.', TELHA: 'Telha', PERFILAGEM: 'Perfilagem', TELHAFECH: 'Telha fech.', JOIST: 'Joist', VIGA: 'Viga' })[(a.tipo || '').toUpperCase()] || 'Viga';
 function apHistPassa(a) {
   const f = apEst.histFiltro;
@@ -5399,10 +5403,12 @@ porEixo.get(k).letras.push(v.letra);
     const lanc = (r.lancamentos || []).map(l => `${l.empresa} · ${l.servico} +${nf(l.delta)} (dia fecha em ${nf(l.total)})`).join(' · ');
     const bmT = (r.bm_telhas || []).map(t => `${t.empresa} · ${nf(t.telhas)} telha(s) = ${nf(t.delta_m2, 1)} m² em ${t.codigo} (dia fecha em ${nf(t.total_m2, 1)} m²)`).join(' · ');
     const bmF = (r.bm_fechamento || []).map(t => `${t.empresa} · ${t.codigo} ${t.delta > 0 ? '+' : ''}${nf(t.delta)}`).join(' · ');
+    const bmC = (r.bm_contraventamento || []).map(t => `${t.empresa} · ${t.codigo} +${nf(t.delta)} un`).join(' · ');
     toast(`${r.salvos} apontamento(s) salvo(s)`
       + (lanc ? `. Lançado em produção: ${lanc}` : (s.regular ? '. Regularização: não somou em Lançamentos.' : ''))
       + (bmT ? `. Medição (BM): ${bmT}` : '')
       + (bmF ? `. Lançamentos (fechamento lateral): ${bmF}` : '')
+      + (bmC ? `. Lançamentos (contraventamento de pilares): ${bmC}` : '')
       + (r.avisos?.length ? '. Atenção: ' + r.avisos.join(' ') : ''),
       !!r.avisos?.length, (r.avisos?.length || lanc) ? 9000 : undefined);
   } catch (err) { toast(err.message, true); b.disabled = false; b.textContent = 'Salvar apontamento'; }

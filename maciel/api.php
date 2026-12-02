@@ -3540,6 +3540,48 @@ function contraventamento_servico($empresaId)
     return 'CONTRAVENTAMENTO';
 }
 
+// Contraventamento em Lançamentos (catálogo do BM): cada kit em X (CTH01 a CTH05) = 2 un; peça individual
+// das extremidades (TP tirantes e CTH06) = 1 un. A mesma quantidade vai para a coluna CONTRAVENTAMENTO da grade.
+function contraventamento_unidades($marca)
+{
+    $m = mb_strtoupper(trim((string)$marca));
+    return (strpos($m, 'TP') === 0 || $m === 'CTH06') ? 1 : 2;
+}
+// atividade "Contraventamentos de pilares intermediários" (item da cobertura do galpão) da empresa, só a que não vem da grade
+function contraventamento_bm_codigo($empresa)
+{
+    static $cache = [];
+    $k = obra_atual_id() . '|' . $empresa;
+    if (array_key_exists($k, $cache)) {
+        return $cache[$k];
+    }
+    $achou = null;
+    foreach (q('SELECT codigo, atividade, item_desc, controle FROM bm_atividades WHERE empresa = ? ORDER BY codigo', [$empresa])->fetchAll() as $a) {
+        if (!empty($a['controle'])) {
+            continue;
+        }
+        $n = norm_sem_acento($a['atividade'] ?? '');
+        if (strpos($n, 'CONTRAVENT') !== false && strpos($n, 'PILAR') !== false) {
+            $achou = $a['codigo'];
+            break;
+        }
+    }
+    return $cache[$k] = $achou;
+}
+// $mov = ['empresa|data' => unidades] (negativo ao excluir)
+function contraventamento_bm_lancar(array $mov)
+{
+    $out = [];
+    foreach ($mov as $k => $u) {
+        list($emp, $dia) = explode('|', $k);
+        $r = bm_ajustar_codigo($emp, contraventamento_bm_codigo($emp), $dia, $u, 'contraventamentos apontados no mapa de montagem (X = 2 un, extremidade = 1 un)');
+        if ($r) {
+            $out[] = $r + ['empresa' => $emp];
+        }
+    }
+    return $out;
+}
+
 // Lados A e H: cada vão entre eixos vira dois trechos lançáveis, do pilar do eixo ao pilar intermediário e dele ao próximo eixo
 // (ex.: 07-08 → 07-07a e 07a-08). As peças de cada metade são contadas no desenho do IFC (terças e espaçadores dentro do trecho).
 function fechamento_dividir_vaos(array $p, array $emm)
@@ -4086,6 +4128,7 @@ function acao_apontamento(array $corpo, array $usuario)
     $telhasEmp = [];
     $telhasM2 = [];
     $fechMov = [];
+    $contMov = [];
     foreach (($corpo['lote'] ?? [$corpo]) as $item) {
         $tipo = mb_strtoupper((string)($item['tipo'] ?? ''));
         $empNome = (string)($item['empresa'] ?? $corpo['empresa'] ?? '');
@@ -4113,7 +4156,8 @@ function acao_apontamento(array $corpo, array $usuario)
                 if ($lanca) {
                     $servico = contraventamento_servico($empId);
                     foreach ($doItem as &$linhaCont) {
-                        $linhaCont['viga_id'] = 'producao:contraventamento';
+                        $linhaCont['viga_id'] = 'producao:contraventamento:un';   // ":un" = grade e BM em unidades (X = 2)
+                        $contMov[$empNome . '|' . $data] = ($contMov[$empNome . '|' . $data] ?? 0) + contraventamento_unidades($linhaCont['faixa'] ?? '');
                     }
                     unset($linhaCont);
                 }
@@ -4203,7 +4247,9 @@ function acao_apontamento(array $corpo, array $usuario)
         }
         $fator = 1;
         $nQtd = count($doItem);
-        if ($tipo === 'TELHA' || $tipo === 'PERFILAGEM') {   // lançamento em m²: telhas × (177,32 × 0,485)
+        if ($tipo === 'CONTRAVENTAMENTO') {   // X = 2 un, extremidade (TP/CTH06) = 1 un
+            $nQtd = array_sum(array_map(function ($l) { return contraventamento_unidades($l['faixa'] ?? ''); }, $doItem));
+        } elseif ($tipo === 'TELHA' || $tipo === 'PERFILAGEM') {   // lançamento em m²: telhas × (177,32 × 0,485)
             $telhasEmp[$tipo][$empNome] = ($telhasEmp[$tipo][$empNome] ?? 0) + count($doItem);
             $fator = telha_cfg($tipo)['m2'];
         } elseif ($tipo === 'TELHAFECH') {   // telhas do fechamento lateral: cada célula leva as telhas do trecho; m² por telha = contrato ÷ telhas do IFC
@@ -4252,8 +4298,9 @@ function acao_apontamento(array $corpo, array $usuario)
         }
     }
     $bmFech = $lanca ? fechamento_bm_lancar($fechMov) : [];
+    $bmCont = $lanca ? contraventamento_bm_lancar($contMov) : [];
     return ['celulas' => count($novas), 'salvos' => count($novas), 'avisos' => [],
-            'linhas' => $ids, 'lancamentos' => $lancamentos, 'bm_telhas' => $bmTelhas, 'bm_fechamento' => $bmFech];
+            'linhas' => $ids, 'lancamentos' => $lancamentos, 'bm_telhas' => $bmTelhas, 'bm_fechamento' => $bmFech, 'bm_contraventamento' => $bmCont];
 }
 
 function rua_valida($rua, array $eixos)
@@ -4278,6 +4325,7 @@ function apontamento_excluir(array $aps, array $corpo, array $cfg, array $usuari
     $bmTelhas = [];
     $bmM2 = [];
     $fechMov = [];
+    $contMov = [];
     foreach ($alvo as $lin) {
         $lin = (int)$lin;
         if (!isset($porLinha[$lin])) {
@@ -4293,10 +4341,16 @@ function apontamento_excluir(array $aps, array $corpo, array $cfg, array $usuari
             }
             $frente = null;
             if ($t === 'CONTRAVENTAMENTO') {
-                if (($r['viga_id'] ?? '') !== 'producao:contraventamento') {
+                $vidC = (string)($r['viga_id'] ?? '');
+                if (strpos($vidC, 'producao:contraventamento') !== 0) {
                     continue;
                 }
                 $servico = 'CONTRAVENTAMENTO';
+                // apontamento antigo (sem ":un") lançou 1 na grade e nada no BM
+                $uCont = $vidC === 'producao:contraventamento:un' ? contraventamento_unidades($r['faixa'] ?? '') : 1;
+                if ($vidC === 'producao:contraventamento:un') {
+                    $contMov[$r['empresa'] . '|' . $r['data']] = ($contMov[$r['empresa'] . '|' . $r['data']] ?? 0) - $uCont;
+                }
             } elseif (isset(tipos_frente()[$t])) {
                 $fs = (frentes_montagem()['frentes'] ?? [])[tipos_frente()[$t]] ?? [];
                 $servico = $r['letra'] ?: ($fs['servico'] ?? null);
@@ -4321,6 +4375,8 @@ function apontamento_excluir(array $aps, array $corpo, array $cfg, array $usuari
                 $kt = $t . '|' . $r['empresa'] . '|' . $r['data'];
                 $bmTelhas[$kt] = ($bmTelhas[$kt] ?? 0) - (float)($r['qtd'] ?? 1);
                 $fatorR = telha_cfg($t)['m2'];
+            } elseif ($t === 'CONTRAVENTAMENTO') {
+                $fatorR = $uCont;   // a grade recebeu as unidades do kit (X = 2; antigo = 1)
             }
             $chave = $r['empresa'] . '|' . $servico . '|' . $r['data'] . '|' . ($frente ?? '');
             if (!isset($somas[$chave])) {
@@ -4341,6 +4397,7 @@ function apontamento_excluir(array $aps, array $corpo, array $cfg, array $usuari
         bm_telhas_ajustar($emp, $dia, $m2, $tp);
     }
     fechamento_bm_lancar($fechMov);
+    contraventamento_bm_lancar($contMov);
     foreach ($alvo as $lin) {
         q('DELETE FROM apontamentos WHERE id = ?', [(int)$lin]);
     }
