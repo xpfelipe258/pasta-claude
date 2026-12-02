@@ -4296,7 +4296,7 @@ function apSelecao(ctx) {
       nTelFech += nTel;
       m2TelFech += (cel && cel.m2) || apTelhaM2(cfgF);
     }
-    if (f.tipo === 'CONTRAVENTAMENTO') nTel = apContravUnid(f.parte);   // kit em X = 2 un; extremidade (TP/CTH06) = 1 un
+    if (f.tipo === 'CONTRAVENTAMENTO') nTel = apContravUnid(f.parte);   // kit em X = 2 un; CTH06 = 1 un; TP = 0
     const gSel = grupo(f.emp, chaveF === 'contraventamento' ? 'CONTRAVENTAMENTO' : (f.etapa || cfgF.servico || null));
     gSel.delta += nTel;
     if (f.tipo === 'TELHAFECH') gSel.m2 = (gSel.m2 || 0) + (((cfgF.partes || []).find(p => p.id === f.parte)?.celulas || []).find(c => c.trecho === f.trecho)?.m2 || apTelhaM2(cfgF));
@@ -4493,8 +4493,8 @@ function apMapaSvg(ctx) {
 // junto às bordas. Três escalas mudam só quantos milímetros cabem em cada pixel.
 const APC_MM_PX = { compacto: 420, normal: 350, grande: 245 };
 const APC = { mEsq: 54, mTop: 78, mBase: 32 };
-// Contraventamento em Lançamentos: kit em X (CTH01 a CTH05) = 2 un; peça individual das extremidades (TP e CTH06) = 1 un
-const apContravUnid = marca => { const m = String(marca || '').toUpperCase(); return m.startsWith('TP') || m === 'CTH06' ? 1 : 2; };
+// Contraventamento em Lançamentos, conforme o contrato: kit em X (CTH01 a CTH05) = 2 un; CTH06 ("C") = 1 un; tirante TP ("T") = 0
+const apContravUnid = marca => { const m = String(marca || '').toUpperCase(); return m.startsWith('TP') ? 0 : m === 'CTH06' ? 1 : 2; };
 const apContravAtiv = emp => bmAtiv(emp).find(a => !a.controle && /CONTRAVENT/.test(ganNorm(a.atividade || '')) && /PILAR/.test(ganNorm(a.atividade || '')));
 const APC_COR = { CTH01: 'var(--acento)', CTH02: 'var(--fg2)', CTH03: 'var(--acento)',
   CTH04: 'var(--fg2)', CTH05: 'var(--amarelo)' };
@@ -4655,7 +4655,7 @@ function apContravHtml(fr, feitas, legenda) {
     <div class="ap-legenda"><span>T · TP</span><span>C · CTH06</span><span>X · kit CTH</span>${legenda}</div></div>
     <div class="tabela-rolagem apm-caixa">${apContravSvg(visiveis, feitas)}</div>
     <details id="apcLista"><summary>Selecionar pela lista (${nf(visiveis.length)})</summary><div class="tabela-rolagem" style="max-height:24rem;overflow:auto"><table><thead><tr><th>Marca</th><th>Rua</th><th>Trecho</th><th>Empresa / data</th><th>Ação</th></tr></thead><tbody>${lista || '<tr><td colspan="5">Nenhum item com esses filtros.</td></tr>'}</tbody></table></div></details>
-    <p class="nota">Ao salvar, cada <b>kit em X (CTH) soma 2 un</b> e cada <b>peça das extremidades (T · TP e C · CTH06) soma 1 un</b> em Lançamentos, na atividade “Contraventamentos de pilares intermediários” da empresa que montou (e na coluna Contraventamento). A regularização só atualiza o mapa.</p>`;
+    <p class="nota">Ao salvar, conforme o contrato: cada <b>kit em X (CTH) soma 2 un</b>, cada <b>C (CTH06) soma 1 un</b> e o <b>T (tirante TP) não soma</b> (fica marcado só no mapa), em Lançamentos, na atividade “Contraventamentos de pilares intermediários” da empresa que montou (e na coluna Contraventamento). Mapa inteiro = 204 X × 2 + 40 C = 448 un. A regularização só atualiza o mapa.</p>`;
 }
 // Desenhos do Apontar montagem para os relatórios (RDO, relatório das empresas, mapa geral): mesma vista da tela, até a data de corte,
 // com os estilos da página copiados para dentro do SVG (o relatório é um documento à parte).

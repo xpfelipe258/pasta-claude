@@ -3540,12 +3540,16 @@ function contraventamento_servico($empresaId)
     return 'CONTRAVENTAMENTO';
 }
 
-// Contraventamento em Lançamentos (catálogo do BM): cada kit em X (CTH01 a CTH05) = 2 un; peça individual
-// das extremidades (TP tirantes e CTH06) = 1 un. A mesma quantidade vai para a coluna CONTRAVENTAMENTO da grade.
+// Contraventamento em Lançamentos (catálogo do BM), conforme o contrato (EJ + CMM = 448 un = 204 kits × 2 + 40 CTH06):
+// kit em X (CTH01 a CTH05) = 2 un; peça das extremidades CTH06 ("C") = 1 un; tirante TP ("T") = 0 (fica no mapa, não soma).
+// A mesma quantidade vai para a coluna CONTRAVENTAMENTO da grade.
 function contraventamento_unidades($marca)
 {
     $m = mb_strtoupper(trim((string)$marca));
-    return (strpos($m, 'TP') === 0 || $m === 'CTH06') ? 1 : 2;
+    if (strpos($m, 'TP') === 0) {
+        return 0;
+    }
+    return $m === 'CTH06' ? 1 : 2;
 }
 // atividade "Contraventamentos de pilares intermediários" (item da cobertura do galpão) da empresa, só a que não vem da grade
 function contraventamento_bm_codigo($empresa)
@@ -3574,7 +3578,7 @@ function contraventamento_bm_lancar(array $mov)
     $out = [];
     foreach ($mov as $k => $u) {
         list($emp, $dia) = explode('|', $k);
-        $r = bm_ajustar_codigo($emp, contraventamento_bm_codigo($emp), $dia, $u, 'contraventamentos apontados no mapa de montagem (X = 2 un, extremidade = 1 un)');
+        $r = bm_ajustar_codigo($emp, contraventamento_bm_codigo($emp), $dia, $u, 'contraventamentos apontados no mapa de montagem (X = 2 un, CTH06 = 1 un, TP = 0)');
         if ($r) {
             $out[] = $r + ['empresa' => $emp];
         }
@@ -4281,7 +4285,7 @@ function acao_apontamento(array $corpo, array $usuario)
     $lancamentos = [];
     if ($lanca) {
         foreach ($grupos as $g) {
-            if ($g['servico']) {
+            if ($g['servico'] && abs($g['delta']) > 1e-9) {
                 $lancamentos[] = soma_producao($g['empresa'], $g['servico'], $data, $g['delta'], $usuario, $g['frente'] ?? null);
             }
         }
@@ -4386,6 +4390,9 @@ function apontamento_excluir(array $aps, array $corpo, array $cfg, array $usuari
         }
     }
     foreach ($somas as $g) {
+        if (abs($g['delta']) < 1e-9) {
+            continue;
+        }
         $lancamentos[] = soma_producao($g['nome'], $g['servico'], $g['dia'], $g['delta'], $usuario, $g['frente']);
     }
     foreach ($bmTelhas as $kt => $nTelhas) {
