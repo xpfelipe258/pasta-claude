@@ -7,13 +7,23 @@
 #   - fica em dados_obras/, pasta fechada pelo .htaccess (não abre pelo navegador)
 #   - não entra na sincronização Hostinger -> GitHub (dados_obras/ é excluída)
 #
-# Uso: BASE=... AUTH=... REST=... ferramentas/registrar_commits_hostinger.sh [rev]
+# SEM GET (pedido do usuário em 2026-12-02): o arquivo do servidor NÃO é baixado.
+# O script trabalha sobre uma cópia local (ATUAL) e só envia (POST + PATCH).
+# Antes de rodar, confira pela listagem de arquivos da Hostinger (MCP
+# hosting_files_list-website-and-directories) que o tamanho do arquivo no servidor
+# é igual ao da cópia local e passe esse tamanho em TAM_SERVIDOR; se for diferente,
+# outra sessão acrescentou linhas: leia as linhas novas pelo MCP
+# (hosting_files_website-content, from_line = linhas da cópia) e acrescente na cópia.
+#
+# Uso: BASE=... AUTH=... REST=... ATUAL=<cópia local> TAM_SERVIDOR=<bytes> \
+#        ferramentas/registrar_commits_hostinger.sh [rev]
 #   BASE = url devolvida por hosting_files_generate-upload-url, sem "/api/tus/public_html"
 #   AUTH = auth_key    REST = rest_auth_key
 #   rev  = ponto de partida (padrão: HEAD)
 set -euo pipefail
 
 : "${BASE:?defina BASE}" "${AUTH:?defina AUTH}" "${REST:?defina REST}"
+: "${ATUAL:?defina ATUAL (cópia local do registro)}" "${TAM_SERVIDOR:?defina TAM_SERVIDOR (tamanho lido na listagem)}"
 REV="${1:-HEAD}"
 ALVO="solucoes/obras/dados_obras/registro_commits.txt"
 TMP="$(mktemp -d)"
@@ -25,10 +35,12 @@ cabecalho() {
   printf -- '------------------------------------------------------------\r\n'
 }
 
-# 1) baixa o registro atual (404 = ainda não existe)
-code=$(curl -s -m 60 -o "$TMP/atual.txt" -w '%{http_code}' \
-  -H "X-Auth: $AUTH" -H "X-Auth-Rest: $REST" "$BASE/api/raw/public_html/$ALVO" || true)
-[ "$code" = 200 ] || { cabecalho > "$TMP/atual.txt"; }
+# 1) usa a cópia local (sem baixar do servidor); recusa se o servidor mudou
+if [ -f "$ATUAL" ]; then cp "$ATUAL" "$TMP/atual.txt"; else cabecalho > "$TMP/atual.txt"; fi
+tl=$(stat -c%s "$TMP/atual.txt")
+if [ "$TAM_SERVIDOR" != 0 ] && [ "$TAM_SERVIDOR" != "$tl" ]; then
+  echo "O registro no servidor ($TAM_SERVIDOR bytes) difere da cópia local ($tl bytes): atualize a cópia antes."; exit 1
+fi
 
 # 2) acrescenta os commits que faltam, do mais antigo para o mais novo
 novos=0
@@ -41,14 +53,17 @@ done < <(git log --reverse --format='%h%x09%ct%x09%s' "$REV")
 
 if [ "$novos" -eq 0 ]; then echo "Registro já está em dia (nenhum commit novo)."; exit 0; fi
 
-# 3) envia (TUS: cria e depois grava o conteúdo, substituindo o arquivo)
+# 3) envia (TUS: POST cria, PATCH grava, substituindo o arquivo) e confere pelo Upload-Offset
 tam=$(stat -c%s "$TMP/atual.txt")
 c1=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/tus/public_html/$ALVO?override=true" \
   -H "X-Auth: $AUTH" -H "X-Auth-Rest: $REST" -H "Tus-Resumable: 1.0.0" \
   -H "Upload-Length: $tam" -H "Upload-Offset: 0")
-c2=$(curl -s -o /dev/null -w '%{http_code}' -X PATCH "$BASE/api/tus/public_html/$ALVO?override=true" \
+r=$(curl -s -D - -o /dev/null -X PATCH "$BASE/api/tus/public_html/$ALVO?override=true" \
   -H "X-Auth: $AUTH" -H "X-Auth-Rest: $REST" -H "Tus-Resumable: 1.0.0" \
   -H "Content-Type: application/offset+octet-stream" -H "Upload-Offset: 0" \
   --data-binary "@$TMP/atual.txt")
-[ "$c1" = 201 ] && [ "$c2" = 204 ] || { echo "Falha no envio (POST=$c1 PATCH=$c2)"; exit 1; }
-echo "Registro atualizado: $novos commit(s) acrescentado(s) em $ALVO"
+c2=$(printf '%s' "$r" | grep -E '^HTTP/' | tail -1 | awk '{print $2}')
+off=$(printf '%s' "$r" | tr -d '\r' | grep -i '^upload-offset:' | tail -1 | awk '{print $2}')
+[ "$c1" = 201 ] && [ "$c2" = 204 ] && [ "$off" = "$tam" ] || { echo "Falha no envio (POST=$c1 PATCH=$c2 offset=$off de $tam)"; exit 1; }
+cp "$TMP/atual.txt" "$ATUAL"
+echo "Registro atualizado: $novos commit(s) acrescentado(s) em $ALVO ($tam bytes; cópia local em $ATUAL)"
