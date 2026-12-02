@@ -43,10 +43,14 @@ if [ "$TAM_SERVIDOR" != 0 ] && [ "$TAM_SERVIDOR" != "$tl" ]; then
 fi
 
 # 2) acrescenta os commits que faltam, do mais antigo para o mais novo
+#    (commit mais antigo que a 1ª linha do registro não entra: o histórico completo
+#     do git tem commits de antes do registro começar)
+inicio=$(grep -m1 -oE '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9:]{8}' "$TMP/atual.txt" || true)
 novos=0
 while IFS=$'\t' read -r hash ts msg; do
   grep -q -F "| $hash |" "$TMP/atual.txt" && continue
   quando=$(TZ=America/Sao_Paulo date -d "@$ts" '+%Y-%m-%d %H:%M:%S')
+  [ -n "$inicio" ] && [[ "$quando" < "$inicio" ]] && continue
   printf '%s | %s | %s\r\n' "$quando" "$hash" "$msg" >> "$TMP/atual.txt"
   novos=$((novos + 1))
 done < <(git log --reverse --format='%h%x09%ct%x09%s' "$REV")
