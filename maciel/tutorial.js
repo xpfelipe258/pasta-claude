@@ -348,6 +348,7 @@ const TUT_TOPICOS = [
       { t: '"Relatório de equipamentos" permite escolher só abastecimento, só equipamento ou os dois.', alvo: '#btnRelEquip' },
       { t: 'O relatório de equipamentos abre com um painel de máquinas: máquinas usadas, ocupação, litros por dia de uso, gasto por máquina e por empresa e a evolução semanal do gasto.', alvo: '#btnRelEquip', novo: '2026-11-23' },
       { t: 'No cadastro, "Editar" de cada equipamento permite anexar ART, laudo, plano de manutenção e plano de rigging, com validade. As etiquetas ficam verdes (em dia), amarelas (vence em 30 dias) ou vermelhas (vencido).' },
+      { t: 'Para dividir o custo de um uso ou abastecimento entre duas empresas, escolha na Empresa "EJ/CMM" ou "CMM/GLOBO AÇOS": o valor e os litros vão metade para cada uma, no relatório e no desconto do BM.', aba: 'equip', novo: '2026-12-02' },
     ],
     dica: 'Equipamento mensal com responsável aparece como "locação mensal" no BM; o uso diário dele não é cobrado em duplicidade.' },
 

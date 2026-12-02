@@ -495,7 +495,7 @@ const obraLegada = () => !!M.cronograma_padrao;
 const empresasDaObra = () => (M.empresas || []).map(e => e.nome);
 function preencherListas() {
   const minhaE = window.USUARIO_RESTRITO ? normEmp(window.USUARIO_RESTRITO) : '';   // usuário de empresa só vê o nome da própria empresa nas listas
-  const serv = new Set(), emps = new Set(minhaE ? [minhaE] : obraLegada() ? ['EJ', 'CMM', 'GLOBO AÇOS', 'EJ/CMM'] : []);
+  const serv = new Set(), emps = new Set(minhaE ? [minhaE] : obraLegada() ? ['EJ', 'CMM', 'GLOBO AÇOS', 'EJ/CMM', 'CMM/GLOBO AÇOS'] : []);
   M.empresas.forEach(e => { emps.add(e.nome); e.servicos.forEach(s => serv.add(s.nome)); });
   M.impactos.forEach(i => i.servico && serv.add(String(i.servico).toUpperCase()));
   if (!minhaE && obraLegada()) T.usos.forEach(u => u.empresa && emps.add(u.empresa));
@@ -6983,7 +6983,7 @@ const FORMS = {
     ['consumo_lh', 'Consumo estimado (L/h)', 'num'],
     ['situacao', 'Situação', 'select:ATIVO,MANUTENÇÃO,DESMOBILIZADO'], ['obs', 'Observação', 'text', 0, 'largo']] },
   usos: { tit: 'uso / abastecimento', campos: [
-    ['data', 'Data', 'date', 1], ['equipamento', 'Equipamento', 'equipamento', 1], ['empresa', 'Empresa (EJ/CMM divide o custo)', 'empresa', 1],
+    ['data', 'Data', 'date', 1], ['equipamento', 'Equipamento', 'equipamento', 1], ['empresa', 'Empresa (EJ/CMM ou CMM/GLOBO AÇOS divide o custo)', 'empresa', 1],
     ['uso', 'Uso', 'select:DIÁRIA,TURNO,MEIO TURNO,HORAS,ABASTECIMENTO,NÃO USO', 1], ['quantidade', 'Qtd (diárias ou horas)', 'num'],
     ['custo', 'Custo do equipamento (R$)', 'num'], ['litros', 'Combustível (L)', 'num'], ['preco_litro', 'Preço do litro (R$)', 'num'],
     ['custo_combustivel', 'Custo combustível (R$) — calculado se vazio', 'num'], ['operador', 'Operador', 'text'], ['obs', 'Observação', 'text', 0, 'largo']] },
