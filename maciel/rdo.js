@@ -768,13 +768,26 @@ function rdoEnvioHtml(dia, val) {
   const status = !auto && !(dest && dest.length) ? '<b>Envio ao cliente não configurado</b> <span>Informe o e-mail do cliente para receber o RDO assim que for validado.</span>'
     : auto ? `<b>✉ Envio automático LIGADO</b> <span>Ao validar o RDO, o relatório do cliente (PDF) é enviado para <b>${esc((dest || []).join(', ') || (e.n + ' destinatário(s)'))}</b>${cc.length ? ` · Cópias: ${esc(cc.join(', '))}` : ''}.</span>`
     : `<b>Envio automático desligado</b> <span>O RDO só vai ao cliente quando você clicar em “Enviar ao cliente agora”. Destino: <b>${esc((dest || []).join(', '))}</b>${cc.length ? ` · Cópias: ${esc(cc.join(', '))}` : ''}.</span>`;
-  const via = x => x.via === 'smtp' ? ' · pela caixa de e-mail (SMTP)' : (x.ok ? ' · pelo envio simples do servidor (pode ter sido barrado pelo destinatário)' : '');
-  const mot = x => { const m = x.motivos && typeof x.motivos === 'object' ? Object.entries(x.motivos) : []; return m.length ? ` · motivo: ${esc(m.map(([k, v]) => k === '_erro' ? v : `${k}: ${v}`).join('; ').slice(0, 300))}` : ''; };
-  const hist = env.length ? `<ul class="rdo-envios">${[...env].reverse().slice(0, 4).map(x => `<li class="${x.ok ? 'ok' : 'falha'}">${x.ok ? '✔ Enviado' : '✖ Falhou'} em ${esc(fdA(String(x.em).slice(0, 10)))} às ${esc(String(x.em).slice(11, 16))} por ${esc(x.por || '')}${x.auto ? ' (automático)' : ''}${x.ok ? ` para ${esc((x.para || []).join(', '))}${(x.cc || []).length ? ` · Cc: ${esc(x.cc.join(', '))}` : ''}` : ''}${(x.falhas || []).length ? ` · não aceito: ${esc(x.falhas.join(', '))}` : ''}${via(x)}${mot(x)}</li>`).join('')}</ul>` : '';
+  // histórico enxuto: só a última tentativa, em uma linha curta; as anteriores ficam recolhidas
+  const quando = x => `${esc(fdA(String(x.em).slice(0, 10)).slice(0, 5))} às ${esc(String(x.em).slice(11, 16))}`;
+  const motCurto = x => {
+    const m = x.motivos && typeof x.motivos === 'object' ? Object.values(x.motivos).join(' ') : String(x.motivos || '');
+    if (/535|login recusado|authentication/i.test(m)) return 'senha da caixa recusada';
+    if (/timed? ?out|tempo esgotado|conectar|connect/i.test(m)) return 'sem conexão com o servidor de e-mail';
+    const t = m.replace(/\s+/g, ' ').trim();
+    return t ? (t.length > 70 ? t.slice(0, 70) + '…' : t) : 'erro no envio';
+  };
+  const linhaEnv = x => {
+    const nPara = (x.para || []).length, nCc = (x.cc || []).length, nF = (x.falhas || []).length;
+    return `<li class="${x.ok ? 'ok' : 'falha'}" title="${esc([...(x.para || []), ...(x.cc || [])].join(', '))}">${x.ok ? '✔ Enviado' : '✖ Falhou'} ${quando(x)}${x.por ? ` · ${esc(String(x.por).split(' ')[0])}` : ''}${x.auto ? ' (automático)' : ''}`
+      + (x.ok ? ` · ${nPara} destinatário(s)${nCc ? ` + ${nCc} cópia(s)` : ''}${nF ? ` · ${nF} recusado(s)` : ''}${x.via === 'smtp' ? '' : ' · envio simples'}` : ` · ${esc(motCurto(x))}`) + '</li>';
+  };
+  const ultEnv = env.length ? env[env.length - 1] : null, antes = env.slice(0, -1).reverse();
+  const hist = ultEnv ? `<ul class="rdo-envios">${linhaEnv(ultEnv)}</ul>${antes.length ? `<details class="rdo-envios-ant"><summary>${antes.length} tentativa(s) anterior(es)</summary><ul class="rdo-envios">${antes.slice(0, 8).map(linhaEnv).join('')}</ul></details>` : ''}` : '';
   const avisoSmtp = e.admin && !e.smtp ? `<div class="rdo-smtp-aviso"><b>⚠ Os e-mails estão saindo pelo envio simples do servidor (remetente ${esc(e.remetente || 'no-reply@')})</b>. Esse remetente não é uma caixa de e-mail real e os servidores de e-mail das empresas costumam barrar ou mandar para a quarentena, mesmo com o sistema mostrando “Enviado”. Crie uma caixa (ex.: rdo@mtecengenharia.net) em hPanel › E-mails e informe o e-mail e a senha dela em ${e.admin_geral ? '<a href="sistema.php?v=config#smtp">Painel administrativo › Configurações › E-mail de envio</a>' : 'Painel administrativo › Configurações › E-mail de envio (administrador geral)'}. Depois use “Reenviar vários dias”.</div>` : '';
   // última tentativa recusada pelo login da caixa (senha trocada no hPanel): mostra onde atualizar a senha
   const ultT = env.length ? env[env.length - 1] : null, txtMot = ultT && !ultT.ok ? JSON.stringify(ultT.motivos || '') : '';
-  const avisoSenha = e.admin && ultT && !ultT.ok && /535|login recusado|authentication/i.test(txtMot) ? `<div class="rdo-smtp-aviso"><b>⚠ A caixa de envio recusou a senha.</b> A senha da caixa ${esc(e.remetente || 'rdo@')} foi trocada (ou está errada) e o sistema ainda usa a antiga. ${e.admin_geral ? '<a class="btn primario" href="sistema.php?v=config#smtp">Atualizar a senha da caixa de envio</a>' : 'Peça ao administrador geral para atualizar em Painel administrativo › Configurações › E-mail de envio do sistema.'} Depois clique em “Enviar ao cliente agora”.</div>` : '';
+  const avisoSenha = e.admin && ultT && !ultT.ok && /535|login recusado|authentication/i.test(txtMot) ? `<div class="rdo-smtp-aviso"><b>⚠ Senha da caixa ${esc(e.remetente || 'rdo@')} recusada.</b> ${e.admin_geral ? '<a class="btn primario" href="sistema.php?v=config#smtp">Atualizar a senha</a>' : 'Peça ao administrador geral para atualizar.'}</div>` : '';
   const resp = e.admin ? `<span class="nota" style="display:block;margin-top:4px">Sai pela caixa <b>${esc(e.remetente || '')}</b> em nome de <b>${esc(e.responsavel || '')}</b>; ${e.responder ? `quando o cliente clicar em “Responder”, a resposta vai para <b>${esc(e.responder)}</b>.` : '<b class="ruim-t">seu usuário não tem e-mail cadastrado: as respostas voltariam para a caixa de envio. Cadastre em Configurações › Meu perfil.</b>'}</span>` : '';
   return `<div class="bloco rdo-envio">
     <div class="rdo-valid-txt">${status}${resp}${avisoSmtp}${avisoSenha}${hist}</div>

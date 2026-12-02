@@ -2138,3 +2138,7 @@ dialog.bm-transf-dlg .tiles { margin: 10px 0; }
 .rdo-lote-l{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;padding:5px 0;border-bottom:1px solid var(--borda,#eef0f3)}
 .rdo-lote-l:last-child{border-bottom:0}
 .rdo-lote-l small{color:var(--texto2,#667085)}
+/* RDO › Envio: histórico enxuto (só a última tentativa; anteriores recolhidas) */
+.rdo-envios-ant { margin-top: 2px; font-size: .78rem; color: var(--muted, #667085); }
+.rdo-envios-ant summary { cursor: pointer; }
+.rdo-envios li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
