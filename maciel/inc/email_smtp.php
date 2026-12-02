@@ -120,22 +120,25 @@ function email_smtp_enviar(array $c, array $para, array $cc, $assuntoCodificado,
  * com o remetente como envelope (-f). $tipoConteudo/$corpo: corpo já pronto (ex.: multipart com anexo).
  * Devolve ['ok' => bool, 'aceitos' => [...], 'recusados' => [email => motivo], 'erro' => texto, 'via' => 'smtp'|'mail'|'teste'].
  */
-function email_enviar(array $para, array $cc, $assunto, array $cabExtras, $corpo, $replyTo = '')
+function email_enviar(array $para, array $cc, $assunto, array $cabExtras, $corpo, $replyTo = '', $nomeDeExtra = '', $nomeReply = '')
 {
     $valido = fn($e) => filter_var($e, FILTER_VALIDATE_EMAIL) !== false;
     $para = array_values(array_unique(array_filter(array_map('trim', $para), $valido)));
     $cc = array_values(array_diff(array_unique(array_filter(array_map('trim', $cc), $valido)), $para));
     if (!$para) { return ['ok' => false, 'aceitos' => [], 'recusados' => [], 'erro' => 'sem destinatário válido', 'via' => '']; }
     [$de, $nomeDe] = email_remetente();
+    $nomeDeExtra = trim(preg_replace('/[\r\n<>"]+/', ' ', (string)$nomeDeExtra));
+    if ($nomeDeExtra !== '') { $nomeDe = mb_substr($nomeDeExtra, 0, 90); }   // ex.: "Felipe Maciel · RÓTULA" — o endereço continua a caixa de envio
+    $nomeReply = trim(preg_replace('/[\r\n<>"]+/', ' ', (string)$nomeReply));
     $dom = email_dominio_de($de);
     $cab = ['MIME-Version: 1.0', 'From: ' . mb_encode_mimeheader($nomeDe, 'UTF-8', 'B') . ' <' . $de . '>',
-        'Reply-To: ' . ($valido($replyTo) ? $replyTo : $de), 'Message-ID: <' . bin2hex(random_bytes(16)) . '@' . $dom . '>'];
+        'Reply-To: ' . ($valido($replyTo) ? ($nomeReply !== '' ? mb_encode_mimeheader(mb_substr($nomeReply, 0, 90), 'UTF-8', 'B') . ' <' . $replyTo . '>' : $replyTo) : $de), 'Message-ID: <' . bin2hex(random_bytes(16)) . '@' . $dom . '>'];
     $cab = array_merge($cab, $cabExtras);
     $assCod = '=?UTF-8?B?' . base64_encode((string)$assunto) . '?=';
     $arqTeste = getenv('GESTAO_EMAIL_ARQUIVO');
     $smtp = email_smtp_cfg();
     if ($arqTeste && !getenv('GESTAO_EMAIL_SMTP_REAL')) {   // só nos testes automáticos: grava num arquivo em vez de enviar
-        $ok = file_put_contents($arqTeste, "VIA: " . ($smtp ? 'smtp ' . $smtp['host'] : 'mail') . "\nDE: $de\nPARA: " . implode(', ', $para) . "\nCC: " . ($cc ? implode(', ', $cc) : '-') . "\nREPLY-TO: $replyTo\nASSUNTO: $assunto\n=====\n", FILE_APPEND) !== false;
+        $ok = file_put_contents($arqTeste, "VIA: " . ($smtp ? 'smtp ' . $smtp['host'] : 'mail') . "\nDE: $de\nPARA: " . implode(', ', $para) . "\nCC: " . ($cc ? implode(', ', $cc) : '-') . "\nDE-NOME: $nomeDe\nREPLY-TO: $nomeReply <$replyTo>\nASSUNTO: $assunto\n=====\n", FILE_APPEND) !== false;
         return ['ok' => $ok, 'aceitos' => $ok ? array_merge($para, $cc) : [], 'recusados' => [], 'erro' => '', 'via' => 'teste'];
     }
     if ($smtp) {

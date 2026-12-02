@@ -59,7 +59,7 @@ if ($acao === 'previa') {
     $ant = null;
     foreach (array_reverse(rdo_email_envios($dia)) as $e) { if (!empty($e['ok'])) { $ant = $e['em']; break; } }
     $corpo = rdo_email_corpo($cfg, $dia, is_array($c['resumo'] ?? null) ? $c['resumo'] : [], $u, $ant);
-    re_resp(200, ['ok' => true, 'assunto' => $corpo['assunto'], 'html' => $corpo['html'], 'para' => $cfg['destinatarios'], 'cc' => $cfg['copias'], 'replyto' => (string)($u['email'] ?? '')]);
+    re_resp(200, ['ok' => true, 'assunto' => $corpo['assunto'], 'html' => $corpo['html'], 'para' => $cfg['destinatarios'], 'cc' => $cfg['copias'], 'replyto' => rdo_email_responsavel($u)['texto'], 'de_nome' => rdo_email_responsavel($u)['rotulo']]);
 }
 
 if ($acao === 'enviar') {
@@ -75,20 +75,21 @@ if ($acao === 'enviar') {
     foreach (array_reverse(rdo_email_envios($dia)) as $e) { if (!empty($e['ok'])) { $ant = $e['em']; break; } }
     $corpo = rdo_email_corpo($cfg, $dia, $resumoDe($_GET['resumo'] ?? ''), $u, $ant);
     $nomePdf = 'RDO-' . $dia . '.pdf';
-    $replyTo = (string)($u['email'] ?? '');
+    $resp = rdo_email_responsavel($u);   // resposta vai para quem envia (usuário e empresa), não para a caixa de envio
+    $replyTo = $resp['email'];
     [$destinos] = rdo_email_lista(implode(', ', $cfg['destinatarios']));
     $copias = $cfg['copias'];
     if ($cfg['copia'] && $replyTo !== '') { $copias[] = $replyTo; }
     [$copias] = rdo_email_lista(implode(', ', $copias));
     $copias = array_values(array_diff($copias, $destinos));
-    $r = rdo_email_enviar($destinos, $copias, $corpo, $pdf, $nomePdf, $replyTo);   // um e-mail só: Para = destinatários, Cc = cópias
+    $r = rdo_email_enviar($destinos, $copias, $corpo, $pdf, $nomePdf, $replyTo, $resp['rotulo']);   // um e-mail só: Para = destinatários, Cc = cópias
     $ok = array_values(array_intersect($destinos, $r['aceitos']));
     $ccEnviado = array_values(array_intersect($copias, $r['aceitos']));
     $falhas = array_values(array_diff(array_merge($destinos, $copias), $r['aceitos']));
     $motivos = $r['recusados'];
     if (!$r['ok'] && $r['erro'] !== '') { $motivos['_erro'] = $r['erro']; }
     $env = rdo_email_envios();
-    $env[$dia][] = ['em' => $agora, 'por' => (string)$u['nome'], 'ok' => count($ok) > 0 ? 1 : 0, 'para' => $ok, 'cc' => $ccEnviado, 'falhas' => $falhas, 'motivos' => $motivos, 'via' => $r['via'], 'tam' => strlen($pdf), 'auto' => !empty($_GET['auto']) ? 1 : 0];
+    $env[$dia][] = ['em' => $agora, 'por' => (string)$u['nome'], 'ok' => count($ok) > 0 ? 1 : 0, 'para' => $ok, 'cc' => $ccEnviado, 'falhas' => $falhas, 'motivos' => $motivos, 'via' => $r['via'], 'responder' => $replyTo, 'tam' => strlen($pdf), 'auto' => !empty($_GET['auto']) ? 1 : 0];
     $env[$dia] = array_slice($env[$dia], -20);
     sistema_gravar('rdo_email_envios', json_encode((object)$env, JSON_UNESCAPED_UNICODE));
     sistema_gravar('versao', (string)((int)sistema_ler('versao', '0') + 1));

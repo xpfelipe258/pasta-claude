@@ -775,8 +775,9 @@ function rdoEnvioHtml(dia, val) {
   // última tentativa recusada pelo login da caixa (senha trocada no hPanel): mostra onde atualizar a senha
   const ultT = env.length ? env[env.length - 1] : null, txtMot = ultT && !ultT.ok ? JSON.stringify(ultT.motivos || '') : '';
   const avisoSenha = e.admin && ultT && !ultT.ok && /535|login recusado|authentication/i.test(txtMot) ? `<div class="rdo-smtp-aviso"><b>⚠ A caixa de envio recusou a senha.</b> A senha da caixa ${esc(e.remetente || 'rdo@')} foi trocada (ou está errada) e o sistema ainda usa a antiga. ${e.admin_geral ? '<a class="btn primario" href="sistema.php?v=config#smtp">Atualizar a senha da caixa de envio</a>' : 'Peça ao administrador geral para atualizar em Painel administrativo › Configurações › E-mail de envio do sistema.'} Depois clique em “Enviar ao cliente agora”.</div>` : '';
+  const resp = e.admin ? `<span class="nota" style="display:block;margin-top:4px">Sai pela caixa <b>${esc(e.remetente || '')}</b> em nome de <b>${esc(e.responsavel || '')}</b>; ${e.responder ? `quando o cliente clicar em “Responder”, a resposta vai para <b>${esc(e.responder)}</b>.` : '<b class="ruim-t">seu usuário não tem e-mail cadastrado: as respostas voltariam para a caixa de envio. Cadastre em Configurações › Meu perfil.</b>'}</span>` : '';
   return `<div class="bloco rdo-envio">
-    <div class="rdo-valid-txt">${status}${avisoSmtp}${avisoSenha}${hist}</div>
+    <div class="rdo-valid-txt">${status}${resp}${avisoSmtp}${avisoSenha}${hist}</div>
     ${admin && e.admin ? `<div class="rdo-envio-botoes"><button class="btn" id="btnRdoEmailCfg"><span aria-hidden="true">⚙</span> Configurar e-mail</button>
       <button class="btn primario" id="btnRdoEmailEnviar" ${val ? '' : 'disabled title="Valide o RDO primeiro"'}><span aria-hidden="true">✉</span> ${ult ? 'Reenviar ao cliente' : 'Enviar ao cliente agora'}</button>
       <button class="btn" id="btnRdoEmailLote" ${(dest || []).length ? '' : 'disabled'}><span aria-hidden="true">✉</span> Reenviar vários dias</button></div>`
@@ -886,7 +887,7 @@ async function rdoEmailPrevia() {
   try {
     const j = await rdoEmailPost('previa', JSON.stringify({ data: rdoDia(), resumo: rdoResumoDia(rdoDia()), assunto: $('#rdoEmAssunto').value, mensagem: $('#rdoEmMsg').value }));
     const dest = $('#rdoEmDest').value.split(/[\s,;]+/).filter(Boolean);
-    box.innerHTML = `<div class="rdo-em-cab"><div><b>Para:</b> ${esc(dest.join(', ') || '— informe o e-mail do cliente —')}</div>${(() => { const cc = $('#rdoEmCc').value.split(/[\s,;]+/).filter(Boolean); return cc.length ? `<div><b>Cc:</b> ${esc(cc.join(', '))}</div>` : ''; })()}<div><b>Assunto:</b> ${esc(j.assunto)}</div><div><b>Responder para:</b> ${esc(j.replyto || 'no-reply (seu usuário não tem e-mail cadastrado)')}</div><div><b>Anexo:</b> RDO-${esc(rdoDia())}.pdf</div></div><iframe class="rdo-em-frame" id="rdoEmFrame" title="Pré-visualização do e-mail"></iframe>`;
+    box.innerHTML = `<div class="rdo-em-cab"><div><b>Para:</b> ${esc(dest.join(', ') || '— informe o e-mail do cliente —')}</div>${(() => { const cc = $('#rdoEmCc').value.split(/[\s,;]+/).filter(Boolean); return cc.length ? `<div><b>Cc:</b> ${esc(cc.join(', '))}</div>` : ''; })()}<div><b>Assunto:</b> ${esc(j.assunto)}</div><div><b>De:</b> ${esc(j.de_nome || '')} &lt;${esc(rdoEmail()?.remetente || 'caixa de envio')}&gt;</div><div><b>Responder para:</b> ${esc(j.replyto || 'a caixa de envio (cadastre seu e-mail em Configurações › Meu perfil)')}</div><div><b>Anexo:</b> RDO-${esc(rdoDia())}.pdf</div></div><iframe class="rdo-em-frame" id="rdoEmFrame" title="Pré-visualização do e-mail"></iframe>`;
     $('#rdoEmFrame').srcdoc = j.html;
   } catch (e) { box.innerHTML = `<p class="nota" style="color:#b42318">${esc(e.message)}</p>`; }
 }
