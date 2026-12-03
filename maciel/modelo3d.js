@@ -1444,8 +1444,12 @@ function m3dSelRaizes(filtro) {
   return out;
 }
 // ---------------------------------------------------------------- Suprimentos › Solicitação por mapeamento (o que falta enviar na área)
-// Solicitação por área: somente peças cinzas (sem dado de carga / na fábrica),
-// montáveis e selecionadas. Situações em obra, içada, torqueada, a caminho ou atrasada ficam fora.
+// Solicitação por área: cinzas ou vermelhas ainda sem chegada na obra.
+// O atraso pode encobrir outras cores: conferir também a situação anterior ao atraso.
+function m3dSolSolicitavel(R, i) {
+  const cor = R.st[i], carga = R.pre?.[i] ?? cor;
+  return (cor === 0 || cor === 1 || cor === 6) && (carga === 0 || carga === 1);
+}
 function m3dSolFaltam() {
   const d = M3.d;
   if (!d || !M3.sel.size) return null;
@@ -1459,13 +1463,14 @@ function m3dSolFaltam() {
     if (Number.isInteger(r) && r >= 0 && r < d.n && d.e.pai[r] < 0 && d.cRz[r + 1] > d.cRz[r]) raizes.add(r);
   });
   const grupos = new Map();
-  let n = 0, kg = 0, total = 0, semCarga = 0;
+  let n = 0, kg = 0, total = 0, semCarga = 0, cinzas = 0, atrasadas = 0;
   raizes.forEach(i => {
     total++;
-    const s = R.st[i], agora = atual.st[i];
-    if (!((s === 0 || s === 1) && (agora === 0 || agora === 1))) return;
+    const s = R.st[i];
+    if (!(m3dSolSolicitavel(R, i) && m3dSolSolicitavel(atual, i))) return;
     n++; kg += P[i];
-    if (s === 0) semCarga++;
+    if ((R.pre?.[i] ?? s) === 0) semCarga++;
+    if (s === 6) atrasadas++; else cinzas++;
     const chave = m3dChaveCarga(i), marca = m3dTxt('marca', i).trim(), semMarca = !marca || /^nd\d*/i.test(marca);
     let g = grupos.get(chave);
     if (!g) grupos.set(chave, g = { tag: semMarca ? '' : chave, nome: (m3dTxt('nome', i) || chave).trim().toUpperCase(), qtd: 0, kg: 0, fases: new Map() });
@@ -1477,7 +1482,7 @@ function m3dSolFaltam() {
     tag: g.tag, nome: g.nome, qtd: g.qtd, un: 'un', peso_unit: g.qtd ? Math.round(g.kg / g.qtd * 1000) / 1000 : 0, origem: 'mapeamento',
     area: [...g.fases].sort((a, b) => b[1] - a[1]).map(x => x[0]).slice(0, 2).join(' · '),
   }));
-  return { itens, n, kg, total, excluidas: total - n, semCarga, semRemessas: !M3.carga.n };
+  return { itens, n, kg, total, excluidas: total - n, semCarga, cinzas, atrasadas, semRemessas: !M3.carga.n };
 }
 function m3dSolHtml() {
   if (!M3.sel.size || typeof solAdicionarItens !== 'function') return '';
@@ -1486,12 +1491,12 @@ function m3dSolHtml() {
   if (F.bloqueio) return `<div class="m3d-sol ativo"><div class="m3d-sol-t">Solicitação de material</div><small>${esc(F.bloqueio)}</small></div>`;
   if (!F.total) return '';
   const pct = Math.round(F.excluidas / F.total * 100);
-  return `<div class="m3d-sol${M3.solModo ? ' ativo' : ''}"><div class="m3d-sol-t">Solicitação de material · somente peças cinzas</div>
+  return `<div class="m3d-sol${M3.solModo ? ' ativo' : ''}"><div class="m3d-sol-t">Solicitação de material · cinzas e vermelhas fora da obra</div>
     <div class="m3d-sol-barra" title="${pct}% fora da solicitação"><i style="width:${pct}%"></i></div>
-    <small>${F.total.toLocaleString('pt-BR')} peça(s) montável(is) na seleção. <b>${F.n.toLocaleString('pt-BR')} cinza(s) a solicitar</b> (${m3dFmtPeso(F.kg)}) em ${F.itens.length} TAG(s).
-      ${F.excluidas.toLocaleString('pt-BR')} excluída(s): a caminho, no canteiro, içadas, torqueadas ou fora da situação cinza.
+    <small>${F.total.toLocaleString('pt-BR')} peça(s) montável(is) na seleção. <b>${F.n.toLocaleString('pt-BR')} a solicitar: ${F.cinzas.toLocaleString('pt-BR')} cinza(s) e ${F.atrasadas.toLocaleString('pt-BR')} vermelha(s) atrasada(s)</b> (${m3dFmtPeso(F.kg)}) em ${F.itens.length} TAG(s).
+      ${F.excluidas.toLocaleString('pt-BR')} excluída(s): a caminho, já recebidas no canteiro, içadas ou torqueadas, inclusive quando a marcação de atraso encobre a situação de carga.
       ${F.semRemessas ? ' Sem remessas lançadas: os apontamentos de campo continuam sendo considerados.' : F.semCarga ? ` ${F.semCarga} sem dado de remessa da TAG.` : ''}</small>
-    ${F.n ? `<button type="button" class="btn primario m3d-largo" data-m3d="sol"${M3._solAdicionando ? ' disabled' : ''}>${M3._solAdicionando ? 'Conferindo situação atual…' : 'Adicionar à solicitação (' + F.n.toLocaleString('pt-BR') + ' peça(s))'}</button>` : '<span class="nota">Nenhuma peça cinza disponível nesta seleção.</span>'}
+    ${F.n ? `<button type="button" class="btn primario m3d-largo" data-m3d="sol"${M3._solAdicionando ? ' disabled' : ''}>${M3._solAdicionando ? 'Conferindo situação atual…' : 'Adicionar à solicitação (' + F.n.toLocaleString('pt-BR') + ' peça(s))'}</button>` : '<span class="nota">Nenhuma peça cinza ou vermelha ainda fora da obra nesta seleção.</span>'}
   </div>`;
 }
 async function m3dSolAdicionar() {
@@ -1499,7 +1504,7 @@ async function m3dSolAdicionar() {
   const d = M3.d, modelo = M3.modeloId, selecionados = new Set(M3.sel);
   const inicial = m3dSolFaltam();
   if (inicial?.bloqueio) { toast(inicial.bloqueio, true); return; }
-  if (!inicial?.n) { toast('Nenhuma peça cinza a solicitar nesta seleção.'); return; }
+  if (!inicial?.n) { toast('Nenhuma peça cinza ou vermelha ainda fora da obra a solicitar nesta seleção.'); return; }
   M3._solAdicionando = true;
   m3dPainelSel();
   try {
@@ -1513,8 +1518,8 @@ async function m3dSolAdicionar() {
     if (M3.d !== d || M3.modeloId !== modelo || M3.sel.size !== selecionados.size || [...selecionados].some(i => !M3.sel.has(i))) throw new Error('A seleção mudou. Confira a área e clique em Adicionar novamente.');
     const F = m3dSolFaltam();
     if (F?.bloqueio) throw new Error(F.bloqueio);
-    if (!F?.n) { toast('Após conferir a situação atual, nenhuma peça cinza ficou disponível.'); return; }
-    await solAdicionarItens(F.itens, `mapeamento 3D: ${F.n} peça(s) cinza(s), ${F.itens.length} TAG(s)`);
+    if (!F?.n) { toast('Após conferir a situação atual, nenhuma peça cinza ou vermelha ainda fora da obra ficou disponível.'); return; }
+    await solAdicionarItens(F.itens, `mapeamento 3D: ${F.n} peça(s), ${F.cinzas} cinza(s) e ${F.atrasadas} vermelha(s) atrasada(s), ${F.itens.length} TAG(s)`);
   } catch (e) { toast(e.message || 'Não foi possível conferir a seleção.', true); }
   finally { M3._solAdicionando = false; if (M3.d === d) { m3dPintar(); m3dPainelSel(); } }
 }
