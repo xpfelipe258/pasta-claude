@@ -25,6 +25,36 @@ if (!$obraId || !usuario_pode_obra($u, $obraId)) {
     insp_resp(409, ['erro' => 'Selecione uma obra na Central de Obras.']);
 }
 definir_obra_atual($obraId);
+// RDO (gestão e cliente): inspeções do dia e as fotos delas, para quem tem Produção (o RDO) ou o SESMT. Só leitura.
+if (($_GET['rdo'] ?? '') === '1') {
+    if (!usuario_pode_modulo($u, 'producao') && !sesmt_pode_ver($u)) {
+        insp_resp(403, ['erro' => 'Sem acesso ao RDO.']);
+    }
+    sesmt_garantir_esquema();
+    insp_garantir();
+    if (($_GET['acao'] ?? '') === 'foto') {
+        $f = q_global('SELECT arquivo, inspecao_id FROM sesmt_inspecao_fotos WHERE id = ? AND obra_id = ?', [(int)($_GET['id'] ?? 0), sesmt_obra_id()])->fetch();
+        $p = $f && insp_obter($f['inspecao_id']) ? insp_dir() . '/' . basename((string)$f['arquivo']) : '';
+        if (!$p || !is_file($p)) {
+            http_response_code(404);
+            exit('Foto não encontrada.');
+        }
+        session_write_close();
+        header('Content-Type: image/jpeg');
+        header('Content-Length: ' . filesize($p));
+        header('X-Content-Type-Options: nosniff');
+        header('Cache-Control: private, max-age=86400');
+        readfile($p);
+        exit;
+    }
+    try {
+        insp_resp(200, ['ok' => true, 'inspecoes' => insp_rdo_dia((string)($_GET['data'] ?? ''))]);
+    } catch (InvalidArgumentException $e) {
+        insp_resp(422, ['erro' => $e->getMessage()]);
+    } catch (Throwable $e) {
+        insp_resp(500, ['erro' => 'Falha ao ler as inspeções do dia.']);
+    }
+}
 if (!sesmt_pode_ver($u)) {
     insp_resp(403, ['erro' => 'Seu usuário não tem acesso ao SESMT.']);
 }

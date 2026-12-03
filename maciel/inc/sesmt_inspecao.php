@@ -572,6 +572,75 @@ function insp_sincronizar_desvios($inspId, $data, $empresa, array $d, array $map
     return $novo;
 }
 
+/** Inspeções de um dia para o RDO (gestão e cliente): resumo, equipamentos, frentes (liberada ou não) e não conformidades
+ *  com os ids das fotos de antes/depois. Rascunho (nada avaliado) não entra. Respeita a empresa do usuário (sesmt_escopo_empresa). */
+function insp_rdo_dia($dia)
+{
+    if (!data_valida((string)$dia)) {
+        throw new InvalidArgumentException('Dia inválido.');
+    }
+    $p = [sesmt_obra_id(), $dia];
+    $sql = "SELECT * FROM sesmt_inspecoes WHERE obra_id = ? AND data = ? AND situacao <> 'rascunho'";
+    if (($esc = sesmt_escopo_empresa()) !== '') {
+        $sql .= ' AND UPPER(TRIM(empresa)) = ?';
+        $p[] = $esc;
+    }
+    $cat = insp_catalogo();
+    $nomeItem = [];
+    foreach (['equipamento' => 'eq', 'frente' => 'fr'] as $g => $pre) {
+        foreach ($cat[$g] as $it) {
+            $nomeItem[$pre . '|' . $it['k']] = ['nome' => (string)$it['nome'], 'nr' => (array)($it['nr'] ?? [])];
+        }
+    }
+    $out = [];
+    foreach (q_global($sql . ' ORDER BY id', $p)->fetchAll() as $r) {
+        $d = json_decode((string)$r['dados'], true) ?: [];
+        $fotos = [];
+        foreach (insp_fotos($r['id']) as $f) {
+            $fotos[(string)$f['alvo']][] = ['id' => (int)$f['id'], 'legenda' => (string)($f['legenda'] ?? '')];
+        }
+        $ncs = [];
+        $blocos = function ($lista, $pre, $grupo) use ($d, $nomeItem, $fotos, &$ncs) {
+            $res = [];
+            foreach ((array)($d[$lista] ?? []) as $b) {
+                $ok = 0; $nc = 0; $abertas = 0;
+                foreach ((array)($b['itens'] ?? []) as $k => $it) {
+                    $st = (string)($it['st'] ?? '');
+                    if ($st === 'ok') { $ok++; }
+                    if ($st !== 'nc') { continue; }
+                    $nc++;
+                    if (($it['corrigida'] ?? '') !== 'sim') { $abertas++; }
+                    $alvo = ($pre === 'eq' ? 'e' : 'f') . '-' . ($b['uid'] ?? '') . '-' . $k;   // fotos: e-{uid}-{item} / f-{uid}-{item}
+                    $ref = $nomeItem[$pre . '|' . $k] ?? ['nome' => (string)$k, 'nr' => []];
+                    $ncs[] = ['grupo' => $grupo, 'onde' => trim((string)($b['nome'] ?? '') . (!empty($b['prefixo']) ? ' (' . $b['prefixo'] . ')' : '')),
+                        'item' => $ref['nome'], 'nr' => implode(', ', $ref['nr']), 'descricao' => (string)($it['descricao'] ?? ''), 'hora' => (string)($it['hora'] ?? ''),
+                        'acao' => (string)($it['acao'] ?? ''), 'corrigida' => ($it['corrigida'] ?? '') === 'sim', 'paralisou' => !empty($it['paralisou']),
+                        'antes' => array_merge($fotos[$alvo . '-a'] ?? [], $fotos[$alvo] ?? []), 'depois' => $fotos[$alvo . '-d'] ?? []];
+                }
+                $x = ['nome' => (string)($b['nome'] ?? ''), 'ok' => $ok, 'nc' => $nc, 'liberada' => $abertas === 0];
+                foreach (['prefixo', 'fornecedor', 'frente', 'atividade', 'local', 'encarregado'] as $c) {
+                    if (isset($b[$c])) { $x[$c] = (string)$b[$c]; }
+                }
+                $res[] = $x;
+            }
+            return $res;
+        };
+        $equip = $blocos('equipamentos', 'eq', 'Equipamento');
+        $frentes = $blocos('frentes', 'fr', 'Frente');
+        $nomeFrente = [];
+        foreach ((array)($d['frentes'] ?? []) as $f) { $nomeFrente[(string)($f['uid'] ?? '')] = (string)($f['nome'] ?? ''); }
+        foreach ($equip as &$e) { $e['frente'] = $nomeFrente[$e['frente'] ?? ''] ?? ($e['frente'] ?? ''); }   // o equipamento guarda o código da frente
+        unset($e);
+        $res = insp_resumo($d);
+        $out[] = ['codigo' => (string)($r['codigo'] ?? ''), 'data' => (string)$r['data'], 'empresa' => (string)$r['empresa'], 'situacao' => (string)$r['situacao'],
+            'titulo' => (string)($d['titulo'] ?? ''), 'local' => (string)($d['local'] ?? ''), 'contratante' => (string)($d['contratante'] ?? ''),
+            'resp_sesmt' => (string)($d['resp_sesmt'] ?? ''), 'resp_eng' => (string)($d['resp_eng'] ?? ''), 'observacoes' => (string)($d['observacoes'] ?? ''),
+            'avaliados' => $res['avaliados'], 'ok' => $res['ok'], 'nc' => $res['nc'], 'nc_abertas' => $res['nc_abertas'],
+            'equipamentos' => $equip, 'frentes' => $frentes, 'ncs' => $ncs];
+    }
+    return $out;
+}
+
 function insp_fotos($inspId)
 {
     return q_global('SELECT id, alvo, legenda, hora, ordem, por, em FROM sesmt_inspecao_fotos WHERE inspecao_id = ? AND obra_id = ? ORDER BY ordem, id',
