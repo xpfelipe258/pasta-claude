@@ -31,15 +31,18 @@ definir_obra_atual($obraId);
 if (!usuario_pode_modulo($u, 'suprimentos')) {
     sol_resp(403, ['erro' => 'Seu usuário não tem acesso a Suprimentos.']);
 }
-$entrada = file_get_contents('php://input', false, null, 0, 2097153);
-$d = is_string($entrada) && strlen($entrada) <= 2097152 ? json_decode($entrada, true) : null;
-if (!is_array($d)) {
-    sol_resp(400, ['erro' => 'Pedido inválido.']);
+$multipart = stripos((string)($_SERVER['CONTENT_TYPE'] ?? ''), 'multipart/form-data') === 0;
+if ($multipart) {
+    $d = $_POST;
+} else {
+    $entrada = file_get_contents('php://input', false, null, 0, 2097153);
+    $d = is_string($entrada) && strlen($entrada) <= 2097152 ? json_decode($entrada, true) : null;
 }
+if (!is_array($d)) { sol_resp(400, ['erro' => 'Pedido inválido.']); }
 $acao = (string)($d['acao'] ?? '');
 $podeEditar = !usuario_so_leitura($u, 'suprimentos');
 $redmine = sol_redmine_vinculado($u);
-if (in_array($acao, ['salvar', 'excluir', 'enviar', 'redmine_projetos', 'redmine_opcoes'], true) && !$podeEditar) {
+if (in_array($acao, ['salvar', 'criar', 'email', 'excluir', 'enviar', 'redmine_projetos', 'redmine_opcoes'], true) && !$podeEditar) {
     sol_resp(403, ['erro' => 'Seu usuário tem acesso somente para consulta.']);
 }
 if (in_array($acao, ['enviar', 'redmine_projetos', 'redmine_opcoes'], true) && !$redmine) {
@@ -50,6 +53,19 @@ try {
     sol_garantir();
     if ($acao === 'listar') {
         sol_resp(200, ['ok' => true, 'solicitacoes' => sol_listar($obraId), 'pode_editar' => $podeEditar, 'pode_enviar' => $podeEditar && $redmine]);
+    }
+    if ($acao === 'documento') {
+        sol_resp(200, ['ok' => true, 'documento' => sol_documento($obraId, $u, (int)($d['id'] ?? 0))]);
+    }
+    if ($acao === 'pdf') {
+        $doc = sol_pdf_registrado($obraId, (int)($d['id'] ?? 0));
+        sol_resp(200, ['ok' => true, 'pdf' => base64_encode($doc['pdf']), 'arquivo' => $doc['arquivo']]);
+    }
+    if ($acao === 'criar') {
+        $arquivo = $_FILES['pdf'] ?? [];
+        $pdf = $multipart && ($arquivo['error'] ?? null) === UPLOAD_ERR_OK && is_uploaded_file($arquivo['tmp_name'])
+            ? file_get_contents($arquivo['tmp_name'], false, null, 0, SOL_PDF_MAX + 1) : null;
+        sol_resp(200, ['ok' => true, 'solicitacao' => sol_criar($obraId, $u, $d, $pdf)]);
     }
     if ($acao === 'salvar') {
         $s = sol_salvar($obraId, $u, $d);
@@ -92,9 +108,11 @@ try {
                 array_filter((array)$pri, static fn($t) => $t['active'] ?? true))),
             'responsaveis' => array_values($resp)]);
     }
+    if ($acao === 'email') {
+        sol_resp(200, ['ok' => true, 'envio' => sol_email($obraId, $u, $d)]);
+    }
     if ($acao === 'enviar') {
-        $s = sol_enviar($obraId, $u, $d);
-        sol_resp(200, ['ok' => true, 'solicitacao' => $s]);
+        sol_resp(200, ['ok' => true, 'solicitacao' => sol_enviar($obraId, $u, $d)]);
     }
     sol_resp(400, ['erro' => 'Ação inválida.']);
 } catch (InvalidArgumentException $e) {

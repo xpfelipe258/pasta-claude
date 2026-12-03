@@ -1,7 +1,7 @@
 'use strict';
 // Suprimentos › Solicitação de material.
-// Rascunho editável (itens do cadastro de Materiais, marcas do IFC ou o que falta numa área do Modelo 3D) → "Enviar ao Redmine"
-// cria a tarefa e trava a solicitação → lista das registradas com o código ROT-SOL-AAAANN e o número da tarefa.
+// Rascunho editável → Criar solicitação registra o PDF e volta à lista (Criada).
+// O olho abre o documento para visualizar, baixar ou enviar por e-mail. Redmine recebe o mesmo PDF e muda para Enviada.
 
 const SOL = {
   lista: null, carregando: false, erro: '', sub: 'edicao', atual: null, ver: 0, salvoVer: 0, salvando: false, timer: 0, salvoEm: '',
@@ -28,7 +28,7 @@ async function solCarregar() {
     SOL.lista = j.solicitacoes || []; SOL.podeEditar = !!j.pode_editar; SOL.podeEnviar = !!j.pode_enviar;
     if (SOL.atual && SOL.atual.id) {   // o rascunho aberto foi enviado/excluído em outro aparelho
       const s = SOL.lista.find(x => x.id === SOL.atual.id);
-      if (!s || s.situacao !== 'rascunho') SOL.atual = null;
+      if (!s || !['rascunho', 'criada'].includes(s.situacao)) SOL.atual = null;
     }
   } catch (e) { SOL.erro = e.message; }
   SOL.carregando = false;
@@ -121,6 +121,7 @@ async function solSalvar() {
     const s = j.solicitacao;
     const novo = !a.id;
     a.id = s.id; a.codigo = s.codigo; a.criado_por = s.criado_por; a.criado_em = s.criado_em;
+    a.situacao = s.situacao; a.pdf_disponivel = s.pdf_disponivel;
     if (SOL.ver === v) a.itens = s.itens;   // a lista limpa e somada pelo servidor (quando nada mudou durante a gravação)
     SOL.salvoVer = v; SOL.salvoEm = new Date().toTimeString().slice(0, 5); SOL.erroSalvar = '';
     const i = (SOL.lista || []).findIndex(x => x.id === s.id);
@@ -138,7 +139,9 @@ function solStatusSalvo() {
   if (!el || !SOL.atual) return;
   const pend = SOL.ver !== SOL.salvoVer || !SOL.atual.id;
   el.className = 'sol-salvo' + (SOL.erroSalvar ? ' erro' : pend ? ' pend' : '');
-  el.textContent = SOL.salvando ? 'Salvando…' : SOL.erroSalvar ? 'Não salvo: ' + SOL.erroSalvar : pend ? 'Alterações ainda não salvas…' : `Rascunho salvo${SOL.salvoEm ? ' às ' + SOL.salvoEm : ''}`;
+  el.textContent = SOL.salvando ? 'Salvando…' : SOL.erroSalvar ? 'Não salvo: ' + SOL.erroSalvar : pend ? 'Alterações ainda não salvas…' : SOL.atual.situacao === 'criada' ? 'Criada: PDF registrado e pronto para envio.' : `Rascunho salvo${SOL.salvoEm ? ' às ' + SOL.salvoEm : ''}`;
+  const selo = document.querySelector('.sol-cab .sol-selo');
+  if (selo) { selo.textContent = SOL.atual.situacao === 'criada' ? 'CRIADA' : 'RASCUNHO'; selo.className = 'sol-selo ' + (SOL.atual.situacao === 'criada' ? 'env' : 'rasc'); }
   solTotais();
 }
 
@@ -208,8 +211,8 @@ function solEdicaoHtml() {
   if (!a) {
     const rasc = SOL.lista.filter(s => s.situacao === 'rascunho');
     return `<div class="bloco"><p class="sol-intro">Monte o pedido de material para a fábrica: escolha itens do <b>cadastro de Materiais e do IFC</b> ou marque uma área no <b>Modelo 3D</b>
-      e traga só o que ainda não foi enviado. A solicitação fica em <b>rascunho</b> (pode editar e acrescentar itens) até você apertar <b>Enviar ao Redmine</b>:
-      aí ela recebe a tarefa do Redmine e entra em "Solicitações registradas".</p>
+      e traga só o que ainda não foi enviado. <b>Criar solicitação</b> registra o PDF e volta à lista com situação <b>Criada</b>.
+      Abra o olho na lista para visualizar, baixar ou enviar o PDF por e-mail. Depois do envio ao Redmine, a situação passa a <b>Enviada</b>.</p>
       ${SOL.podeEditar ? `<div class="sol-acoes"><button type="button" class="btn primario" data-sol="nova">+ Nova solicitação</button>
         <button type="button" class="btn" data-sol="mapear">Adicionar por mapeamento (3D)</button></div>` : '<p class="nota">Seu usuário só consulta Suprimentos.</p>'}
       ${rasc.length ? `<h3 class="sol-h3">Rascunhos em aberto</h3><div class="tabela-rolagem"><table data-sem-ferramentas><thead><tr><th>Código</th><th>Título</th><th>Itens</th><th>Peso</th><th>Atualizado</th><th></th></tr></thead><tbody>
@@ -231,6 +234,7 @@ function solEdicaoHtml() {
     <div class="sol-acoes">
       ${ro ? '' : `<button type="button" class="btn" data-sol="mapear" title="Abre o Modelo 3D para marcar a área">Adicionar por mapeamento (3D)</button>
       <button type="button" class="btn" data-sol="manual">+ Item avulso</button>`}
+      ${ro ? '' : `<button type="button" class="btn" data-sol="criar" title="Salva a solicitação, registra o PDF e volta para a lista"${a.itens.length && !SOL.pdfOcupado ? '' : ' disabled'}>Criar solicitação</button>`}
       ${SOL.podeEnviar ? `<button type="button" class="btn primario" data-sol="enviar"${a.itens.length ? '' : ' disabled'}>Enviar ao Redmine</button>`
         : ro ? '' : '<span class="nota sol-nota-env">Só a conta conectada ao Redmine envia. Monte e salve o rascunho; ela envia depois.</span>'}
       <span class="sol-sep"></span>
@@ -256,6 +260,205 @@ const solOrigemTxt = o => ({ cadastro: 'Cadastro', ifc: 'IFC', mapeamento: 'Mape
 function solPesoTxt(s) {
   const kg = (s.itens || []).reduce((t, x) => t + (Number(x.peso_unit) || 0) * (Number(x.qtd) || 0), 0);
   return kg ? (kg >= 1000 ? nf(kg / 1000, 2) + ' t' : nf(kg, 1) + ' kg') : '—';
+}
+
+// ---------------------------------------------------------------- documento PDF da solicitação (o mesmo gerador usado no anexo do Redmine)
+const solPdfTexto = v => String(v ?? '').replace(/\r\n/g, '\n').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/[–—]/g, '-').replace(/\u00a0/g, ' ');
+function solPdfNome(documento) { return String(documento.arquivo || (documento.solicitacao.codigo + '.pdf')).replace(/[^a-zA-Z0-9_.-]/g, '_'); }
+function solMontarPdf(documento, opcoes = {}) {
+  const s = documento.solicitacao, itens = s.itens || [];
+  if (!s.codigo || !s.titulo || !itens.length) throw new Error('Salve o título e os itens antes de criar a solicitação.');
+  const Pdf = opcoes.jsPDF || window.jspdf?.jsPDF;
+  if (!Pdf) throw new Error('O gerador de PDF não está disponível.');
+  const pdf = new Pdf({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
+  pdf.setProperties({ title: 'Solicitação de material - ' + s.codigo, subject: s.titulo, author: s.criado_por || documento.emitido_por || '', creator: 'MTEC Engenharia - Gestão de Obras' });
+  const cor = { azul: [10, 44, 87], vermelho: [200, 30, 40], texto: [25, 39, 57], cinza: [93, 107, 123], linha: [219, 225, 232], fundo: [243, 246, 250] };
+  const num = (n, casas = 3) => Number(n || 0).toLocaleString('pt-BR', { maximumFractionDigits: casas });
+  const data = v => /^\d{4}-\d{2}-\d{2}/.test(v || '') ? String(v).slice(0, 10).split('-').reverse().join('/') : (v || 'Não informado');
+  const peso = n => Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 3 });
+  const margem = 14, largura = 182, fim = 277;
+  let y = 0, tabela = false;
+  const txt = (t, x, yy, size = 9, bold = false, color = cor.texto, opts = {}) => { pdf.setFont('helvetica', bold ? 'bold' : 'normal'); pdf.setFontSize(size); pdf.setTextColor(...color); pdf.text(Array.isArray(t) ? t.map(solPdfTexto) : solPdfTexto(t), x, yy, opts); };
+  const quebra = (t, w, size = 9, bold = false) => { pdf.setFont('helvetica', bold ? 'bold' : 'normal'); pdf.setFontSize(size); return pdf.splitTextToSize(solPdfTexto(t || '—'), w); };
+  const cab = continua => {
+    pdf.setFillColor(...cor.azul); pdf.rect(0, 0, 210, continua ? 25 : 43, 'F');
+    pdf.setFillColor(...cor.vermelho); pdf.rect(0, continua ? 25 : 43, 67, 2, 'F');
+    if (opcoes.logo) {
+      try { const p = pdf.getImageProperties(opcoes.logo), w = Math.min(43, 14 * p.width / p.height), h = w * p.height / p.width; pdf.setFillColor(255, 255, 255); pdf.roundedRect(14, 6, 47, 17, 2, 2, 'F'); pdf.addImage(opcoes.logo, 'PNG', 16 + (43 - w) / 2, 7.5 + (14 - h) / 2, w, h); }
+      catch (_) { txt(opcoes.emissor || 'GESTÃO DE OBRAS', 14, 14, 13, true, [255, 255, 255]); }
+    } else txt(opcoes.emissor || 'GESTÃO DE OBRAS', 14, 14, 13, true, [255, 255, 255]);
+    txt(s.codigo, 196, 12, 12, true, [255, 255, 255], { align: 'right' });
+    txt(s.situacao === 'rascunho' ? 'RASCUNHO - EDITÁVEL' : 'SOLICITAÇÃO DE MATERIAL', 196, 19, 8, false, [224, 232, 241], { align: 'right' });
+    if (!continua) txt('Solicitação de material', 14, 36, 19, true, [255, 255, 255]);
+    y = continua ? 34 : 53;
+  };
+  const cols = [12, 24, 60, 20, 12, 25, 29], xs = [margem];
+  cols.forEach(w => xs.push(xs[xs.length - 1] + w));
+  const cabTabela = () => {
+    pdf.setFillColor(...cor.azul); pdf.rect(margem, y, largura, 10, 'F');
+    ['#', 'TAG', 'Descrição / área / observação', 'Quantidade', 'Un.', 'Peso unit. (kg)', 'Peso total (kg)'].forEach((t, i) => txt(t, xs[i] + 2, y + 6, 7.5, true, [255, 255, 255])); y += 10;
+  };
+  const nova = () => { pdf.addPage(); cab(true); if (tabela) cabTabela(); };
+  const precisa = h => { if (y + h > fim) nova(); };
+  cab(false);
+  const titulo = quebra(s.titulo, largura, 12, true); txt(titulo, margem, y, 12, true); y += titulo.length * 5 + 4;
+  const obra = quebra('Obra: ' + (documento.obra?.nome || 'Obra'), largura, 9); txt(obra, margem, y, 9, false, cor.cinza); y += obra.length * 4 + 6;
+  const linhaInfo = (a, av, b, bv) => {
+    const al = quebra(av, 83, 9), bl = quebra(bv, 83, 9), h = 11 + Math.max(al.length, bl.length) * 4.2;
+    precisa(h); pdf.setDrawColor(...cor.linha); pdf.setFillColor(...cor.fundo); pdf.roundedRect(margem, y, largura, h, 1, 1, 'FD');
+    txt(a.toUpperCase(), margem + 3, y + 5, 7, true, cor.cinza); txt(b.toUpperCase(), 108, y + 5, 7, true, cor.cinza);
+    txt(al, margem + 3, y + 10, 9); txt(bl, 108, y + 10, 9); y += h + 2;
+  };
+  linhaInfo('Solicitante', s.criado_por || 'Não informado', 'Criada em', data(s.criado_em) + (s.criado_em ? ' às ' + s.criado_em.slice(11, 16) : ''));
+  linhaInfo('Necessário na obra até', data(s.prazo), 'Local de entrega', s.local_entrega || 'Não informado');
+  const totalPeso = itens.reduce((v, it) => v + Number(it.qtd || 0) * Number(it.peso_unit || 0), 0);
+  precisa(18); txt('ITENS: ' + itens.length, margem, y + 5, 9, true); txt('PESO TOTAL: ' + peso(totalPeso) + ' kg', 196, y + 5, 11, true, cor.azul, { align: 'right' }); y += 12;
+  tabela = true; cabTabela();
+  itens.forEach((it, k) => {
+    const detalhe = [it.nome || '—', [it.area, it.local].filter(Boolean).join(' / '), it.obs ? 'Obs.: ' + it.obs : ''].filter(Boolean).join('\n');
+    const valores = [String(k + 1), it.tag || '—', detalhe, num(it.qtd), it.un || 'un', Number(it.peso_unit) > 0 ? peso(it.peso_unit) : '—', Number(it.peso_unit) > 0 ? peso(Number(it.peso_unit) * Number(it.qtd)) : '—'];
+    const linhas = valores.map((v, i) => quebra(v, cols[i] - 4, 8.2));
+    const h = Math.max(12, Math.max(...linhas.map(l => l.length)) * 3.8 + 6);
+    precisa(h); pdf.setFillColor(...(k % 2 ? [248, 250, 253] : [255, 255, 255])); pdf.rect(margem, y, largura, h, 'F');
+    pdf.setDrawColor(...cor.linha); pdf.setLineWidth(.2); pdf.line(margem, y + h, 196, y + h);
+    linhas.forEach((ls, i) => { const right = i === 3 || i === 5 || i === 6; txt(ls, right ? xs[i + 1] - 2 : xs[i] + 2, y + 5, 8.2, i === 1, cor.texto, right ? { align: 'right', lineHeightFactor: 1.32 } : { lineHeightFactor: 1.32 }); });
+    y += h;
+  });
+  tabela = false; precisa(12); pdf.setFillColor(...cor.fundo); pdf.rect(margem, y, largura, 10, 'F'); txt('TOTAL ESTIMADO DOS ITENS', margem + 3, y + 6, 8.5, true); txt(peso(totalPeso) + ' kg', 193, y + 6, 10, true, cor.azul, { align: 'right' }); y += 17;
+  const secaoTexto = (tituloSecao, texto) => {
+    precisa(16); txt(tituloSecao, margem, y, 10, true, cor.azul); y += 6;
+    const ls = quebra(texto, largura - 6, 9);
+    for (const l of ls) { precisa(5); txt(l, margem + 2, y, 9); y += 4.3; } y += 6;
+  };
+  secaoTexto('OBSERVAÇÕES DA SOLICITAÇÃO', s.obs || 'Nenhuma observação informada.');
+  if (itens.some(it => !(Number(it.peso_unit) > 0))) secaoTexto('CONFERÊNCIA DO PESO', 'Itens sem peso unitário informado não compõem o peso total estimado.');
+  const paginas = pdf.getNumberOfPages();
+  for (let p = 1; p <= paginas; p++) {
+    pdf.setPage(p); pdf.setFillColor(...cor.azul); pdf.rect(0, 287, 210, 10, 'F'); pdf.setFillColor(...cor.vermelho); pdf.rect(0, 287, 67, 10, 'F');
+    txt(s.codigo, 14, 293, 8, true, [255, 255, 255]); txt('Página ' + p + '/' + paginas, 196, 293, 8, false, [255, 255, 255], { align: 'right' });
+    txt((opcoes.previa ? 'PRÉVIA - DADOS DE EXEMPLO | ' : '') + 'Emitido por ' + (documento.emitido_por || s.criado_por || '') + ' em ' + data(documento.emitido_em), 14, 282, 7, false, cor.cinza);
+  }
+  return { blob: new Blob([pdf.output('arraybuffer')], { type: 'application/pdf' }), paginas };
+}
+async function solPdfMarca() {
+  const emissor = typeof tplEmissor === 'function' ? tplEmissor() : null;
+  if (!emissor?.marca) return { emissor: emissor?.nome || 'GESTÃO DE OBRAS' };
+  try {
+    const div = document.createElement('div'); div.innerHTML = emissor.marca;
+    const original = div.querySelector('img'), svg = div.querySelector('svg');
+    const src = original?.src || (svg ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(svg)) : '');
+    if (!src) return { emissor: emissor.nome };
+    const img = await new Promise((ok, erro) => { const i = new Image(), limite = setTimeout(() => erro(new Error('Logo indisponível.')), 8000); i.onload = () => { clearTimeout(limite); ok(i); }; i.onerror = e => { clearTimeout(limite); erro(e); }; i.crossOrigin = 'anonymous'; i.src = src; });
+    const canvas = document.createElement('canvas'); canvas.width = 600; canvas.height = 180;
+    const ctx = canvas.getContext('2d'); ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, 600, 180);
+    const r = Math.min(580 / img.naturalWidth, 160 / img.naturalHeight), w = img.naturalWidth * r, h = img.naturalHeight * r;
+    ctx.drawImage(img, (600 - w) / 2, (180 - h) / 2, w, h);
+    return { emissor: emissor.nome, logo: canvas.toDataURL('image/png') };
+  } catch (_) { return { emissor: emissor.nome }; }
+}
+async function solDocumentoAtual(id) {
+  if (!id) {
+    const a = SOL.atual;
+    if (!a || !a.titulo?.trim() || !a.itens?.length) throw new Error('Informe o título e ao menos um item para criar a solicitação.');
+    if (SOL.podeEditar) await solSalvar();
+    if (!a.id || SOL.erroSalvar || (SOL.podeEditar && SOL.ver !== SOL.salvoVer)) throw new Error('Aguarde a gravação das alterações antes de criar o PDF.');
+    id = a.id;
+  }
+  const j = await solApi('documento', { id });
+  if (!j.documento?.hash || !j.documento?.solicitacao?.codigo) throw new Error('Não foi possível conferir a versão salva da solicitação.');
+  return j.documento;
+}
+async function solGerarPdf(documento) {
+  if (typeof relPdfLibs !== 'function') throw new Error('Atualize o sistema para carregar o gerador de PDF.');
+  await relPdfLibs();
+  const marcas = await solPdfMarca();
+  return solMontarPdf(documento, marcas);
+}
+async function solCriarSolicitacaoPdf(botao, voltar = true) {
+  if (SOL.pdfOcupado || !SOL.podeEditar) return;
+  SOL.pdfOcupado = true;
+  const rotulo = botao?.textContent;
+  if (botao) { botao.disabled = true; botao.textContent = 'Criando solicitação…'; }
+  try {
+    clearTimeout(SOL.timer);
+    const documento = await solDocumentoAtual();
+    const versao = SOL.ver, id = documento.solicitacao.id;
+    const { blob } = await solGerarPdf({ ...documento, solicitacao: { ...documento.solicitacao, situacao: 'criada' } });
+    if (SOL.atual?.id !== id || SOL.ver !== versao) throw new Error('A solicitação mudou durante a geração. Confira e crie novamente.');
+    if (!(blob instanceof Blob) || blob.type !== 'application/pdf' || blob.size < 100 || blob.size > 15 * 1024 * 1024) throw new Error('Não foi possível gerar um PDF válido.');
+    const form = new FormData(); form.set('acao', 'criar'); form.set('id', String(id)); form.set('documento_hash', documento.hash); form.set('pdf', blob, solPdfNome(documento));
+    const r = await fetch(SOL_URL, { method: 'POST', headers: { 'X-CSRF-Token': window.CSRF_TOKEN || '' }, body: form });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.solicitacao) throw new Error(j.erro || 'Não foi possível registrar a solicitação com o PDF.');
+    const s = j.solicitacao;
+    SOL.lista = (SOL.lista || []).map(x => x.id === s.id ? s : x);
+    if (SOL.atual?.id === id && SOL.ver === versao) {
+      SOL.atual = voltar ? null : JSON.parse(JSON.stringify(s));
+      if (voltar) SOL.sub = 'registradas';
+      solContador(); renderSolicitacao();
+    } else {
+      // Alterações feitas enquanto o arquivo era gravado serão salvas como novo rascunho.
+      throw new Error('A versão criada foi registrada, mas há alterações posteriores. Salve e crie novamente para atualizar o PDF.');
+    }
+    toast('Solicitação criada. Use o olho na lista para visualizar, baixar ou enviar o PDF por e-mail.');
+    return s;
+  } catch (e) { toast(e.message || 'Não foi possível criar a solicitação.', true); return null; }
+  finally {
+    SOL.pdfOcupado = false;
+    if (botao?.isConnected) { botao.textContent = rotulo; botao.disabled = false; }
+    document.querySelectorAll('[data-sol="criar"]').forEach(b => { b.disabled = !SOL.atual?.itens?.length; });
+  }
+}
+
+async function solVerPdf(botao, id) {
+  if (botao) botao.disabled = true;
+  try {
+    const j = await solApi('pdf', { id });
+    if (!j.pdf || !j.arquivo) throw new Error('O PDF da solicitação não está disponível.');
+    const bin = atob(j.pdf), bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
+    const blob = new Blob([bytes], { type: 'application/pdf' });
+    const url = URL.createObjectURL(blob), dlg = document.createElement('dialog');
+    dlg.className = 'sol-dlg'; dlg.style.cssText = 'width:min(1100px,95vw);max-width:95vw';
+    dlg.innerHTML = `<div class="sol-dlg-f"><div class="sol-acoes"><h3 style="flex:1;margin:0">${esc(j.arquivo)}</h3>
+      <a class="btn" data-sol-baixar download="${esc(j.arquivo)}" href="${esc(url)}">Baixar PDF</a>
+      ${SOL.podeEditar ? '<button type="button" class="btn" data-sol-email>Abrir envio por e-mail</button>' : ''}
+      <button type="button" class="btn" data-sol-fechar-pdf>Fechar</button></div>
+      <form data-sol-email-form hidden style="margin:12px 0;border:1px solid #ddd;padding:12px;border-radius:6px">
+        <label>Destinatários (separe por vírgula ou ponto e vírgula)<input name="destinatarios" required maxlength="2500" placeholder="nome@empresa.com.br"></label>
+        <label>Assunto<input name="assunto" maxlength="180" value="${esc(j.arquivo.replace(/\.pdf$/i, ''))}"></label>
+        <label>Mensagem<textarea name="mensagem" maxlength="4000" rows="2">Segue em anexo a solicitação de material.</textarea></label>
+        <p class="nota">O PDF registrado vai em anexo. O envio por e-mail mantém a situação atual da solicitação.</p>
+        <button class="btn primario" type="submit">Enviar e-mail com PDF</button><p data-sol-email-retorno role="status"></p>
+      </form>
+      <iframe title="PDF da solicitação" style="display:block;width:100%;height:66vh;margin-top:12px;border:1px solid #ddd" src="${esc(url)}"></iframe>
+      <p class="nota">Se o visualizador não abrir neste aparelho, use “Baixar PDF”.</p></div>`;
+    document.body.appendChild(dlg);
+    dlg.addEventListener('close', () => { URL.revokeObjectURL(url); dlg.remove(); }, { once: true });
+    dlg.querySelector('[data-sol-fechar-pdf]').onclick = () => dlg.close();
+    dlg.querySelector('[data-sol-email]')?.addEventListener('click', () => {
+      const form = dlg.querySelector('form'); form.hidden = !form.hidden;
+      if (!form.hidden) form.elements.destinatarios.focus();
+    });
+    dlg.querySelector('form').onsubmit = async ev => {
+      ev.preventDefault();
+      const form = ev.currentTarget, btn = form.querySelector('[type="submit"]'), retorno = form.querySelector('[data-sol-email-retorno]');
+      if (btn.disabled) return;
+      btn.disabled = true; retorno.textContent = 'Enviando…';
+      try {
+        const d = Object.fromEntries(new FormData(form).entries());
+        const r = await solApi('email', { id, ...d });
+        retorno.textContent = 'Envio aceito pelo servidor para: ' + r.envio.aceitos.join(', ') + (r.envio.falhas.length ? '. Falha para: ' + r.envio.falhas.join(', ') + '. Confira antes de reenviar.' : '.');
+      } catch (e) { retorno.textContent = e.message; }
+      finally { btn.disabled = false; }
+    };
+    dlg.showModal();
+  } catch (e) { toast(e.message || 'Não foi possível abrir o PDF.', true); }
+  finally { if (botao?.isConnected) botao.disabled = false; }
+}
+
+async function solEnviarComPdf(dados, documento) {
+  // O servidor carrega o PDF já registrado. A tarefa recebe exatamente esse arquivo.
+  return solApi('enviar', { ...dados, documento_hash: documento.hash });
 }
 
 function solCatalogoHtml() {
@@ -288,16 +491,20 @@ function solCatalogoHtml() {
 function solRegistradasHtml() {
   const t = SOL.buscaReg.trim().toUpperCase();
   const lista = SOL.lista.filter(s => !t || `${s.codigo} ${s.titulo} ${s.redmine_id} ${s.criado_por} ${s.enviado_por} ${s.itens.map(x => x.tag + ' ' + x.nome).join(' ')}`.toUpperCase().includes(t));
-  const env = lista.filter(s => s.situacao !== 'rascunho'), rasc = lista.filter(s => s.situacao === 'rascunho');
+  const env = lista.filter(s => s.situacao === 'enviada'), criadas = lista.filter(s => s.situacao === 'criada'), pendentes = lista.filter(s => s.situacao === 'enviando'), rasc = lista.filter(s => s.situacao === 'rascunho');
   const linha = s => {
-    const enviada = s.situacao === 'enviada';
-    return `<tr class="${enviada ? '' : 'sol-l-rasc'}"><td><b>${esc(s.codigo)}</b></td><td>${esc(s.titulo || '(sem título)')}</td>
-      <td><span class="sol-selo ${enviada ? 'env' : 'rasc'}">${enviada ? 'ENVIADA' : s.situacao === 'enviando' ? 'ENVIANDO' : 'RASCUNHO'}</span></td>
+    const enviada = s.situacao === 'enviada', criada = s.situacao === 'criada', editavel = ['rascunho', 'criada'].includes(s.situacao);
+    return `<tr class="${s.situacao === 'rascunho' ? 'sol-l-rasc' : ''}"><td><b>${esc(s.codigo)}</b></td><td>${esc(s.titulo || '(sem título)')}</td>
+      <td><span class="sol-selo ${enviada || criada ? 'env' : 'rasc'}"${criada ? ' style="background:#e5efff;color:#174786"' : ''}>${enviada ? 'ENVIADA' : criada ? 'CRIADA' : s.situacao === 'enviando' ? 'EM CONFERÊNCIA' : 'RASCUNHO'}</span></td>
       <td class="num">${s.itens.length}</td><td class="num">${solPesoTxt(s)}</td><td>${s.prazo ? fdA(s.prazo) : '—'}</td>
       <td>${esc(s.criado_por)}<br><small>${solData(s.criado_em)}</small></td>
       <td>${enviada ? `${esc(s.enviado_por)}<br><small>${solData(s.enviado_em)}</small>` : '—'}</td>
       <td>${s.redmine_id ? `<a class="sol-tarefa" href="${esc(s.redmine_url)}" target="_blank" rel="noopener">Tarefa #${s.redmine_id}</a><br><small>${esc(s.redmine_projeto || '')}</small>` : '—'}</td>
-      <td>${enviada ? '' : SOL.podeEditar ? `<button type="button" class="btn" data-sol="abrir" data-id="${s.id}">Continuar editando</button>` : ''}</td></tr>
+      <td style="white-space:nowrap">
+        ${editavel && SOL.podeEditar ? `<button type="button" class="btn" data-sol="abrir" data-id="${s.id}">Editar</button>` : ''}
+        <button type="button" class="btn" data-sol="ver-pdf" data-id="${s.id}" title="${s.pdf_disponivel ? 'Visualizar PDF, baixar ou enviar por e-mail' : 'Crie a solicitação para registrar o PDF'}" aria-label="Visualizar PDF de ${esc(s.codigo)}"${s.pdf_disponivel ? '' : ' disabled'} style="padding:5px 9px;vertical-align:middle">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true" style="display:block"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+        </button></td></tr>
       <tr class="sol-det"><td colspan="10"><details><summary>Ver os ${s.itens.length} item(ns)${s.local_entrega ? ' · entrega: ' + esc(s.local_entrega) : ''}${s.obs ? ' · ' + esc(s.obs.slice(0, 80)) : ''}</summary>
         <table class="sol-itens" data-sem-ferramentas data-sem-limite><thead><tr><th>#</th><th>TAG</th><th>Nome</th><th>Origem</th><th>Área / local</th><th class="num">Peso unit. (kg)</th><th class="num">Qtd</th><th class="num">Peso total (kg)</th><th>Obs.</th></tr></thead><tbody>
         ${s.itens.map((x, k) => `<tr><td>${k + 1}</td><td><b>${esc(x.tag || '—')}</b></td><td>${esc(x.nome)}</td><td>${esc(solOrigemTxt(x.origem))}</td><td class="sol-area">${esc([x.area, x.local].filter(Boolean).join(' · ') || '—')}</td>
@@ -305,10 +512,10 @@ function solRegistradasHtml() {
         </tbody></table></details></td></tr>`;
   };
   return `<div class="bloco"><div class="sol-filtros"><input id="solBuscaReg" placeholder="Buscar código, título, tarefa, TAG…" value="${esc(SOL.buscaReg)}">
-      <span class="nota">${env.length} enviada(s) ao Redmine${rasc.length ? ` · ${rasc.length} em rascunho` : ''}</span>
+      <span class="nota">${env.length} enviada(s) ao Redmine · ${criadas.length} criada(s)${rasc.length ? ` · ${rasc.length} em rascunho` : ''}${pendentes.length ? ` · ${pendentes.length} em conferência` : ''}</span>
       <button type="button" class="btn" data-sol="recarregar">Atualizar</button></div>
     ${lista.length ? `<div class="tabela-rolagem"><table class="sol-reg" data-sem-ferramentas data-sem-limite><thead><tr><th>Código</th><th>Título</th><th>Situação</th><th class="num">Itens</th><th class="num">Peso</th>
-      <th>Necessário até</th><th>Criada por</th><th>Enviada por</th><th>Tarefa no Redmine</th><th></th></tr></thead><tbody>${[...env, ...rasc].map(linha).join('')}</tbody></table></div>`
+      <th>Necessário até</th><th>Criada por</th><th>Enviada por</th><th>Tarefa no Redmine</th><th></th></tr></thead><tbody>${[...criadas, ...pendentes, ...env, ...rasc].map(linha).join('')}</tbody></table></div>`
       : '<p class="vazio">Nenhuma solicitação registrada ainda.</p>'}</div>`;
 }
 
@@ -323,7 +530,7 @@ function solLigar(box) {
     if (ac === 'nova') { SOL.atual = solNovaLocal(); SOL.ver = 1; SOL.salvoVer = 0; renderSolicitacao(); document.getElementById('solTitulo')?.focus(); }
     else if (ac === 'abrir') {
       const s = SOL.lista.find(x => x.id === +b.dataset.id);
-      if (s) { SOL.atual = JSON.parse(JSON.stringify(s)); SOL.ver = SOL.salvoVer = 0; SOL.salvoEm = ''; SOL.sub = 'edicao'; renderSolicitacao(); }
+      if (s && ['rascunho', 'criada'].includes(s.situacao)) { SOL.atual = JSON.parse(JSON.stringify(s)); SOL.ver = SOL.salvoVer = 0; SOL.salvoEm = ''; SOL.sub = 'edicao'; renderSolicitacao(); }
     } else if (ac === 'fechar') { if (a && (a.id || a.itens.length || a.titulo.trim())) await solSalvar(); SOL.atual = null; renderSolicitacao(); }
     else if (ac === 'recarregar') { await solCarregar(); renderSolicitacao(); }
     else if (ac === 'mapear') {
@@ -358,7 +565,9 @@ function solLigar(box) {
       SOL.confExcluir = false;
       try { await solApi('excluir', { id: a.id }); SOL.lista = SOL.lista.filter(x => x.id !== a.id); SOL.atual = null; solContador(); toast('Rascunho excluído.'); renderSolicitacao(); }
       catch (e) { toast(e.message, true); }
-    } else if (ac === 'enviar') solEnvioAbrir();
+    } else if (ac === 'criar') solCriarSolicitacaoPdf(b);
+    else if (ac === 'ver-pdf') solVerPdf(b, +b.dataset.id);
+    else if (ac === 'enviar') solEnvioAbrir();
   });
   box.addEventListener('input', ev => {
     const el = ev.target, a = SOL.atual;
@@ -426,12 +635,15 @@ async function solEnvioAbrir() {
   if (a.itens.some(x => !(Number(x.qtd) > 0))) { toast('Há item com quantidade zerada ou inválida.', true); return; }
   await solSalvar();
   if (!a.id || SOL.erroSalvar) return;
+  if (a.situacao !== 'criada' || !a.pdf_disponivel) {
+    if (!await solCriarSolicitacaoPdf(null, false)) return;
+  }
   let dlg = document.getElementById('solDlg');
   if (!dlg) { dlg = document.createElement('dialog'); dlg.id = 'solDlg'; dlg.className = 'sol-dlg'; document.body.appendChild(dlg); }
   const kg = a.itens.reduce((s, x) => s + (Number(x.peso_unit) || 0) * (Number(x.qtd) || 0), 0);
   dlg.innerHTML = `<form method="dialog" class="sol-dlg-f"><h3>Enviar ${esc(a.codigo)} ao Redmine</h3>
     <p class="nota">Cria uma tarefa no Redmine com a lista dos ${a.itens.length} item(ns) (${kg >= 1000 ? nf(kg / 1000, 2) + ' t' : nf(kg, 1) + ' kg'}).
-      Depois do envio a solicitação fica <b>travada</b> e vai para "Solicitações registradas" com o número da tarefa.</p>
+      O PDF registrado com os itens, quantidades, pesos, prazo, solicitante e observações será <b>anexado à tarefa</b>. Depois do envio a solicitação fica <b>travada</b> e vai para "Solicitações registradas" com o número da tarefa.</p>
     <label>Projeto no Redmine<select id="solProj" required><option value="">Carregando projetos…</option></select></label>
     <div class="sol-dlg-g"><label>Tipo<select id="solTipoR"><option value="">padrão do projeto</option></select></label>
       <label>Prioridade<select id="solPri"><option value="">padrão</option></select></label>
@@ -470,7 +682,9 @@ async function solEnvioAbrir() {
     btn.disabled = true; btn.textContent = 'Enviando…'; erro('');
     const dados = { id: a.id, projeto_id: $d('solProj').value, tipo_id: $d('solTipoR').value, prioridade_id: $d('solPri').value, responsavel_id: $d('solResp').value };
     try {
-      const j = await solApi('enviar', dados);
+      const documento = await solDocumentoAtual(a.id);
+      btn.textContent = 'Anexando PDF registrado e enviando…';
+      const j = await solEnviarComPdf(dados, documento);
       try { localStorage.setItem('solRedmineUlt', JSON.stringify({ projeto: dados.projeto_id, tipo: dados.tipo_id, resp: dados.responsavel_id })); } catch (e) {}
       dlg.close();
       const s = j.solicitacao;
