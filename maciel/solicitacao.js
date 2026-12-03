@@ -199,6 +199,7 @@ function solMapasHtml(a, ro) {
   return `<div class="bloco"><div class="bloco-cab"><h2>Mapas 3D da seleção (${ms.length})</h2><span class="nota">Entram no PDF ao criar a solicitação: vista 3D e vista de cima com eixos e TAGs.</span></div>
     <div class="sol-mapas">${ms.map((m, k) => `<figure class="sol-mapa">${m.mini ? `<img src="${esc(m.mini)}" alt="Mapa 3D ${k + 1}">` : ''}
       <figcaption><b>Mapa ${k + 1}</b> · ${nf(m.n || 0, 0)} peça(s) · ${solKg(m.kg || 0)} kg · ${nf(m.tags || 0, 0)} TAG(s)
+        ${m.obra !== undefined ? `<br><span class="sol-mleg"><i style="background:#facc15"></i>${nf(m.n || 0, 0)} solicitadas <i style="background:#2563eb"></i>${nf(m.obra, 0)} na obra <i style="background:#16a34a"></i>${nf(m.montadas || 0, 0)} içadas/torqueadas <i style="background:#dc2626"></i>${nf(m.atraso || 0, 0)} atrasadas</span>` : ''}
         ${m.eixos ? `<br>Eixos ${esc(m.eixos)}` : ''}${m.area ? `<br><span class="nota">${esc(m.area)}</span>` : ''}
         <br><small>${esc(m.por || '')} · ${solData(m.em)}</small>
         ${ro ? '' : `<br><button type="button" class="btn sol-x" data-sol="mapa-rem" data-mapa="${esc(m.id)}">Tirar este mapa</button>`}</figcaption></figure>`).join('')}</div></div>`;
@@ -479,20 +480,33 @@ function solPdfMapas(pdf, mapas, o) {
       pdf.setDrawColor(200, 208, 218); pdf.setLineWidth(.3); pdf.rect(x, y, w, h);
     });
     y += h + 4;
-    const leg = [['#ea580c', 'Peças desta seleção que entram no pedido (na fábrica, sem dado de carga ou atrasadas)'], ['#60a5fa', 'Selecionadas que já saíram da fábrica (a caminho, no canteiro ou montadas): fora do pedido'], ['#d3d8df', 'Restante do modelo']];
-    let x = margem, linhas = 1;
-    leg.forEach(([cor, t]) => {
-      const c = cor.match(/\w\w/g).map(v => parseInt(v, 16));
-      pdf.setFillColor(...c); pdf.rect(x, y - 2.6, 4, 3, 'F');
-      const l = quebra(t, 82, 6.6); texto(l, x + 5.5, y, 6.6, false, undefined, { lineHeightFactor: 1.15 }); x += 90; linhas = Math.max(linhas, l.length);
+    texto('LEGENDA DAS CORES (QUANTIDADE DE PEÇAS NA ÁREA SELECIONADA)', margem, y, 7, true, azul); y += 4;
+    const novo = m.obra !== undefined, nf0 = v => Number(v || 0).toLocaleString('pt-BR');
+    const leg = novo ? [
+      ['#facc15', 'Solicitada nesta seleção', m.n], ['#2563eb', 'Já na obra (no canteiro)', m.obra], ['#16a34a', 'Içada ou torqueada', m.montadas],
+      ['#dc2626', 'Atrasada, ainda fora da obra', m.atraso], ['#c7ced6', 'Na fábrica, a caminho ou sem dado', m.outras],
+    ] : [['#ea580c', 'Solicitada nesta seleção', m.n], ['#60a5fa', 'Selecionada, já fora da fábrica', null], ['#d3d8df', 'Restante do modelo', null]];
+    const lw = largura / leg.length;
+    leg.forEach(([cor, t, q], k) => {
+      const x = margem + k * lw, c = cor.match(/\w\w/g).map(v => parseInt(v, 16));
+      pdf.setFillColor(246, 248, 252); pdf.rect(x, y - 3.4, lw - 2, 9.5, 'F');
+      pdf.setFillColor(...c); pdf.rect(x + 1.5, y - 2, 5, 6.5, 'F');
+      texto(t, x + 8, y, 6.6, true); if (q !== null) texto(nf0(q) + ' peça(s)', x + 8, y + 3.5, 6.6, false, cinza);
     });
-    y += linhas * 2.9 + 2.6;
-    texto('Peças acima da área pedida ficam ocultas nas duas vistas para não cobrir a seleção. Eixos do projeto em linhas tracejadas; na vista de cima, cada etiqueta mostra a TAG e quantas peças dela estão naquele ponto.', margem, y, 6.4, false, cinza); y += 5;
-    if (m.itens?.length) {
-      texto('TAGS DESTA SELEÇÃO (QUANTIDADE)', margem, y, 7, true, azul); y += 3.8;
-      const l = quebra(m.itens.map(([t, q]) => `${t} (${Number(q).toLocaleString('pt-BR', { maximumFractionDigits: 3 })})`).join(' · '), largura, 6.8);
+    y += 9.5;
+    texto('Todo o modelo é pintado pela situação atual (remessas e apontamentos); fora da área selecionada as mesmas cores aparecem mais claras. Na área, as peças já na obra e as atrasadas são desenhadas por cima,', margem, y, 6.4, false, cinza); y += 3.2;
+    texto('mesmo quando ficam debaixo das telhas ou vigas solicitadas. Peças acima da área ficam ocultas para não cobrir a seleção.', margem, y, 6.4, false, cinza); y += 3.2;
+    texto('Pontos azuis marcam cada peça já na obra e pontos vermelhos cada atrasada (peças pequenas, como grapas e rufos, não aparecem na escala da obra). Eixos em linhas tracejadas.', margem, y, 6.4, false, cinza); y += 3.2;
+    texto('Na vista de cima, etiqueta amarela = TAG solicitada e etiqueta azul = TAG já na obra, com quantas peças dela estão naquele ponto.', margem, y, 6.4, false, cinza); y += 5;
+    const tags = (rot, lista) => {
+      if (!lista?.length || y > o.limite) return;
+      texto(rot, margem, y, 7, true, azul); y += 3.8;
+      const l = quebra(lista.map(([t, q]) => `${t} (${Number(q).toLocaleString('pt-BR', { maximumFractionDigits: 3 })})`).join(' · '), largura, 6.8);
       for (const linha of l) { if (y > o.limite) break; texto(linha, margem, y, 6.8, false); y += 3.1; }
-    }
+      y += 1.5;
+    };
+    tags('TAGS SOLICITADAS NESTA SELEÇÃO (QUANTIDADE)', m.itens);
+    tags('TAGS JÁ NA OBRA NESTA ÁREA (QUANTIDADE)', m.itens_obra);
     o.setY(y);
   });
 }

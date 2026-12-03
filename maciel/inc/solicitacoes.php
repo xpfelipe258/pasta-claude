@@ -354,18 +354,25 @@ function sol_mapa_adicionar($obraId, array $u, array $d)
 {
     $m = $d['mapa'] ?? null;
     if (!is_array($m)) throw new InvalidArgumentException('Mapa 3D não informado.');
-    $itens = [];
-    foreach (array_slice(is_array($m['itens'] ?? null) ? $m['itens'] : [], 0, 200) as $it) {
-        if (!is_array($it)) continue;
-        $tag = sol_texto($it[0] ?? '', 80);
-        $q = sol_num($it[1] ?? null);
-        if ($tag !== '' && $q !== null && $q > 0) $itens[] = [$tag, round($q, 3)];
-    }
+    $lista = static function ($v) {
+        $out = [];
+        foreach (array_slice(is_array($v) ? $v : [], 0, 200) as $it) {
+            if (!is_array($it)) continue;
+            $tag = sol_texto($it[0] ?? '', 80);
+            $q = sol_num($it[1] ?? null);
+            if ($tag !== '' && $q > 0) $out[] = [$tag, round($q, 3)];
+        }
+        return $out;
+    };
+    $itens = $lista($m['itens'] ?? null);
     $novo = [
         'id' => bin2hex(random_bytes(6)), 'em' => sol_agora(), 'por' => (string)($u['nome'] ?? $u['login'] ?? ''),
         'n' => max(0, (int)($m['n'] ?? 0)), 'kg' => round(max(0, (float)($m['kg'] ?? 0)), 2), 'tags' => max(0, (int)($m['tags'] ?? 0)),
         'cinzas' => max(0, (int)($m['cinzas'] ?? 0)), 'atrasadas' => max(0, (int)($m['atrasadas'] ?? 0)),
+        'obra' => max(0, (int)($m['obra'] ?? 0)), 'montadas' => max(0, (int)($m['montadas'] ?? 0)),
+        'atraso' => max(0, (int)($m['atraso'] ?? 0)), 'outras' => max(0, (int)($m['outras'] ?? 0)),
         'area' => sol_texto($m['area'] ?? '', 300), 'eixos' => sol_texto($m['eixos'] ?? '', 40), 'itens' => $itens,
+        'itens_obra' => $lista($m['itens_obra'] ?? null),
         'mini' => sol_mapa_imagem($m['mini'] ?? null, 80 * 1024),
         'img3d' => sol_mapa_imagem($m['img3d'] ?? null, SOL_MAPA_IMG_MAX),
         'imgTopo' => sol_mapa_imagem($m['imgTopo'] ?? null, SOL_MAPA_IMG_MAX),

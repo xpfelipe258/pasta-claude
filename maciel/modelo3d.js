@@ -1501,18 +1501,35 @@ function m3dSolHtml() {
   </div>`;
 }
 /** Mapa 3D da seleção para o PDF da solicitação: vista 3D (direção atual) e vista de cima com eixos e TAGs.
- *  Laranja = peças que entram no pedido; azul = selecionadas que já saíram da fábrica; cinza = resto do modelo.
- *  Peças acima da área pedida ficam ocultas nas duas vistas para não cobrir a seleção (ex.: telhas sobre as vigas). */
-const M3D_SOL_COR = { pedida: '#ea580c', fora: '#60a5fa', resto: '#d3d8df' };
+ *  O modelo inteiro é pintado pela situação atual: amarelo = solicitada nesta seleção; azul = já na obra (canteiro);
+ *  verde = içada ou torqueada; vermelho = atrasada e ainda fora da obra; cinza = na fábrica, a caminho ou sem dado.
+ *  Fora da área selecionada as mesmas cores saem mais claras. Peças acima da área ficam ocultas para não cobrir a seleção. */
+const M3D_SOL_COR = { pedida: '#facc15', obra: '#2563eb', montada: '#16a34a', atraso: '#dc2626', outra: '#c7ced6' };
+const M3D_SOL_ROT = { pedida: 'Solicitada nesta seleção', obra: 'Já na obra (no canteiro)', montada: 'Içada ou torqueada', atraso: 'Atrasada, ainda fora da obra', outra: 'Na fábrica, a caminho ou sem dado (fora do pedido)' };
+/** Situação de cada peça montável para o mapa da solicitação (mesma leitura das remessas e apontamentos do pedido). */
+function m3dSolCategoria(R, r, pedida) {
+  if (pedida[r]) return 'pedida';
+  const st = R.st[r], carga = R.pre?.[r] ?? st;
+  if (st === 4 || st === 5) return 'montada';
+  if (st === 3 || carga === 3) return 'obra';
+  if (st === 6) return 'atraso';
+  return 'outra';
+}
 function m3dSolCapturar(F) {
   const T = M3.T, d = M3.d, TH = M3.TH;
   if (!T?.malha || !d || !F?.pedidas?.length) return null;
   const W = 1400, H = 860;
   const pedida = new Uint8Array(d.n), selecionada = new Uint8Array(d.n);
   F.pedidas.forEach(r => { pedida[r] = 1; });
-  (F.raizes || []).forEach(r => { selecionada[r] = 1; });
+  const area = F.raizes?.length ? F.raizes : F.pedidas;
+  area.forEach(r => { selecionada[r] = 1; });
+  const R = m3dStatusReal(hoje()), cat = new Map(), cont = { pedida: 0, obra: 0, montada: 0, atraso: 0, outra: 0 }, tagsObra = new Map();
+  area.forEach(r => {
+    const c = m3dSolCategoria(R, r, pedida); cat.set(r, c); cont[c]++;
+    if (c === 'obra') { const t = m3dChaveCarga(r); tagsObra.set(t, (tagsObra.get(t) || 0) + 1); }
+  });
   const caixa = new TH.Box3(), v = new TH.Vector3(), ctr = new Map();
-  F.pedidas.forEach(r => {
+  area.forEach(r => {
     let sx = 0, sy = 0, sz = 0, k = 0;
     m3dInstDe(r, i => {
       const raio = d.centro[i * 4 + 3];
@@ -1524,13 +1541,27 @@ function m3dSolCapturar(F) {
   });
   if (caixa.isEmpty()) return null;
   const teto = caixa.max.y + 0.3;
-  const cores = { pedida: new TH.Color(M3D_SOL_COR.pedida), fora: new TH.Color(M3D_SOL_COR.fora), resto: new TH.Color(M3D_SOL_COR.resto) };
+  const forte = {}, claro = {}, branco = new TH.Color('#ffffff');
+  Object.keys(M3D_SOL_COR).forEach(k => { forte[k] = new TH.Color(M3D_SOL_COR[k]); claro[k] = forte[k].clone().lerp(branco, k === 'outra' ? 0.35 : 0.55); });
+  // Camadas desenhadas uma sobre a outra: 0 = modelo; 1 = solicitadas; 2 = atrasadas; 3 = já na obra.
+  // Assim as peças da área que estão na obra aparecem mesmo debaixo das telhas ou vigas solicitadas.
+  const catRz = new Map(), camada = new Uint8Array(d.nInst), visBase = new Uint8Array(d.nInst), CAM = { pedida: 1, atraso: 2, obra: 3 };
   for (let i = 0; i < d.nInst; i++) {
     const rz = d.raiz[d.iel[i]];
-    const tipo = pedida[rz] ? 'pedida' : selecionada[rz] ? 'fora' : 'resto';
-    T.malha.setVisibleAt(i, tipo === 'pedida' || d.centro[i * 4 + 1] <= teto);
-    T.malha.setColorAt(i, cores[tipo]);
+    let c = cat.get(rz);
+    if (!c) { c = catRz.get(rz); if (!c) catRz.set(rz, c = m3dSolCategoria(R, rz, pedida)); }
+    camada[i] = selecionada[rz] ? (CAM[c] || 0) : 0;
+    visBase[i] = selecionada[rz] || d.centro[i * 4 + 1] <= teto ? 1 : 0;
+    T.malha.setColorAt(i, (selecionada[rz] ? forte : claro)[c]);
   }
+  const usadas = [0, 1, 2, 3].filter(L => L === 0 || camada.includes(L));
+  const renderCamadas = ctx => usadas.forEach(L => {
+    for (let i = 0; i < d.nInst; i++) T.malha.setVisibleAt(i, camada[i] === L && (L > 0 || visBase[i] === 1));
+    T.rend.render(T.cena, T.cam);
+    ctx.globalAlpha = L === 1 ? 0.9 : 1;
+    ctx.drawImage(T.rend.domElement, 0, 0, W, H);
+    ctx.globalAlpha = 1;
+  });
   const antes = { pr: T.rend.getPixelRatio(), pos: T.cam.position.clone(), alvo: T.ctrl.target.clone(), near: T.cam.near, far: T.cam.far, aspect: T.cam.aspect };
   const centro = caixa.getCenter(new TH.Vector3()), tam = caixa.getSize(new TH.Vector3());
   const tanM = Math.tan((T.cam.fov * Math.PI / 180) / 2);
@@ -1541,11 +1572,18 @@ function m3dSolCapturar(F) {
     T.cam.lookAt(centro);
     T.cam.near = Math.max(0.05, dist / 300); T.cam.far = dist * 4 + 200;
     T.cam.updateProjectionMatrix(); T.cam.updateMatrixWorld();
-    T.rend.render(T.cena, T.cam);
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
     const ctx = cv.getContext('2d');
     ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
-    ctx.drawImage(T.rend.domElement, 0, 0, W, H);
+    renderCamadas(ctx);
+    // peças pequenas (grapas, rufos, parafusos) somem na escala da obra: um ponto marca cada peça já na obra e cada atrasada
+    const pontos = [];
+    ctr.forEach((p, r) => { const c = cat.get(r); if (c === 'obra' || c === 'atraso') { const n = p.clone().project(T.cam); pontos.push([(n.x + 1) * W / 2, (1 - n.y) * H / 2, c]); } });
+    pontos.forEach(([x, y, c]) => {
+      if (x < 0 || y < 0 || x > W || y > H) return;
+      ctx.beginPath(); ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = M3D_SOL_COR[c]; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = '#ffffff'; ctx.stroke();
+    });
     if (T.eixos) { const z = 1.6; ctx.save(); ctx.scale(z, z); m3dDesenharEixos(ctx, { eixos: { ...T.eixos, visible: true }, cam: T.cam, w: W / z, h: H / z }); ctx.restore(); }
     if (tags) m3dSolRotulos(ctx, W, H, tags);
     ctx.font = 'bold 22px system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
@@ -1563,7 +1601,7 @@ function m3dSolCapturar(F) {
     const tela = p => { const n = p.clone().project(T.cam); return [(n.x + 1) * W / 2, (1 - n.y) * H / 2]; };
     const raioTopo = Math.max(Math.max(tam.z, tam.x * H / W) / 2 * 1.25, 4);
     const ct = foto(new TH.Vector3(0, 1, 0.0001), raioTopo, 'VISTA DE CIMA · EIXOS E TAGs', () => {
-      return [...ctr].map(([r, p]) => [m3dChaveCarga(r), tela(p)]);
+      return [...ctr].filter(([r]) => cat.get(r) === 'pedida' || cat.get(r) === 'obra').map(([r, p]) => [m3dChaveCarga(r), tela(p), cat.get(r)]);
     });
     img3d = m3dJpeg(c3, 650000); imgTopo = m3dJpeg(ct, 650000);
     const m = document.createElement('canvas'), mw = 300, mh = Math.round(mw * H / W);   // miniatura da tela: as duas vistas lado a lado
@@ -1584,6 +1622,8 @@ function m3dSolCapturar(F) {
   const eixos = [...new Set(F.pedidas.map(r => (m3dTxt('pos', r).match(/^(\d{2})/) || [])[1]).filter(Boolean))].sort();
   return {
     n: F.n, kg: Math.round(F.kg * 100) / 100, tags: F.itens.length, cinzas: F.cinzas, atrasadas: F.atrasadas,
+    obra: cont.obra, montadas: cont.montada, atraso: cont.atraso, outras: cont.outra,
+    itens_obra: [...tagsObra].sort((a, b) => b[1] - a[1]).slice(0, 200),
     area: [...fases].sort((a, b) => b[1] - a[1]).map(x => x[0]).slice(0, 4).join(' · '),
     eixos: eixos.length ? (eixos.length > 2 ? `${eixos[0]} a ${eixos.at(-1)}` : eixos.join(' e ')) : '',
     itens: F.itens.slice(0, 200).map(x => [x.tag || x.nome, x.qtd]),
@@ -1593,13 +1633,17 @@ function m3dSolCapturar(F) {
 /** TAGs na vista de cima: um rótulo por grupo de peças da mesma TAG próximas na tela, sem sobrepor outro rótulo. */
 function m3dSolRotulos(ctx, W, H, obterTags) {
   const pts = obterTags(), grade = new Map(), passo = 150;
-  pts.forEach(([tag, [x, y]]) => {
+  pts.forEach(([tag, [x, y], c]) => {
     if (!tag || x < 0 || y < 0 || x > W || y > H) return;
-    const k = tag + '|' + Math.floor(x / passo) + '|' + Math.floor(y / passo);
-    const g = grade.get(k) || { tag, x: 0, y: 0, n: 0 };
+    const k = c + '|' + tag + '|' + Math.floor(x / passo) + '|' + Math.floor(y / passo);
+    const g = grade.get(k) || { tag, c, x: 0, y: 0, n: 0 };
     g.x += x; g.y += y; g.n++; grade.set(k, g);
   });
-  const usados = [], lista = [...grade.values()].sort((a, b) => b.n - a.n);
+  // alterna as etiquetas: TAG solicitada, TAG já na obra, solicitada… (as duas aparecem mesmo com muitas peças)
+  const porN = c => [...grade.values()].filter(g => g.c === c).sort((a, b) => b.n - a.n);
+  const ped = porN('pedida'), obr = porN('obra'), lista = [];
+  for (let k = 0; k < Math.max(ped.length, obr.length); k++) { if (ped[k]) lista.push(ped[k]); if (obr[k]) lista.push(obr[k]); }
+  const usados = [];
   ctx.font = 'bold 15px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   let n = 0;
   for (const g of lista) {
@@ -1608,9 +1652,10 @@ function m3dSolRotulos(ctx, W, H, obterTags) {
     const w = ctx.measureText(txt).width + 12, h = 22, r = [x - w / 2, y - h / 2, w, h];
     if (usados.some(u => r[0] < u[0] + u[2] && u[0] < r[0] + r[2] && r[1] < u[1] + u[3] && u[1] < r[1] + r[3])) continue;
     usados.push(r); n++;
-    ctx.fillStyle = 'rgba(255,255,255,.92)'; ctx.fillRect(...r);
-    ctx.strokeStyle = '#9a3412'; ctx.lineWidth = 1.5; ctx.strokeRect(...r);
-    ctx.fillStyle = '#7c2d12'; ctx.fillText(txt, x, y + 1);
+    const obra = g.c === 'obra';
+    ctx.fillStyle = obra ? 'rgba(219,234,254,.95)' : 'rgba(254,249,195,.95)'; ctx.fillRect(...r);
+    ctx.strokeStyle = obra ? '#1d4ed8' : '#a16207'; ctx.lineWidth = 1.5; ctx.strokeRect(...r);
+    ctx.fillStyle = obra ? '#1e3a8a' : '#713f12'; ctx.fillText(txt, x, y + 1);
   }
 }
 function m3dJpeg(cv, max) {

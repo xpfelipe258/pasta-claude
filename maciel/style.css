@@ -2224,3 +2224,6 @@ tr.sol-det table { margin: 6px 0 10px; }
 .sol-mapa { margin: 0; width: 420px; max-width: 100%; border: 1px solid var(--borda, #dde4ed); border-radius: 8px; overflow: hidden; background: var(--fundo-card, #fff); }
 .sol-mapa img { display: block; width: 100%; height: auto; border-bottom: 1px solid var(--borda, #dde4ed); }
 .sol-mapa figcaption { padding: 8px 10px; font-size: 13px; line-height: 1.45; }
+.sol-mleg { font-size: 12px; }
+.sol-mleg i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 3px 0 6px; vertical-align: -1px; }
+.sol-mleg i:first-child { margin-left: 0; }
