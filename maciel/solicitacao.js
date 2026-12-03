@@ -117,7 +117,7 @@ async function solSalvar() {
   const v = SOL.ver;
   SOL.salvando = true; solStatusSalvo();
   try {
-    const j = await solApi('salvar', { id: a.id || 0, titulo: a.titulo, prazo: a.prazo, local_entrega: a.local_entrega, obs: a.obs, itens: a.itens, tipo: solTipo(a), bases_fixadores: a.fixadores?.bases || [], fixadores_hash: a.fixadores?.hash || '' });
+    const j = await solApi('salvar', { id: a.id || 0, titulo: a.titulo, prazo: a.prazo, local_entrega: a.local_entrega, obs: a.obs, itens: a.itens, tipo: solTipo(a) });
     const s = j.solicitacao;
     const novo = !a.id;
     a.id = s.id; a.codigo = s.codigo; a.criado_por = s.criado_por; a.criado_em = s.criado_em;
@@ -149,7 +149,7 @@ function solStatusSalvo() {
 async function solAdicionarItens(itens, origemTxt) {
   if (SOL.lista === null) await solCarregar();
   if (!SOL.podeEditar) { toast('Seu usuário só consulta Suprimentos: não pode montar solicitação.', true); return; }
-  if (SOL.atual && solTipo(SOL.atual) === 'fixadores') { await solSalvar(); if (SOL.erroSalvar) return; SOL.atual = null; }
+  if (SOL.atual && solTipo(SOL.atual) === 'fixadores' && /mapeamento/i.test(origemTxt || '')) { await solSalvar(); if (SOL.erroSalvar) return; SOL.atual = null; }
   if (!SOL.atual) {
     SOL.atual = solNovaLocal(origemTxt && /mapeamento/.test(origemTxt) ? `Mapeamento 3D — ${fdA(hoje())}` : '');
     SOL.ver = SOL.salvoVer = 0;
@@ -225,7 +225,7 @@ function solEdicaoHtml() {
   const ro = !SOL.podeEditar, fixadores = solTipo(a) === 'fixadores';
   const dis = ro ? ' disabled' : '';
   let h = `<div class="bloco sol-cab">
-    <div class="sol-cab-l"><small>${fixadores ? 'SOLICITAÇÃO DE FIXADORES · REGRAS DA OBRA' : 'SOLICITAÇÃO DE MATERIAL'}</small><div class="sol-cod">${a.codigo ? esc(a.codigo) : '<span class="nota">código gerado ao salvar</span>'}<span class="sol-selo rasc">RASCUNHO</span></div>
+    <div class="sol-cab-l"><small>${fixadores ? 'SOLICITAÇÃO DE FIXADORES' : 'SOLICITAÇÃO DE MATERIAL'}</small><div class="sol-cod">${a.codigo ? esc(a.codigo) : '<span class="nota">código gerado ao salvar</span>'}<span class="sol-selo rasc">RASCUNHO</span></div>
       <span id="solSalvo" class="sol-salvo"></span></div>
     <div class="sol-campos">
       <label class="sol-tit">Título<input id="solTitulo" maxlength="200" value="${esc(a.titulo)}" placeholder="Ex.: Vigas e terças do eixo 05 ao 08"${dis}></label>
@@ -234,8 +234,7 @@ function solEdicaoHtml() {
       <label class="sol-obs">Observações<textarea id="solObs" rows="2" maxlength="4000"${dis}>${esc(a.obs)}</textarea></label>
     </div>
     <div class="sol-acoes">
-      ${ro ? '' : fixadores ? `<button type="button" class="btn" data-sol="fixadores-recalcular">Calcular pelas regras de fixadores</button>` : `<button type="button" class="btn" data-sol="mapear" title="Abre o Modelo 3D para marcar a área">Adicionar por mapeamento (3D)</button>
-      <button type="button" class="btn" data-sol="manual">+ Item avulso</button>`}
+      ${ro ? '' : `${fixadores ? '' : '<button type="button" class="btn" data-sol="mapear" title="Abre o Modelo 3D para marcar a área">Adicionar por mapeamento (3D)</button>'}<button type="button" class="btn" data-sol="manual">+ Item avulso</button>`}
       ${ro ? '' : `<button type="button" class="btn" data-sol="criar" title="Salva a solicitação, registra o PDF e volta para a lista"${a.itens.length && !SOL.pdfOcupado ? '' : ' disabled'}>Criar solicitação</button>`}
       ${SOL.podeEnviar ? `<button type="button" class="btn primario" data-sol="enviar"${a.itens.length ? '' : ' disabled'}>Enviar ao Redmine</button>`
         : ro ? '' : '<span class="nota sol-nota-env">Só a conta conectada ao Redmine envia. Monte e salve o rascunho; ela envia depois.</span>'}
@@ -244,7 +243,7 @@ function solEdicaoHtml() {
       ${!ro && a.id ? `<button type="button" class="btn perigo" data-sol="excluir">${SOL.confExcluir ? 'Confirmar: excluir o rascunho' : 'Excluir rascunho'}</button>` : ''}
     </div></div>`;
   h += `<div class="bloco"><div class="bloco-cab"><h2>Itens da solicitação</h2><span id="solTotais" class="sol-totais"></span></div>
-    ${a.itens.length ? `<div class="tabela-rolagem"><table class="sol-itens" data-sem-ferramentas data-sem-limite><thead><tr><th>#</th><th>TAG</th><th>Nome</th><th>Origem</th><th>Área / local</th>
+    ${fixadores ? solFixTabela(a.itens, false) : a.itens.length ? `<div class="tabela-rolagem"><table class="sol-itens" data-sem-ferramentas data-sem-limite><thead><tr><th>#</th><th>TAG</th><th>Nome</th><th>Origem</th><th>Área / local</th>
       <th class="num">Peso unit. (kg)</th><th class="num">Quantidade</th><th class="num">Peso total (kg)</th><th>Observação</th><th></th></tr></thead><tbody>
       ${a.itens.map((x, k) => `<tr data-k="${k}"><td>${k + 1}</td><td><b>${esc(x.tag || '—')}</b></td><td>${esc(x.nome)}</td><td><span class="sol-org ${esc(x.origem)}">${esc(solOrigemTxt(x.origem))}</span></td>
         <td class="sol-area">${esc([x.area, x.local].filter(Boolean).join(' · ') || '—')}</td>
@@ -254,8 +253,8 @@ function solEdicaoHtml() {
         <td>${ro ? esc(x.obs || '') : `<input class="sol-in" data-sol-campo="obs" value="${esc(x.obs || '')}" maxlength="300">`}</td>
         <td>${ro ? '' : `<button type="button" class="btn sol-x" data-sol="rem" title="Tirar da solicitação">✕</button>`}</td></tr>`).join('')}
       </tbody></table></div>` : '<p class="vazio">Nenhum item ainda. Adicione pelo catálogo abaixo ou por mapeamento no 3D.</p>'}</div>`;
-  if (fixadores) h += `<div class="bloco"><h3>Base das regras de fixadores</h3><p class="nota">${(a.fixadores?.memoria || []).map(x => esc(x.nome) + ': ' + nf(x.quantidade, 3) + ' ' + esc(x.un)).join(' · ') || 'Use o cálculo para selecionar as regras da obra.'}</p><p class="nota">Os itens são calculados pelas regras cadastradas; o saldo disponível é considerado apenas nesta solicitação de fixadores. Este pedido não baixa nem reserva estoque.</p></div>`;
-  if (!ro && !fixadores) h += solCatalogoHtml();
+  if (fixadores) h += `<p class="nota">Recebido = total que chegou. Saldo = planejado menos recebido (falta chegar). Saldo disponível = recebido menos consumido/montado, conforme Suprimentos. Informe a quantidade em Solicitação. O pedido não baixa nem reserva estoque. ${esc(SOL.posicaoErro || '')}</p>`;
+  if (!ro) h += solCatalogoHtml();
   return h;
 }
 
@@ -310,8 +309,8 @@ function solDadosRelatorio(documento, posicao = documento.posicao || {}) {
     const vinculado = !!material && (!material.un || solUnRelatorio(material.un) === solUnRelatorio(it.un));
     const plan = vinculado ? solQtdRelatorio(material.plan) : null, recebido = vinculado ? solQtdRelatorio(material.chegou) : null;
     const saldo = vinculado ? solQtdRelatorio(material.saldo) : null;
-    const necessario = fixadores ? solQtdRelatorio(it.necessario_regra ?? s.fixadores?.composicao?.find(x => solTagRelatorio(x.tag) === solTagRelatorio(it.tag))?.necessario) : null;
-    const falta = fixadores ? necessario !== null && saldo !== null ? Math.max(0, necessario - Math.max(0, saldo)) : null : plan !== null && recebido !== null ? Math.max(0, plan - recebido) : null;
+    const necessario = null;
+    const falta = plan !== null && recebido !== null ? Math.max(0, plan - recebido) : null;
     const qtd = solQtdRelatorio(it.qtd), anterior = historico.get(solTagRelatorio(it.tag) + '|' + solUnRelatorio(it.un));
     const peso = solQtdRelatorio(it.peso_unit);
     return { tag: it.tag || '—', nome: solNomeRelatorio(it, material), un: it.un || 'un', plan, necessario, recebido, saldo, falta,
@@ -365,8 +364,8 @@ function solMontarPdf(documento, opcoes = {}) {
   let y, emTabela = false;
   const cab = continua => { y = relPdfCabecalhoTabela(pdf, { titulo: tipoTitulo, codigo: s.codigo, emissor: opcoes.emissor, logo: opcoes.logo, cores: opcoes.cores, continuacao: continua }) + 5; };
   const colunas = [
-    ['tag', 'TAG', 18], ['nome', 'Descrição do item', fixadores ? 64 : 76], ['un', 'Un.', 9], [fixadores ? 'necessario' : 'plan', fixadores ? 'Necessário\npela regra' : 'Planejado', 20], ['recebido', 'Na obra\n(recebido)', 20],
-    ...(fixadores ? [['saldo', 'Saldo\ndisponível', 22]] : []), ['falta', fixadores ? 'Falta para\nexecutar' : 'Falta\nchegar', 22], ['pedido', 'Este\npedido', fixadores ? 22 : 27], ['anteriores', 'Já solicitado\n(anterior)', 22], ['apos', 'Falta após\neste pedido', fixadores ? 24 : 29], ['peso', 'Peso deste\npedido (kg)', 28],
+    ['tag', 'TAG', 18], ['nome', 'Descrição do item', fixadores ? 84 : 76], ['un', 'Un.', 9], ...(!fixadores ? [['plan', 'Planejado', 20]] : []), ['recebido', fixadores ? 'Recebido' : 'Na obra\n(recebido)', 20],
+    ...(fixadores ? [['falta', 'Saldo\n(falta chegar)', 22], ['saldo', 'Saldo\ndisponível', 22]] : [['falta', 'Falta\nchegar', 22]]), ['pedido', fixadores ? 'Solicitação' : 'Este\npedido', fixadores ? 22 : 27], ['anteriores', 'Já solicitado\n(anterior)', 22], ['apos', 'Falta após\neste pedido', fixadores ? 24 : 29], ['peso', 'Peso deste\npedido (kg)', 28],
   ];
   const widths = colunas.map(c => c[2]), pedidoCol = colunas.findIndex(c => c[0] === 'pedido'), saldoCol = colunas.findIndex(c => c[0] === 'saldo'), xs = [margem]; widths.forEach(w => xs.push(xs.at(-1) + w));
   const cabTabela = () => {
@@ -407,10 +406,8 @@ function solMontarPdf(documento, opcoes = {}) {
     if (!conteudo) return; precisa(11); texto(rotulo.toUpperCase(), margem, y, 8, true, azul); y += 4;
     for (const l of quebra(conteudo, largura, 7)) { precisa(4); texto(l, margem, y, 7); y += 3.2; } y += 1.5;
   };
-  secao('Leitura das quantidades', fixadores ? 'Na obra = recebido acumulado. Saldo disponível = recebido menos montado/consumido, conforme Suprimentos. Necessário = composição das regras selecionadas. Falta para executar = necessário menos o saldo positivo disponível. Falta após este pedido = falta para executar menos este pedido, se ele for entregue.' : 'Na obra = recebido acumulado. Falta chegar = planejado menos recebido (mínimo zero). Falta após este pedido = falta chegar menos este pedido, se ele for entregue.');
-  if (fixadores && s.fixadores?.composicao?.length) secao('Memória de cálculo dos fixadores', s.fixadores.composicao.map(it => it.tag + ': ' + (it.composicao || []).map(c => qtd(c.quantidade) + ' x ' + qtd(c.por_unidade)).join(' + ') + ' = ' + qtd(it.necessario) + ' ' + (it.un || 'un')).join(' | '));
-  if (fixadores) secao('Regras aplicadas', (s.fixadores?.memoria || []).map(r => r.nome + ': ' + qtd(r.quantidade) + ' ' + r.un + (r.estimado ? ' (coeficiente estimado cadastrado)' : '')).join(' | '));
-  secao('Histórico de solicitações', 'Já solicitado (anterior) soma outras solicitações Criadas e Enviadas da mesma TAG e unidade; exclui este pedido e rascunhos. É histórico, pode conter material já recebido e não foi abatido da ' + (fixadores ? 'falta para executar.' : 'falta chegar.'));
+  secao('Leitura das quantidades', fixadores ? 'Recebido = total que chegou. Saldo = planejado menos recebido (falta chegar, mínimo zero). Saldo disponível = recebido menos consumido/montado, conforme Suprimentos. Solicitação = quantidade informada pelo solicitante, sem cálculo por regras e sem baixar ou reservar estoque. Falta após este pedido = saldo menos solicitação, se entregue.' : 'Na obra = recebido acumulado. Falta chegar = planejado menos recebido (mínimo zero). Falta após este pedido = falta chegar menos este pedido, se ele for entregue.');
+  secao('Histórico de solicitações', 'Já solicitado (anterior) soma outras solicitações Criadas e Enviadas da mesma TAG e unidade; exclui este pedido e rascunhos. É histórico, pode conter material já recebido e não foi abatido da falta chegar.');
   if (s.local_entrega) secao('Entrega', s.local_entrega);
   secao('Observações', s.obs || 'Nenhuma observação informada.');
   const obsItens = dados.linhas.filter(l => l.obs).map(l => l.tag + ': ' + l.obs).join(' | '); if (obsItens) secao('Observações dos itens', obsItens);
@@ -548,6 +545,7 @@ async function solEnviarComPdf(dados, documento) {
 }
 
 function solCatalogoHtml() {
+  if (solTipo(SOL.atual) === 'fixadores') return solFixCatalogoHtml();
   const f = SOL.filtro, cat = solCatalogo();
   const naSol = new Map((SOL.atual?.itens || []).map(x => [solChave(x), Number(x.qtd) || 0]));
   const t = f.txt.trim().toUpperCase();
@@ -580,7 +578,7 @@ function solRegistradasHtml() {
   const env = lista.filter(s => s.situacao === 'enviada'), criadas = lista.filter(s => s.situacao === 'criada'), pendentes = lista.filter(s => s.situacao === 'enviando'), rasc = lista.filter(s => s.situacao === 'rascunho');
   const linha = s => {
     const enviada = s.situacao === 'enviada', criada = s.situacao === 'criada', editavel = ['rascunho', 'criada'].includes(s.situacao);
-    return `<tr class="${s.situacao === 'rascunho' ? 'sol-l-rasc' : ''}"><td><b>${esc(s.codigo)}</b></td><td>${esc(s.titulo || '(sem título)')}<br><small>${solTipo(s) === 'fixadores' ? 'Fixadores por regras' : 'Material'}</small></td>
+    return `<tr class="${s.situacao === 'rascunho' ? 'sol-l-rasc' : ''}"><td><b>${esc(s.codigo)}</b></td><td>${esc(s.titulo || '(sem título)')}<br><small>${solTipo(s) === 'fixadores' ? 'Fixadores' : 'Material'}</small></td>
       <td><span class="sol-selo ${enviada || criada ? 'env' : 'rasc'}"${criada ? ' style="background:#e5efff;color:#174786"' : ''}>${enviada ? 'ENVIADA' : criada ? 'CRIADA' : s.situacao === 'enviando' ? 'EM CONFERÊNCIA' : 'RASCUNHO'}</span></td>
       <td class="num">${s.itens.length}</td><td class="num">${solPesoTxt(s)}</td><td>${s.prazo ? fdA(s.prazo) : '—'}</td>
       <td>${esc(s.criado_por)}<br><small>${solData(s.criado_em)}</small></td>
@@ -616,7 +614,7 @@ function solLigar(box) {
     if (ac === 'nova') { if (a && SOL.ver !== SOL.salvoVer) { await solSalvar(); if (SOL.erroSalvar) return; } SOL.atual = solNovaLocal(); SOL.ver = 1; SOL.salvoVer = 0; renderSolicitacao(); document.getElementById('solTitulo')?.focus(); }
     else if (ac === 'abrir') {
       const s = SOL.lista.find(x => x.id === +b.dataset.id);
-      if (s && ['rascunho', 'criada'].includes(s.situacao)) { SOL.atual = JSON.parse(JSON.stringify(s)); SOL.ver = SOL.salvoVer = 0; SOL.salvoEm = ''; SOL.sub = 'edicao'; renderSolicitacao(); }
+      if (s && ['rascunho', 'criada'].includes(s.situacao)) { SOL.atual = JSON.parse(JSON.stringify(s)); SOL.ver = SOL.salvoVer = 0; SOL.salvoEm = ''; SOL.sub = 'edicao'; if (solTipo(s) === 'fixadores') await solFixAtualizarPosicao(); renderSolicitacao(); }
     } else if (ac === 'fechar') { if (a && (a.id || a.itens.length || a.titulo.trim())) await solSalvar(); SOL.atual = null; renderSolicitacao(); }
     else if (ac === 'recarregar') { await solCarregar(); renderSolicitacao(); }
     else if (ac === 'mapear') {
@@ -651,8 +649,11 @@ function solLigar(box) {
       SOL.confExcluir = false;
       try { await solApi('excluir', { id: a.id }); SOL.lista = SOL.lista.filter(x => x.id !== a.id); SOL.atual = null; solContador(); toast('Rascunho excluído.'); renderSolicitacao(); }
       catch (e) { toast(e.message, true); }
-    } else if (ac === 'fixadores-nova') solFixAbrir(true);
-    else if (ac === 'fixadores-recalcular') solFixAbrir(false);
+    } else if (ac === 'fixadores-nova') {
+      if (a && SOL.ver !== SOL.salvoVer) { await solSalvar(); if (SOL.erroSalvar) return; }
+      SOL.atual = solNovaLocal('Solicitação de fixadores', 'fixadores'); SOL.ver = 1; SOL.salvoVer = 0; SOL.sub = 'edicao'; SOL.filtro.txt = '';
+      await solFixAtualizarPosicao(); renderSolicitacao(); document.getElementById('solTitulo')?.focus();
+    }
     else if (ac === 'criar') solCriarSolicitacaoPdf(b);
     else if (ac === 'ver-pdf') solVerPdf(b, +b.dataset.id);
     else if (ac === 'redmine-config') solConfigurarRedmine();
@@ -772,6 +773,39 @@ async function solEnvioAbrir() {
 function solTipo(s) { return s?.tipo === 'fixadores' ? 'fixadores' : 'materiais'; }
 function solRotuloTipo(s) { return solTipo(s) === 'fixadores' ? 'fixadores' : 'material'; }
 
+async function solFixAtualizarPosicao() {
+  SOL.posicao = null; SOL.posicaoErro = '';
+  try {
+    const obra = typeof D !== 'undefined' ? D?.obra : null;
+    if (!obra?.id) throw new Error('Selecione a obra para consultar os saldos.');
+    SOL.posicao = await solConsultarPosicao({ obra });
+  } catch (e) { SOL.posicaoErro = 'Saldos não consultados: ' + e.message; }
+}
+function solFixPosicao(it) {
+  const encontrados = (SOL.posicao?.materiais || []).filter(m => solTagRelatorio(m.tag) === solTagRelatorio(it.tag));
+  const m = it.tag && encontrados.length === 1 ? encontrados[0] : null;
+  if (!m || solUnRelatorio(m.un) !== solUnRelatorio(it.un)) return { recebido: null, falta: null, saldo: null };
+  const recebido = solQtdRelatorio(m.chegou), plan = solQtdRelatorio(m.plan);
+  return { recebido, falta: plan === null || recebido === null ? null : Math.max(0, plan - recebido), saldo: solQtdRelatorio(m.saldo) };
+}
+function solFixTabela(itens, catalogo) {
+  if (!itens.length) return '<p class="vazio">Nenhum fixador nesta lista. Escolha os itens no catálogo ou inclua um item avulso.</p>';
+  const numero = v => v === null ? '—' : nf(v, 3), ro = !SOL.podeEditar;
+  const pedidos = new Map((SOL.atual?.itens || []).map(x => [solChave(x), x.qtd]));
+  return `<div class="tabela-rolagem"><table ${catalogo ? 'id="solCat"' : 'class="sol-itens"'} data-sem-ferramentas data-sem-limite><thead><tr><th>#</th><th>TAG</th><th>Nome</th><th>Recebido</th><th>Saldo</th><th>Saldo disponível</th><th>Solicitação</th><th>Peso unit. (kg)</th><th>Peso total (kg)</th><th>Observação</th><th></th></tr></thead><tbody>${itens.map((it, k) => {
+    const p = solFixPosicao(it), q = catalogo ? pedidos.get(solChave(it)) || 0 : it.qtd;
+    return `<tr ${catalogo ? `data-cat="${esc(it.tag || it.nome)}"` : `data-k="${k}"`}><td>${k + 1}</td><td><b>${esc(it.tag || '—')}</b></td><td>${esc(it.nome)}</td><td class="num">${numero(p.recebido)}</td><td class="num">${numero(p.falta)}</td><td class="num">${numero(p.saldo)}</td>
+      <td class="num">${catalogo ? `<input class="sol-in num" data-sol-catq value="1" inputmode="numeric" aria-label="Quantidade a solicitar de ${esc(it.tag || it.nome)}"><small>${q ? nf(q, 0) + ' no pedido · ' : ''}${esc(it.un || 'un')}</small>` : `${ro ? nf(q, 0) : `<input class="sol-in num sol-qtd" data-sol-campo="qtd" value="${nf(q, 0)}" inputmode="numeric">`} <small>${esc(it.un || 'un')}</small>`}</td>
+      <td class="num">${catalogo || ro ? solKg(it.peso_unit) : `<input class="sol-in num" data-sol-campo="peso_unit" value="${nf(it.peso_unit || 0, 3)}" inputmode="decimal">`}</td><td class="num" data-sol-ptot>${solKg((Number(it.peso_unit) || 0) * q)}</td>
+      <td>${catalogo ? '—' : ro ? esc(it.obs || '') : `<input class="sol-in" data-sol-campo="obs" value="${esc(it.obs || '')}" maxlength="300">`}</td><td>${ro ? '' : catalogo ? '<button class="btn" type="button" data-sol="add">+ Adicionar</button>' : '<button class="btn sol-x" type="button" data-sol="rem" title="Tirar da solicitação">✕</button>'}</td></tr>`;
+  }).join('')}</tbody></table></div>`;
+}
+function solFixCatalogoHtml() {
+  const t = SOL.filtro.txt.trim().toUpperCase();
+  const itens = solCatalogo().filter(c => c.tipo === 'fixador' && (!t || `${c.tag} ${c.nome}`.toUpperCase().includes(t)));
+  return `<div class="bloco"><div class="bloco-cab"><h2>Adicionar fixadores — catálogo</h2><span class="nota">Informe a quantidade que precisa solicitar.</span></div><div class="sol-filtros"><input id="solBusca" placeholder="Buscar TAG ou nome" value="${esc(SOL.filtro.txt)}"><span class="nota">${itens.length} item(ns)</span></div>${solFixTabela(itens, true)}${!itens.length ? '<table id="solCat" hidden></table>' : ''}</div>`;
+}
+
 function solFixPreparar(calculo, posicao, descontar = true) {
   const estoque = new Map();
   (posicao.materiais || []).forEach(m => { const k = solTagRelatorio(m.tag); estoque.set(k, estoque.has(k) ? null : m); });
@@ -839,4 +873,3 @@ async function solFixAbrir(nova = false) {
   try { const r = await solApi('fixadores_opcoes'); if (!dlg.open) return; regras = r.regras || []; if (!bases.length) bases.push({ regra: '', quantidade: '' }); desenhar(); if (!regras.length) erro('A obra não tem regras de fixadores cadastradas. Configure-as em Suprimentos antes de calcular.'); }
   catch (e) { erro(e.message); }
 }
-

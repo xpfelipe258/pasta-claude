@@ -43,7 +43,7 @@ if (!is_array($d)) { sol_resp(400, ['erro' => 'Pedido inválido.']); }
 $acao = (string)($d['acao'] ?? '');
 $podeEditar = !usuario_so_leitura($u, 'suprimentos');
 $redmine = sol_redmine_vinculado($u);
-if (in_array($acao, ['salvar', 'criar', 'email', 'fixadores_opcoes', 'fixadores_calcular', 'excluir', 'enviar', 'redmine_projetos', 'redmine_opcoes', 'redmine_config', 'redmine_config_salvar'], true) && !$podeEditar) {
+if (in_array($acao, ['salvar', 'criar', 'email', 'excluir', 'enviar', 'redmine_projetos', 'redmine_opcoes', 'redmine_config', 'redmine_config_salvar'], true) && !$podeEditar) {
     sol_resp(403, ['erro' => 'Seu usuário tem acesso somente para consulta.']);
 }
 if (in_array($acao, ['enviar', 'redmine_projetos', 'redmine_opcoes', 'redmine_config', 'redmine_config_salvar'], true) && !$redmine) {
@@ -52,12 +52,6 @@ if (in_array($acao, ['enviar', 'redmine_projetos', 'redmine_opcoes', 'redmine_co
 
 try {
     sol_garantir();
-    if ($acao === 'fixadores_opcoes') {
-        sol_resp(200, ['ok' => true, 'regras' => array_values(sol_fix_regras())]);
-    }
-    if ($acao === 'fixadores_calcular') {
-        sol_resp(200, ['ok' => true, 'calculo' => sol_fix_calcular($d['bases'] ?? [])]);
-    }
     if ($acao === 'listar') {
         sol_resp(200, ['ok' => true, 'solicitacoes' => sol_listar($obraId), 'pode_editar' => $podeEditar, 'pode_enviar' => $podeEditar && $redmine]);
     }

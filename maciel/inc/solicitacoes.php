@@ -4,7 +4,6 @@
 
 const SOL_COD_PREFIXO = 'ROT-SOL-';
 const SOL_MAX_ITENS = 2000;
-require_once __DIR__ . '/solicitacao_fixadores.php';
 require_once __DIR__ . '/redmine_envio.php';
 
 function sol_driver()
@@ -193,19 +192,10 @@ function sol_salvar($obraId, array $u, array $d)
     $itens = sol_itens_validos($d['itens'] ?? []);
     $fixJson = null;
     if ($tipo === 'fixadores') {
-        $calc = sol_fix_calcular($d['bases_fixadores'] ?? []);
-        if ($itens && (!is_string($d['fixadores_hash'] ?? null) || !hash_equals($calc['hash'], $d['fixadores_hash']))) throw new RuntimeException('As regras de fixadores mudaram. Recalcule a necessidade antes de salvar.', 409);
-        $porTag = array_column($calc['itens'], null, 'tag'); $usadas = [];
-        foreach ($itens as &$it) {
-            $tag = $it['tag']; $regra = $porTag[$tag] ?? null;
-            if (!$regra || isset($usadas[$tag]) || $it['qtd'] > $regra['necessario']) throw new InvalidArgumentException('Os fixadores precisam corresponder às regras calculadas.');
+        // Pedido manual, no mesmo fluxo dos materiais. Não calcula kits nem altera o estoque.
+        foreach ($itens as $it) {
             if ($it['qtd'] != floor($it['qtd'])) throw new InvalidArgumentException('A quantidade de fixadores precisa ser inteira.');
-            $usadas[$tag] = true;
-            $it['nome'] = $regra['nome']; $it['peso_unit'] = $regra['peso_unit']; $it['un'] = $regra['un']; $it['origem'] = 'regra';
-            $it['necessario_regra'] = $regra['necessario'];
         }
-        unset($it);
-        $fixJson = json_encode(['bases' => $calc['bases'], 'hash' => $calc['hash'], 'memoria' => $calc['memoria'], 'composicao' => $calc['itens']], JSON_UNESCAPED_UNICODE);
     }
     $local = sol_texto($d['local_entrega'] ?? '', 200);
     $obs = sol_texto($d['obs'] ?? '', 4000, true);
