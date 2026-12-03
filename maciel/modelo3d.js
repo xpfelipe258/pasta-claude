@@ -1337,9 +1337,12 @@ async function m3dEixosMontar() {
 }
 async function m3dCarregarCampo(id) {
   const d = M3.d;
+  M3._campoPronto = false;
+  let campoLido = false;
   M3.ap = { fa: new Array(d.n).fill(''), ca: new Array(d.n).fill(''), ic: new Array(d.n).fill(''), tq: new Array(d.n).fill(''), inf: new Uint8Array(d.n), por: {}, n: 0 };
   try {
     const a = await m3dGet(`acao=apont&modelo=${id}`);
+    if (M3.d !== d || M3.modeloId !== id) return;
     M3.vigasAba = Array.isArray(a.vigas_aba) ? a.vigas_aba : [];   // vigas da aba Apontar montagem, lidas direto do banco
     a.itens.forEach(([g, et, dia, emp, inf, por]) => {
       const i = d.guidDe.get(g);
@@ -1349,13 +1352,15 @@ async function m3dCarregarCampo(id) {
       M3.ap.por[r + ':' + et] = por;
       M3.ap.n++;
     });
-  } catch (e) { /* sem apontamentos: segue só com o planejado */ }
+    campoLido = true;
+  } catch (e) { /* sem confirmação do campo, a solicitação fica bloqueada */ }
   m3dFila().forEach(m3dAplicarLocal);   // o que foi apontado sem internet e ainda não subiu
   await m3dLerAba();
   if (typeof EP !== 'undefined' && !EP && typeof API !== 'undefined') {
     try { const j = await fetch(API + 'estoque-planilha', { cache: 'no-store' }).then(r => r.ok ? r.json() : null); if (j) EP = j; } catch (e) { /* sem acesso a Suprimentos */ }
   }
   m3dPrepararCarga();
+  M3._campoPronto = campoLido;
 }
 /** Cargas por TAG (Suprimentos › Remessas): [nota fiscal, chegada na obra, quantidade]; e a ordem em que as peças de cada TAG são usadas. */
 function m3dPrepararCarga() {
@@ -1390,12 +1395,12 @@ function m3dPrepararCarga() {
     return eixoB - eixoA || m3dTxt('pos', a).localeCompare(m3dTxt('pos', b), 'pt-BR', { numeric: true })
       || String(d.e.guid[a]).localeCompare(String(d.e.guid[b]));
   }));
-  M3.carga = { porTag, pecas, n: nComCarga };
+  M3.carga = { porTag, pecas, n: nComCarga, disponivel: !!rem };
   M3._real = null;
 }
 /** Situação real de cada peça montável numa data (M3.dia, nunca depois de hoje): 0 sem dado · 1 fábrica · 2 a caminho · 3 canteiro · 4 içada · 5 torqueada · 6 atrasada. */
-function m3dStatusReal() {
-  const d = M3.d, hj = m3dHoje(), dia = M3.dia && M3.dia < hj ? M3.dia : hj;
+function m3dStatusReal(diaConsulta) {
+  const d = M3.d, hj = diaConsulta || m3dHoje(), dia = diaConsulta || (M3.dia && M3.dia < hj ? M3.dia : hj);
   if (M3._real && M3._real.dia === dia && M3._real.v === M3._realV) return M3._real;
   const st = new Uint8Array(d.n), ap = M3.ap || { ic: [], tq: [] }, ab = M3.aba;
   const fimDe = new Array(M3.grupos.length);
@@ -1425,7 +1430,7 @@ function m3dStatusReal() {
   for (let i = 0; i < d.n; i++) {
     if (d.e.pai[i] < 0 && st[i] < 4 && ap.fa && ap.fa[i] && ap.fa[i] <= dia) st[i] = 1;
   }
-  const pre = st.slice();   // situação de carga sem o atraso (a Solicitação de material usa: fábrica/sem dado = ainda não enviada)
+  const pre = st.slice();   // situação de carga antes da indicação de atraso
   for (let i = 0; i < d.n; i++) {   // frente com término vencido e peça ainda não içada = atrasada
     if (d.e.pai[i] >= 0 || st[i] >= 4 || (ap.fa && ap.fa[i] && ap.fa[i] <= dia)) continue;
     const g = d.grupoDeEl[i];
@@ -1439,20 +1444,26 @@ function m3dSelRaizes(filtro) {
   return out;
 }
 // ---------------------------------------------------------------- Suprimentos › Solicitação por mapeamento (o que falta enviar na área)
-// Falta enviar = peça montável ainda na fábrica ou sem dado de carga (a situação real sem o atraso, que só pinta de vermelho).
-// "A caminho" (nota emitida) já saiu da fábrica: só entra se a caixa for marcada. Agrupa por TAG (marca do IFC).
-function m3dSolFaltam(incluirCaminho) {
+// Solicitação por área: somente peças cinzas (sem dado de carga / na fábrica),
+// montáveis e selecionadas. Situações em obra, içada, torqueada, a caminho ou atrasada ficam fora.
+function m3dSolFaltam() {
   const d = M3.d;
   if (!d || !M3.sel.size) return null;
-  const R = m3dStatusReal(), pre = R.pre || R.st, P = m3dPesosRaiz();
+  if (M3.juntos) return { bloqueio: 'Abra um IFC por vez para conferir as remessas e os apontamentos antes de solicitar.' };
+  if (M3.carregando || !M3._campoPronto || !M3.carga?.disponivel) return { bloqueio: 'Aguarde a confirmação das remessas e dos apontamentos de campo. Sem esses dados, nenhuma peça será contabilizada.' };
+  const R = m3dStatusReal(), atual = m3dStatusReal(hoje()), P = m3dPesosRaiz();
   const raizes = new Set();
-  M3.sel.forEach(i => raizes.add(d.e.pai[i] >= 0 ? d.raiz[i] : i));
+  M3.sel.forEach(i => {
+    if (!Number.isInteger(i) || i < 0 || i >= d.n) return;
+    const r = d.e.pai[i] >= 0 ? d.raiz[i] : i;
+    if (Number.isInteger(r) && r >= 0 && r < d.n && d.e.pai[r] < 0 && d.cRz[r + 1] > d.cRz[r]) raizes.add(r);
+  });
   const grupos = new Map();
   let n = 0, kg = 0, total = 0, semCarga = 0;
   raizes.forEach(i => {
     total++;
-    const s = pre[i];
-    if (!(s <= 1 || (incluirCaminho && s === 2))) return;
+    const s = R.st[i], agora = atual.st[i];
+    if (!((s === 0 || s === 1) && (agora === 0 || agora === 1))) return;
     n++; kg += P[i];
     if (s === 0) semCarga++;
     const chave = m3dChaveCarga(i), marca = m3dTxt('marca', i).trim(), semMarca = !marca || /^nd\d*/i.test(marca);
@@ -1466,26 +1477,46 @@ function m3dSolFaltam(incluirCaminho) {
     tag: g.tag, nome: g.nome, qtd: g.qtd, un: 'un', peso_unit: g.qtd ? Math.round(g.kg / g.qtd * 1000) / 1000 : 0, origem: 'mapeamento',
     area: [...g.fases].sort((a, b) => b[1] - a[1]).map(x => x[0]).slice(0, 2).join(' · '),
   }));
-  return { itens, n, kg, total, semCarga, semRemessas: !M3.carga || !M3.carga.n };
+  return { itens, n, kg, total, excluidas: total - n, semCarga, semRemessas: !M3.carga.n };
 }
 function m3dSolHtml() {
   if (!M3.sel.size || typeof solAdicionarItens !== 'function') return '';
-  const F = m3dSolFaltam(M3.solCaminho);
-  if (!F || !F.total) return '';
-  const saiu = F.total - F.n, pct = Math.round(saiu / F.total * 100);
-  return `<div class="m3d-sol${M3.solModo ? ' ativo' : ''}"><div class="m3d-sol-t">Solicitação de material</div>
-    <div class="m3d-sol-barra" title="${pct}% já saiu da fábrica"><i style="width:${pct}%"></i></div>
-    <small>${saiu.toLocaleString('pt-BR')} de ${F.total.toLocaleString('pt-BR')} peça(s) desta seleção já saíram da fábrica (${pct}%).
-      ${F.n ? `<b>Faltam ${F.n.toLocaleString('pt-BR')}</b> (${m3dFmtPeso(F.kg)}) em ${F.itens.length} TAG(s).` : ''}
-      ${F.semRemessas ? ' Nenhuma remessa lançada em Suprimentos: tudo conta como não enviado.' : F.semCarga ? ` ${F.semCarga} sem remessa da TAG.` : ''}</small>
-    <label class="m3d-sol-cam"><input type="checkbox" data-m3d="solcam"${M3.solCaminho ? ' checked' : ''}> contar também as que estão a caminho</label>
-    ${F.n ? `<button type="button" class="btn primario m3d-largo" data-m3d="sol">Adicionar à solicitação (${F.n.toLocaleString('pt-BR')} peça(s))</button>` : '<span class="nota">Tudo desta seleção já saiu da fábrica.</span>'}
+  const F = m3dSolFaltam();
+  if (!F) return '';
+  if (F.bloqueio) return `<div class="m3d-sol ativo"><div class="m3d-sol-t">Solicitação de material</div><small>${esc(F.bloqueio)}</small></div>`;
+  if (!F.total) return '';
+  const pct = Math.round(F.excluidas / F.total * 100);
+  return `<div class="m3d-sol${M3.solModo ? ' ativo' : ''}"><div class="m3d-sol-t">Solicitação de material · somente peças cinzas</div>
+    <div class="m3d-sol-barra" title="${pct}% fora da solicitação"><i style="width:${pct}%"></i></div>
+    <small>${F.total.toLocaleString('pt-BR')} peça(s) montável(is) na seleção. <b>${F.n.toLocaleString('pt-BR')} cinza(s) a solicitar</b> (${m3dFmtPeso(F.kg)}) em ${F.itens.length} TAG(s).
+      ${F.excluidas.toLocaleString('pt-BR')} excluída(s): a caminho, no canteiro, içadas, torqueadas ou fora da situação cinza.
+      ${F.semRemessas ? ' Sem remessas lançadas: os apontamentos de campo continuam sendo considerados.' : F.semCarga ? ` ${F.semCarga} sem dado de remessa da TAG.` : ''}</small>
+    ${F.n ? `<button type="button" class="btn primario m3d-largo" data-m3d="sol"${M3._solAdicionando ? ' disabled' : ''}>${M3._solAdicionando ? 'Conferindo situação atual…' : 'Adicionar à solicitação (' + F.n.toLocaleString('pt-BR') + ' peça(s))'}</button>` : '<span class="nota">Nenhuma peça cinza disponível nesta seleção.</span>'}
   </div>`;
 }
-function m3dSolAdicionar() {
-  const F = m3dSolFaltam(M3.solCaminho);
-  if (!F || !F.n) { toast('Nada a solicitar nesta seleção.'); return; }
-  solAdicionarItens(F.itens, `mapeamento 3D: ${F.n} peça(s), ${F.itens.length} TAG(s)`);
+async function m3dSolAdicionar() {
+  if (M3._solAdicionando) return;
+  const d = M3.d, modelo = M3.modeloId, selecionados = new Set(M3.sel);
+  const inicial = m3dSolFaltam();
+  if (inicial?.bloqueio) { toast(inicial.bloqueio, true); return; }
+  if (!inicial?.n) { toast('Nenhuma peça cinza a solicitar nesta seleção.'); return; }
+  M3._solAdicionando = true;
+  m3dPainelSel();
+  try {
+    const r = await fetch(API + 'estoque-planilha', { cache: 'no-store' });
+    if (!r.ok) throw new Error('Não foi possível conferir as remessas. Tente novamente antes de solicitar.');
+    const estoque = await r.json();
+    if (!estoque?.remessas) throw new Error('Dados de remessas indisponíveis. Nenhuma peça foi adicionada.');
+    if (M3.d !== d || M3.modeloId !== modelo) throw new Error('O modelo mudou. Confira a seleção e tente novamente.');
+    EP = estoque;
+    await m3dCarregarCampo(modelo);
+    if (M3.d !== d || M3.modeloId !== modelo || M3.sel.size !== selecionados.size || [...selecionados].some(i => !M3.sel.has(i))) throw new Error('A seleção mudou. Confira a área e clique em Adicionar novamente.');
+    const F = m3dSolFaltam();
+    if (F?.bloqueio) throw new Error(F.bloqueio);
+    if (!F?.n) { toast('Após conferir a situação atual, nenhuma peça cinza ficou disponível.'); return; }
+    await solAdicionarItens(F.itens, `mapeamento 3D: ${F.n} peça(s) cinza(s), ${F.itens.length} TAG(s)`);
+  } catch (e) { toast(e.message || 'Não foi possível conferir a seleção.', true); }
+  finally { M3._solAdicionando = false; if (M3.d === d) { m3dPintar(); m3dPainelSel(); } }
 }
 /** Os 4 cartões de gestão à vista (na data da linha do tempo, até hoje). */
 function m3dVitrine(R) {
@@ -2417,7 +2448,6 @@ function m3dLigar() {
     else if (ac === 'voltar') m3dVoltar();
     else if (ac === 'vit') m3dVitrineSelecionar(b.dataset.k);
     else if (ac === 'sol') m3dSolAdicionar();
-    else if (ac === 'solcam') { M3.solCaminho = b.checked; m3dPainelSel(); }
     else if (ac === 'solsair') { M3.solModo = false; m3dPainelSel(); }
     else if (ac === 'novo') m3dAbrirGrupo(null);
     else if (ac === 'fsel') m3dFiltrar(false);

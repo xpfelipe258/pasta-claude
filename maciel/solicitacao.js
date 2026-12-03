@@ -331,7 +331,7 @@ function solLigar(box) {
       if (typeof M3 !== 'undefined') { M3.solModo = true; }
       mudarAba('m3d');
       toast('Modo solicitação: selecione a área no 3D e aperte "Adicionar à solicitação".');
-      if (typeof m3dPainelSel === 'function' && typeof M3 !== 'undefined' && M3.d) m3dPainelSel();
+      if (typeof m3dPainelSel === 'function' && typeof M3 !== 'undefined' && M3.d) { m3dDefinirCores('real'); m3dPainelSel(); }
     } else if (ac === 'manual') {
       if (!a) return;
       a.itens.push({ tag: '', nome: 'ITEM AVULSO', un: 'un', peso_unit: 0, qtd: 1, origem: 'manual', local: '', area: '', obs: '' });
