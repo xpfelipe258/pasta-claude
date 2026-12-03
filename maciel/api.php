@@ -2042,8 +2042,11 @@ function acao_bm_fechar(array $corpo)
     if (!is_string($competencia) || !preg_match('/^[1-9][0-9]{3}-(0[1-9]|1[0-2])$/D', $competencia)) {
         throw new ErroValidacao('Informe o mês de competência do fechamento.');
     }
-    q('INSERT INTO bm_fechamentos (empresa, bm, fechado_em, competencia, equip, comb, litros) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [$emp, $n, $corpo['fechado_em'], $competencia, round(numero($corpo['equip'] ?? 0) ?: 0, 2), round(numero($corpo['comb'] ?? 0) ?: 0, 2), numero($corpo['litros'] ?? 0) ?: 0]);
+    garantir_coluna_bm_alim();
+    $alim = mb_strtoupper(trim($emp), 'UTF-8');
+    $alim = strpos($alim, 'GLOBO') === 0 ? 0 : round(numero($corpo['alim'] ?? 0) ?: 0, 2);   // GLOBO AÇOS não tem desconto de alimentação
+    q('INSERT INTO bm_fechamentos (empresa, bm, fechado_em, competencia, equip, comb, litros, alim) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [$emp, $n, $corpo['fechado_em'], $competencia, round(numero($corpo['equip'] ?? 0) ?: 0, 2), round(numero($corpo['comb'] ?? 0) ?: 0, 2), numero($corpo['litros'] ?? 0) ?: 0, max(0, $alim)]);
     foreach ($ativs as $a) {
         q('INSERT INTO bm_fech_atividades (empresa, bm, codigo, item, realizado, qtd, peso, valor_qpc, valor_rotula) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
             [$emp, $n, $a['codigo'], $a['item'] ?? null, numero($a['realizado'] ?? 0) ?: 0, numero($a['qtd'] ?? null), numero($a['peso'] ?? null),

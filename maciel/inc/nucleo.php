@@ -118,7 +118,7 @@ function tabelas_spec()
         'bm_deducoes' => ['empresa' => 'txt', 'bm' => 'num', 'data' => 'data', 'tipo' => 'txt', 'descricao' => 'txt',
             'valor' => 'num', 'contrato' => 'txt', 'percentual' => 'num'],
         'bm_fechamentos' => ['empresa' => 'txt', 'bm' => 'num', 'fechado_em' => 'data', 'competencia' => 'txt', 'equip' => 'num', 'comb' => 'num',
-            'litros' => 'num', 'obs' => 'txt'],
+            'litros' => 'num', 'obs' => 'txt', 'alim' => 'num'],   // alim: alimentação do efetivo congelada no fechamento (criada por garantir_coluna_bm_alim)
         'bm_fech_atividades' => ['empresa' => 'txt', 'bm' => 'num', 'codigo' => 'txt', 'item' => 'txt', 'realizado' => 'num',
             'qtd' => 'num', 'peso' => 'num', 'valor_qpc' => 'num', 'valor_rotula' => 'num'],
         'estoque_eventos' => ['data' => 'data', 'tipo' => 'txt', 'empresa' => 'txt', 'eixo' => 'txt',
@@ -497,6 +497,7 @@ function criar_esquema(PDO $pdo, $driver)
     garantir_autenticacao_estendida($pdo, $driver);
     garantir_obras_detalhes($pdo, $driver);
     garantir_usuarios_obras_admin($pdo, $driver);
+    garantir_coluna_bm_alim($pdo, $driver);
     if (!in_array('papel', colunas_tabela($pdo, $driver, 'usuarios'), true)) {   // papel do usuário (administrador geral, da empresa, editor da empresa ou do sistema)
         $pdo->exec("ALTER TABLE usuarios ADD COLUMN papel VARCHAR(20) NULL");
     }
@@ -624,6 +625,23 @@ function garantir_autenticacao_estendida(PDO $pdo, $driver)
     if (!$temIndice) {
         $pdo->exec("CREATE INDEX idx_redef_senha_token ON redefinicoes_senha (token_hash)");
     }
+}
+
+// bm_fechamentos.alim (alimentação do efetivo descontada no BM, congelada no fechamento): criada na hora, sem subir o esquema.
+// BM fechado antes desta coluna fica com alimentação 0 (o faturamento já emitido não muda).
+function garantir_coluna_bm_alim($pdo = null, $driver = null)
+{
+    static $ok = false;
+    if ($ok) {
+        return;
+    }
+    $pdo = $pdo ?: bd();
+    $driver = $driver ?: config()['driver'];
+    $cols = colunas_tabela($pdo, $driver, 'bm_fechamentos');
+    if ($cols && !in_array('alim', $cols, true)) {
+        $pdo->exec('ALTER TABLE bm_fechamentos ADD COLUMN alim DOUBLE NULL');
+    }
+    $ok = true;
 }
 
 function colunas_tabela(PDO $pdo, $driver, $tabela)

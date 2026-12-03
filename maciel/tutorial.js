@@ -35,6 +35,7 @@ const TUT_TOPICOS = [
   { id: 'glossario', mod: 'ini', aba: 'tutorial', titulo: 'Palavras usadas no sistema (glossário)', novo: '2026-11-17',
     resumo: 'O significado, em linguagem simples, das palavras que aparecem nas telas.',
     termos: [
+      ['Alimentação', 'Valor por pessoa por dia de efetivo lançado (seg a qui e sábado R$ 22,50; sexta R$ 28,40). Aparece no relatório de efetivo e é descontado sozinho no BM. A GLOBO AÇOS não tem.'],
       ['E-mail de envio (SMTP)', 'A caixa de e-mail real do domínio (ex.: rdo@mtecengenharia.net) que o sistema usa para mandar o RDO e os avisos. Sem ela os e-mails podem ser barrados pelas empresas.'],
       ['BM manual', 'Forma de medição em que o avanço de cada atividade é digitado no Boletim, sem vir dos lançamentos de produção.'],
       ['Data de referência', 'O "hoje" do sistema. Os cálculos de previsto, atraso e ritmo usam essa data. Fica no topo da tela.'],
@@ -352,9 +353,10 @@ const TUT_TOPICOS = [
     ],
     dica: 'Equipamento mensal com responsável aparece como "locação mensal" no BM; o uso diário dele não é cobrado em duplicidade.' },
 
-  { id: 'bm', mod: 'fin', aba: 'bm', titulo: 'Medição (BM)',
+  { id: 'bm', mod: 'fin', aba: 'bm', titulo: 'Medição (BM)', novo: '2026-12-03',
     resumo: 'O boletim de medição de cada empresa: catálogo de atividades, quantidades, valores e descontos.',
     passos: [
+      { t: 'Alimentação nos descontos: o BM desconta sozinho a alimentação do efetivo lançado em Gestão › Pessoal no período do BM (R$ 22,50 por pessoa de segunda a quinta e no sábado; R$ 28,40 na sexta). A GLOBO AÇOS não tem esse desconto. Ao fechar o BM, o valor fica congelado; BMs fechados antes desta regra continuam sem alimentação.' },
       { t: 'Transferir saldo para outra empresa (Períodos e deduções, só o administrador da obra): depois do último BM fechado, o saldo do catálogo de uma empresa (contratado menos o que foi medido até esse BM) passa para outra empresa. Marque as atividades (ou Selecionar todas) e a quantidade de cada uma: o padrão é todo o saldo, e dá para passar só uma parte. A transferência aparece em "Descontos e aditivos" das duas empresas; clique na linha para ver as atividades e os valores. Ela não desconta do BM.', alvo: '[data-bm-transf]', aba: 'bm', novo: '2026-11-27' },
       { t: 'Na empresa que recebe, a atividade IGUAL (mesmo código, ex.: 3.1.1-01, e mesma unidade) ganha a quantidade e o valor SOMADOS, no preço dela; a atividade que ela não tem entra como atividade NOVA com o mesmo código (ex.: CMM-3.3.7-01). Na empresa que cede, a quantidade e o valor saem do catálogo. Assim Lançamentos, Planejamento e Dashboard cliente contam a atividade uma vez só, e o plano que apontava para a atividade da empresa que cedeu passa para a que recebeu. O que já foi medido nos BMs não muda.', aba: 'bm', novo: '2026-12-01' },
       { t: 'No BM baixado, em "Descontos e valor a faturar", o sinal de contrato e o total de equipamentos e abastecimento aparecem em negrito; logo abaixo do total, uma sublinha por máquina (plataformas marcadas como plataforma) com os dias de uso ou a locação mensal + o abastecimento dela. No "Detalhe por máquina", cada máquina começa com o valor do equipamento no período (valor mensal ou diária do cadastro) e a tabela termina com o TOTAL GERAL.', alvo: '[data-bm-imprimir]', aba: 'bm', novo: '2026-11-28' },
@@ -404,12 +406,14 @@ const TUT_TOPICOS = [
       { t: '"Relatório de impactos" traz o ranking por setor e por empresa, em dias úteis do período.', alvo: '#btnRelImp' },
     ] },
 
-  { id: 'dp', mod: 'ges', aba: 'dp', titulo: 'Efetivo (DP)',
+  { id: 'dp', mod: 'ges', aba: 'dp', titulo: 'Efetivo (DP)', novo: '2026-12-03',
     resumo: 'Quantas pessoas trabalharam por dia, empresa e função.',
     passos: [
       { t: 'Escolha a empresa e lance o efetivo de cada dia na tabela.', alvo: '#segDpEmp' },
       { t: 'O resumo consolidado usa o PICO do período por cargo, não a soma dos dias.', alvo: '#dpResumo' },
       { t: '"Relatório de efetivo" gera o PDF.', alvo: '#btnRelDP' },
+      { t: 'Alimentação: o relatório de efetivo mostra o valor da alimentação por empresa. Cada pessoa lançada no dia vale R$ 15,85 + R$ 6,65 (R$ 22,50) de segunda a quinta e no sábado, e R$ 21,75 + R$ 6,65 (R$ 28,40) na sexta. Domingo usa o valor de segunda a quinta. A GLOBO AÇOS não tem alimentação.', alvo: '#btnRelDP' },
+      { t: 'O total da alimentação de cada empresa entra sozinho nos descontos da Medição (BM) do mesmo período. Não lance o almoço como desconto manual, senão ele é descontado duas vezes.' },
     ] },
 
   { id: 'pdf', mod: 'rel', aba: 'painel', titulo: 'Baixar relatórios em PDF',

@@ -6320,11 +6320,32 @@ function bmDesconsideraAbastecimentoMedicao(r) {
 function bmEquipamentosLocados(emp) {
   return bmTab('equipamentos').filter(e => e.cobranca === 'MENSAL' && (e.responsavel || '').toUpperCase() === emp.toUpperCase() && e.valor && e.situacao !== 'DESMOBILIZADO');
 }
+// ALIMENTAÇÃO por pessoa por dia (efetivo lançado em Gestão › Pessoal): seg a qui e sábado R$ 15,85 + R$ 6,65; sexta R$ 21,75 + R$ 6,65.
+// Domingo não foi definido: usa o valor de seg a qui. GLOBO AÇOS não tem alimentação (nem valor nem desconto na medição).
+const ALIM_CAFE = 6.65, ALIM_REFEICAO = 15.85, ALIM_REFEICAO_SEX = 21.75;
+function alimValorDia(d) { return new Date(d + 'T12:00:00').getDay() === 5 ? ALIM_REFEICAO_SEX + ALIM_CAFE : ALIM_REFEICAO + ALIM_CAFE; }
+const alimIsenta = emp => normEmp(emp) === 'GLOBO AÇOS';
+function alimentacaoEmpresa(emp, ini, fim) {
+  const out = { valor: 0, pessoasDia: 0, dias: new Map() };
+  if (!emp || alimIsenta(emp)) return out;
+  const e = normEmp(emp);
+  (T.dp_efetivo || []).forEach(r => {
+    if (!r.data || r.data < ini || r.data > fim || normEmp(r.empresa) !== e) return;
+    const q = Number(r.quantidade) || 0;
+    if (q > 0) out.dias.set(r.data, (out.dias.get(r.data) || 0) + q);
+  });
+  out.dias.forEach((q, d) => { out.pessoasDia += q; out.valor += Math.round(q * alimValorDia(d) * 100) / 100; });
+  out.valor = Math.round(out.valor * 100) / 100;
+  return out;
+}
+
 function bmDeducoes(emp, p, medido = 0) {
-  let equip, comb, litros, usos = null, mensalEquip = 0, eqMensList = [], usosIgnoradosAbast = 0, usosIgnoradosLocacao = 0;
+  let equip, comb, litros, usos = null, mensalEquip = 0, eqMensList = [], usosIgnoradosAbast = 0, usosIgnoradosLocacao = 0, alim = 0, alimPessoas = null;
   if (p.fechado && p.fech) {
-    equip = p.fech.equip || 0; comb = p.fech.comb || 0; litros = p.fech.litros || 0;
+    equip = p.fech.equip || 0; comb = p.fech.comb || 0; litros = p.fech.litros || 0; alim = p.fech.alim || 0;   // BM fechado antes da regra de alimentação: 0
   } else {
+    const al = alimentacaoEmpresa(emp, p.ini, p.fim);
+    alim = al.valor; alimPessoas = al.pessoasDia;
     const rt0 = ratear(bmTab('usos').filter(u => u.data && u.data >= p.ini && u.data <= p.fim)).filter(r => r.empAjust === emp);
     usosIgnoradosAbast = rt0.filter(bmDesconsideraAbastecimentoMedicao).length;
     const locados = new Set(bmEquipamentosLocados(emp).map(e => ganNorm(e.equipamento)));
@@ -6350,9 +6371,10 @@ function bmDeducoes(emp, p, medido = 0) {
   const total = {};
   BM_CONTRATOS.forEach(c => {
     const descontoSinal = c === 'RÓTULA' ? sinalAuto : 0;
-    total[c] = descontoSinal + (c === BM_DESCONTA_EQUIP ? equip + comb : 0) + soma0(manuais.filter(d => d.contrato === c || d.contrato === 'AMBOS'), d => bmValorDeducao(d, medido));
+    total[c] = descontoSinal + (c === BM_DESCONTA_EQUIP ? equip + comb + alim : 0) + soma0(manuais.filter(d => d.contrato === c || d.contrato === 'AMBOS'), d => bmValorDeducao(d, medido));
   });
-  return { equip, comb, litros, manuais: manuais.filter(d => d.contrato !== 'QPC'), total, usos, mensalEquip, eqMensList, sinalAuto, sinalPercentual: sinalPerc, sinalManualIgnorado, usosIgnoradosAbast, usosIgnoradosLocacao };
+  const almocoManual = manuais.filter(d => /ALMO|ALIMENT|REFEI|CAFE/.test(ganNorm((d.tipo || '') + ' ' + (d.descricao || '')))).length;   // aviso: alimentação já é automática
+  return { equip, comb, litros, alim, alimPessoas, almocoManual, manuais: manuais.filter(d => d.contrato !== 'QPC'), total, usos, mensalEquip, eqMensList, sinalAuto, sinalPercentual: sinalPerc, sinalManualIgnorado, usosIgnoradosAbast, usosIgnoradosLocacao };
 }
 
 // BM fechado: valores congelados. BM aberto: dados vivos; o que foi corrigido em datas de períodos já fechados
@@ -6451,6 +6473,7 @@ function bmImprimir(r, emp, p) {
     if (_dailyEquip + dd.comb > 0) linhasDesc += `<tr><td>(−) Equipamentos${dd.comb ? ' + Combustível' : ''}</td><td class="n">${rs(-(_dailyEquip + dd.comb))}</td></tr>`;
     if (dd.mensalEquip) { const _m = bmMesesCobrados(p.ini, p.fim); dd.eqMensList.forEach(e => { linhasDesc += `<tr><td>(−) ${esc(e.equipamento)} — locação mensal (${_m}×)</td><td class="n">${rs(-(e.valor * _m))}</td></tr>`; }); }
   }
+  if (dd.alim) linhasDesc += `<tr class="bm-desc-tot"><td><b>(−) Alimentação</b> <span class="sub">${dd.alimPessoas != null ? nf(dd.alimPessoas, 0) + ' pessoas·dia do efetivo · ' : 'valor do fechamento · '}seg a qui e sáb R$ 22,50 · sex R$ 28,40 por pessoa</span></td><td class="n"><b>${rs(-dd.alim)}</b></td></tr>`;
   dd.manuais.forEach(d => {
     const v = bmValorDeducao(d, tot.per), pct = d.percentual != null && d.percentual !== '';
     linhasDesc += `<tr><td>(−) ${esc(cap(d.tipo || 'Outros'))}${d.descricao ? ': ' + esc(d.descricao.replace(/^\[planilha\]\s*/, '')) : ''}${pct ? ' (' + nf(d.percentual, 1) + '% do medido)' : ''}</td><td class="n">${rs(-v)}</td></tr>`;
@@ -6474,7 +6497,7 @@ function bmImprimir(r, emp, p) {
       ${card('Contrato RÓTULA × ' + esc(emp), rs(tot.contrato), 'valor total contratado da empresa terceirizada', 'az')}
       ${card('Medição do BM' + p.n, rs(tot.per), pc(tot.pctPer) + ' do contrato neste período', 'nd')}
       ${card('Saldo a medir', rs(Math.max(0, tot.contrato - tot.acum - bmTransfTotal(emp))), 'contrato − medido acumulado' + (bmTransfTotal(emp) ? ' − ' + rs(bmTransfTotal(emp)) + ' transferido' : '') + ' · ' + pc(tot.contrato ? Math.max(0, tot.contrato - tot.acum - bmTransfTotal(emp)) / tot.contrato : 0) + ' do contrato', 'nd')}
-      ${card('Descontos', rs(dd.total[R]), `sinal ${rs(dd.sinalAuto)}${dd.manuais.length ? ' + ' + dd.manuais.length + ' lançamento(s)' : ''}${dd.equip + dd.comb ? ' + equipamentos' : ''}`, 'am')}
+      ${card('Descontos', rs(dd.total[R]), `sinal ${rs(dd.sinalAuto)}${dd.manuais.length ? ' + ' + dd.manuais.length + ' lançamento(s)' : ''}${dd.equip + dd.comb ? ' + equipamentos' : ''}${dd.alim ? ' + alimentação' : ''}`, 'am')}
       ${card('Valor a faturar pela ' + esc(emp), rs(fat), 'medição − descontos', 'vd')}
     </div>
     <h2>Medição por item e atividade — ${esc(emp)}</h2>
@@ -6572,7 +6595,7 @@ function renderBMBoletim(box) {
     bmTile('Já medido (BMs anteriores)', rs(tot.ant), anteriores.length ? anteriores.map(x => 'BM' + x.n).join(' + ') + ' · já pago' : 'nenhum BM anterior', 'var(--fg3)') +
     bmTile(`Medição do BM${p.n}`, rs(tot.per), `acumulado − já medido · ${pc(tot.pctPer)} do contrato`, 'var(--acento)') +
     bmTile('Saldo a medir', rs(Math.max(0, tot.contrato - tot.acum - bmTransfTotal(emp))), `contrato − medido acumulado${bmTransfTotal(emp) ? ' − ' + rs(bmTransfTotal(emp)) + ' transferido para outra empresa' : ''} · ${pc(tot.contrato ? Math.max(0, tot.contrato - tot.acum - bmTransfTotal(emp)) / tot.contrato : 0)} do contrato`, 'var(--fg)') +
-    bmTile('Descontos', rs(r.ded.total[R]), `sinal ${rs(r.ded.sinalAuto)}${r.ded.manuais.length ? ' + ' + r.ded.manuais.length + ' lançamento(s)' : ''}${r.ded.equip + r.ded.comb ? ' + equipamentos' : ''}`, 'var(--vermelho)') +
+    bmTile('Descontos', rs(r.ded.total[R]), `sinal ${rs(r.ded.sinalAuto)}${r.ded.manuais.length ? ' + ' + r.ded.manuais.length + ' lançamento(s)' : ''}${r.ded.equip + r.ded.comb ? ' + equipamentos' : ''}${r.ded.alim ? ' + alimentação' : ''}`, 'var(--vermelho)') +
     bmTile('Valor a faturar', rs(r.faturar[R]), 'medição − descontos', 'var(--verde)') + '</div></details>';
 
   const alertas = [];
@@ -6616,7 +6639,7 @@ function renderBMBoletim(box) {
   };
   h += `<div class="bloco"><div class="bloco-cab"><h2>Descontos e valor a faturar — BM${p.n}</h2>
       <div class="acoes"><button class="btn primario" data-novo="bm_deducoes" data-preset='${esc(JSON.stringify({ empresa: emp, bm: p.n, data: p.fim, contrato: R }))}'>+ Desconto</button></div></div>
-    <p class="nota">O sinal de contrato entra automaticamente como ${nf(dd.sinalPercentual, 1)}% do valor medido neste BM; o % é editável na própria linha de sinal (e em Períodos e deduções) e fica registrado na lista de descontos do BM. Equipamento emprestado da Rótula, faturamento direto, diesel, medição antecipada e almoço podem continuar sendo lançados como descontos manuais. Lançamentos de "Uso de equipamentos" no período também entram sozinhos.</p>
+    <p class="nota">O sinal de contrato entra automaticamente como ${nf(dd.sinalPercentual, 1)}% do valor medido neste BM; o % é editável na própria linha de sinal (e em Períodos e deduções) e fica registrado na lista de descontos do BM. Equipamento emprestado da Rótula, faturamento direto, diesel e medição antecipada podem continuar sendo lançados como descontos manuais. Lançamentos de "Uso de equipamentos" no período e a alimentação do efetivo (exceto GLOBO AÇOS) também entram sozinhos.</p>
     <div class="tabela-rolagem"><table><thead><tr><th>Descrição</th><th class="n">RÓTULA</th></tr></thead><tbody>
     <tr><td>Acumulado da produção${p.fechado ? '' : ' (até ' + fdA(p.fim) + ')'}</td><td class="n">${rs(tot.acum)}</td></tr>
     <tr><td>(−) Já medido em BMs anteriores${anteriores.length ? ' <span class="nota">' + anteriores.map(x => 'BM' + x.n).join(' + ') + '</span>' : ''}</td><td class="n">${rs(tot.ant)}</td></tr>
@@ -6625,10 +6648,12 @@ function renderBMBoletim(box) {
     (dd.equip - dd.mensalEquip > 0 ? `<tr><td>(−) Equipamentos <span class="nota">${dd.usos == null ? 'valor do fechamento' : dd.usos + ' lançamento(s) em Equipamentos, de ' + (p.ini === '0000-01-01' ? 'início da obra' : fdA(p.ini)) + ' a ' + fdA(p.fim)}</span></td><td class="n">${rs(-(dd.equip - dd.mensalEquip))}</td></tr>` : '') +
     (dd.mensalEquip ? dd.eqMensList.map(e => `<tr><td>(−) ${esc(e.equipamento)} — locação mensal <span class="nota" title="Cada mês de locação é cobrado uma só vez, no BM em que o mês começa">${bmMesesCobrados(p.ini, p.fim)}× ${rs2(e.valor)} · responsável ${esc(e.responsavel)}</span></td><td class="n">${rs(-(e.valor * bmMesesCobrados(p.ini, p.fim)))}</td></tr>`).join('') : '') +
     (dd.comb ? `<tr><td>(−) Combustível <span class="nota">${nf(dd.litros, 1)} L</span></td><td class="n">${rs(-dd.comb)}</td></tr>` : '') +
+    (dd.alim ? `<tr><td>(−) Alimentação <span class="nota">${dd.alimPessoas != null ? nf(dd.alimPessoas, 0) + ' pessoas·dia lançadas no efetivo (Gestão › Pessoal), de ' + (p.ini === '0000-01-01' ? 'início da obra' : fdA(p.ini)) + ' a ' + fdA(p.fim) : 'valor do fechamento'} · seg a qui e sáb R$ 15,85 + R$ 6,65 · sex R$ 21,75 + R$ 6,65 por pessoa</span></td><td class="n">${rs(-dd.alim)}</td></tr>` : '') +
+    (dd.almocoManual && dd.alim ? `<tr><td class="nota">Atenção: ${dd.almocoManual} desconto(s) manual(is) de almoço/alimentação neste BM <span class="nota">a alimentação já é descontada automaticamente pelo efetivo; exclua o lançamento manual para não descontar duas vezes</span></td><td class="n">—</td></tr>` : '') +
     (dd.usosIgnoradosLocacao ? `<tr><td class="nota">Uso de equipamento locado desconsiderado <span class="nota">${dd.usosIgnoradosLocacao} lançamento(s) de equipamento com locação mensal já descontada — só o uso diário dos demais equipamentos soma</span></td><td class="n">—</td></tr>` : '') +
     (dd.usosIgnoradosAbast ? `<tr><td class="nota">Abastecimento de SANY desconsiderado na medição <span class="nota">mantida apenas a diária/custo do equipamento</span></td><td class="n">—</td></tr>` : '') +
     (dd.sinalManualIgnorado ? `<tr><td class="nota">Sinal de contrato com valor fixo (sem %) ignorado para evitar duplicidade <span class="nota">o sistema já aplica ${nf(dd.sinalPercentual, 1)}% do medido; para mudar, edite o % na linha de sinal</span></td><td class="n">—</td></tr>` : '') +
-    (dd.manuais.length ? dd.manuais.map(linhaDesc).join('') : (!dd.sinalAuto && !(dd.equip - dd.mensalEquip) && !dd.mensalEquip && !dd.comb && !dd.sinalManualIgnorado ? '<tr><td class="vazio" colspan="2">Nenhum desconto lançado neste BM. Use "+ Desconto".</td></tr>' : '')) +
+    (dd.manuais.length ? dd.manuais.map(linhaDesc).join('') : (!dd.sinalAuto && !(dd.equip - dd.mensalEquip) && !dd.mensalEquip && !dd.comb && !dd.alim && !dd.sinalManualIgnorado ? '<tr><td class="vazio" colspan="2">Nenhum desconto lançado neste BM. Use "+ Desconto".</td></tr>' : '')) +
     `</tbody><tfoot><tr><td><b>Valor a faturar</b></td><td class="n"><b>${rs(r.faturar[R])}</b></td></tr></tfoot></table></div></div>`;
   box.innerHTML = h;
   box.querySelectorAll('[data-bm-manual]').forEach(inp => inp.addEventListener('change', async () => {
@@ -6861,7 +6886,7 @@ async function fecharBM() {
   const its = bmItens(emp, p.fim), d = bmDeducoes(emp, p);
   const atividades = its.flatMap(it => it.ats.map(x => ({ codigo: x.a.codigo, item: it.item, realizado: x.real, qtd: x.a.qtd, peso: x.a.peso, valor_qpc: it.valor['QPC'], valor_rotula: it.valor['RÓTULA'] })));
   try {
-    await postar(API + 'bm/fechar', { empresa: emp, bm: p.n, fechado_em: hoje(), competencia, equip: d.equip, comb: d.comb, litros: d.litros, atividades });
+    await postar(API + 'bm/fechar', { empresa: emp, bm: p.n, fechado_em: hoje(), competencia, equip: d.equip, comb: d.comb, litros: d.litros, alim: d.alim, atividades });
     await carregar();
     toast(`BM${p.n} fechado: valores congelados`);
   } catch (err) { toast(err.message, true); renderBM(); }
@@ -7878,12 +7903,26 @@ function baixarRelDP(ini, fim, empFiltro = []) {
   const totalGeral = soma0(linhas, r => r.quantidade || 0);
   const totalDias = new Set(linhas.filter(r => r.quantidade > 0).map(r => r.data)).size;
   const empsComDados = empsRel.filter(e => (porEmp.get(e)?.funcoes?.size || 0) > 0);
+  // Alimentação por empresa (GLOBO AÇOS não tem): pessoas do dia × valor do dia (seg a qui e sáb R$ 22,50; sex R$ 28,40)
+  const alimEmp = new Map(empsComDados.map(e => [e, alimentacaoEmpresa(e, ini, fim)]));
+  const alimTotal = Math.round(soma0([...alimEmp.values()], a => a.valor) * 100) / 100;
+  const alimTab = (() => {
+    const rows = empsComDados.map(e => {
+      const a = alimEmp.get(e);
+      if (alimIsenta(e)) return `<tr><td>${esc(e)}</td><td class="n" colspan="4"><i>sem alimentação (não entra no valor nem no desconto da medição)</i></td></tr>`;
+      let pNorm = 0, pSex = 0, vNorm = 0, vSex = 0;
+      a.dias.forEach((q, d) => { const v = Math.round(q * alimValorDia(d) * 100) / 100; if (new Date(d + 'T12:00:00').getDay() === 5) { pSex += q; vSex += v; } else { pNorm += q; vNorm += v; } });
+      return `<tr><td>${esc(e)}</td><td class="n">${nf(pNorm, 0)} · ${rs2(vNorm)}</td><td class="n">${nf(pSex, 0)} · ${rs2(vSex)}</td><td class="n">${nf(a.pessoasDia, 0)}</td><td class="n"><b>${rs2(a.valor)}</b></td></tr>`;
+    }).join('');
+    return `<h2>Alimentação por empresa</h2><table><thead><tr><th>Empresa</th><th class="n">Seg a qui, sáb e dom (R$ 15,85 + R$ 6,65) · pessoas · valor</th><th class="n">Sexta (R$ 21,75 + R$ 6,65) · pessoas · valor</th><th class="n">Pessoas·dia</th><th class="n">Valor total</th></tr></thead><tbody>${rows || '<tr><td colspan="5">Sem lançamentos no período.</td></tr>'}</tbody><tfoot><tr class="totrow"><th colspan="4">TOTAL DA ALIMENTAÇÃO</th><td class="n">${rs2(alimTotal)}</td></tr></tfoot></table><p class="sub">Valor por pessoa por dia de efetivo lançado. O total de cada empresa entra sozinho nos descontos da Medição (BM) do período. GLOBO AÇOS não tem alimentação. Domingo usa o valor de seg a qui.</p>`;
+  })();
   // KPI cards
   const cardsHtml = `<div class="cards">
     <div class="card"><span class="val">${empsComDados.length}</span><span class="lbl">Empresas</span></div>
     <div class="card"><span class="val">${nf(totalGeral,0)}</span><span class="lbl">Total pessoas·dia</span></div>
     <div class="card"><span class="val">${totalDias}</span><span class="lbl">Dias com lançamento</span></div>
     <div class="card"><span class="val">${totalGeral && totalDias ? nf(totalGeral/totalDias,1) : '—'}</span><span class="lbl">Média diária</span></div>
+    <div class="card"><span class="val">${rs2(alimTotal)}</span><span class="lbl">Alimentação (sem GLOBO AÇOS)</span></div>
   </div>`;
   // Tabela por empresa
   let tabelasEmp = '';
@@ -7891,6 +7930,9 @@ function baixarRelDP(ini, fim, empFiltro = []) {
     const o = porEmp.get(emp);
     if (!o || !o.funcoes.size) continue;
     const funcs = [...o.funcoes].sort((a,b)=>a.localeCompare(b));
+    const temAlim = !alimIsenta(emp), aE = alimEmp.get(emp) || { dias: new Map(), valor: 0 };
+    const alimDia = d => { const q = aE.dias.get(d) || 0; return q ? Math.round(q * alimValorDia(d) * 100) / 100 : 0; };
+    let semAlim = 0;
     let semAcum = Array(funcs.length + 1).fill(0);
     let semIni = null;
     const rows = [];
@@ -7903,22 +7945,23 @@ function baixarRelDP(ini, fim, empFiltro = []) {
         return `<td class="n">${v || ''}</td>`;
       });
       const totDia = funcs.reduce((s, f) => s + (o.dias.get(`${d}|${f}`) || 0), 0);
-      rows.push(`<tr><td><b>${fdA(d)}</b></td><td class="sub">${esc(ds)}</td>${cells.join('')}<td class="n"><b>${totDia || ''}</b></td></tr>`);
+      const vAl = temAlim ? alimDia(d) : 0; semAlim += vAl;
+      rows.push(`<tr><td><b>${fdA(d)}</b></td><td class="sub">${esc(ds)}</td>${cells.join('')}<td class="n"><b>${totDia || ''}</b></td>${temAlim ? `<td class="n">${vAl ? rs2(vAl) : ''}</td>` : ''}</tr>`);
       const isUltimoDaSemana = ds === 'Sáb' || ds === 'Dom' || idx === datas.length - 1;
       if (isUltimoDaSemana && semIni !== null) {
         const semFim = d;
         const semCells = funcs.map((f, fi) => `<td class="n">${semAcum[fi] || ''}</td>`);
-        rows.push(`<tr class="semrow"><td colspan="2"><i>Subtotal semana ${fdA(semIni)}–${fdA(semFim)}</i></td>${semCells.join('')}<td class="n"><b>${semAcum[funcs.length] || ''}</b></td></tr>`);
-        semAcum = Array(funcs.length + 1).fill(0);
+        rows.push(`<tr class="semrow"><td colspan="2"><i>Subtotal semana ${fdA(semIni)}–${fdA(semFim)}</i></td>${semCells.join('')}<td class="n"><b>${semAcum[funcs.length] || ''}</b></td>${temAlim ? `<td class="n"><b>${semAlim ? rs2(semAlim) : ''}</b></td>` : ''}</tr>`);
+        semAcum = Array(funcs.length + 1).fill(0); semAlim = 0;
         semIni = null;
       }
       if (semIni === null && ds !== 'Dom') semIni = d;
     });
     const totFuncs = funcs.map(f => soma0(linhas.filter(r => normEmp(r.empresa) === emp && String(r.funcao || '').trim().toUpperCase() === f), r => r.quantidade || 0));
     const totGEmp = soma0(totFuncs, v => v);
-    const totRow = `<tr class="totrow"><th colspan="2">TOTAL ${esc(emp)}</th>${totFuncs.map(v => `<td class="n">${nf(v,0)}</td>`).join('')}<td class="n">${nf(totGEmp,0)}</td></tr>`;
-    tabelasEmp += `<h2>${esc(emp)}</h2>
-    <table><thead><tr class="emp-head"><th>Data</th><th>Dia</th>${funcs.map(f => `<th class="n">${esc(cap(f))}</th>`).join('')}<th class="n">Total</th></tr></thead>
+    const totRow = `<tr class="totrow"><th colspan="2">TOTAL ${esc(emp)}</th>${totFuncs.map(v => `<td class="n">${nf(v,0)}</td>`).join('')}<td class="n">${nf(totGEmp,0)}</td>${temAlim ? `<td class="n">${rs2(aE.valor)}</td>` : ''}</tr>`;
+    tabelasEmp += `<h2>${esc(emp)}${temAlim ? ` · alimentação ${rs2(aE.valor)}` : ' · sem alimentação'}</h2>
+    <table><thead><tr class="emp-head"><th>Data</th><th>Dia</th>${funcs.map(f => `<th class="n">${esc(cap(f))}</th>`).join('')}<th class="n">Total</th>${temAlim ? '<th class="n">Alimentação (R$)</th>' : ''}</tr></thead>
     <tbody>${rows.join('')}</tbody><tfoot>${totRow}</tfoot></table>`;
   }
   // Tabela resumo consolidado
@@ -7945,6 +7988,7 @@ function baixarRelDP(ini, fim, empFiltro = []) {
   <p class="sub">Período: ${fdA(ini)} a ${fdA(fim)} · Empresas: ${empsComDados.length ? esc(empsComDados.join(', ')) : 'Nenhuma'} · Gerado em ${new Date().toLocaleString('pt-BR')}</p>
   <div class="no-print"><button onclick="window.print()">🖨️ Imprimir / Salvar PDF</button></div>
   ${cardsHtml}
+  ${alimTab}
   ${resumoHtml}
   ${tabelasEmp || '<p>Nenhum lançamento no período para as empresas selecionadas.</p>'}
   </body></html>`;

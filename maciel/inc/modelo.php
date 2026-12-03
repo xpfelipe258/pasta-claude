@@ -70,7 +70,7 @@ function linhas_tabela($nome, $campos)
     foreach (q("SELECT * FROM $nome ORDER BY id")->fetchAll() as $r) {
         $item = ['linha' => (int)$r['id']];
         foreach ($campos as $campo => $tipo) {
-            $v = $r[$campo];
+            $v = $r[$campo] ?? null;
             $item[$campo] = $tipo === 'num' ? numero($v) : ($v === '' ? null : nome_servico_padrao($v));
         }
         $out[] = $item;
@@ -108,6 +108,7 @@ function bm_limpar_cortes_importados()
 
 function montar_modelo()
 {
+    try { garantir_coluna_bm_alim(); } catch (Throwable $e) { }
     try { bm_limpar_cortes_importados(); } catch (Throwable $e) { }
     try { bm_copias_completar_servicos(); } catch (Throwable $e) { }
     $empresas = [];
