@@ -410,7 +410,7 @@ const TUT_TOPICOS = [
     resumo: 'Quantas pessoas trabalharam por dia, empresa e função.',
     passos: [
       { t: 'Escolha a empresa e lance o efetivo de cada dia na tabela.', alvo: '#segDpEmp' },
-      { t: 'O resumo consolidado usa o PICO do período por cargo, não a soma dos dias.', alvo: '#dpResumo' },
+      { t: 'O resumo consolidado usa o PICO do período por cargo, não a soma dos dias. No relatório, os cargos ficam nas linhas e as empresas nas colunas.', alvo: '#dpResumo' },
       { t: '"Relatório de efetivo" gera o PDF.', alvo: '#btnRelDP' },
       { t: 'Alimentação: o relatório de efetivo mostra o valor da alimentação por empresa. Cada pessoa lançada no dia vale R$ 15,85 + R$ 6,65 (R$ 22,50) de segunda a quinta e no sábado, e R$ 21,75 + R$ 6,65 (R$ 28,40) na sexta. Domingo usa o valor de segunda a quinta. A GLOBO AÇOS não tem alimentação.', alvo: '#btnRelDP' },
       { t: 'O total da alimentação de cada empresa entra sozinho nos descontos da Medição (BM) do mesmo período. Não lance o almoço como desconto manual, senão ele é descontado duas vezes.' },

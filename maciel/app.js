@@ -7975,14 +7975,14 @@ function baixarRelDP(ini, fim, empFiltro = []) {
     });
     return Math.max(0, ...porDia.values());
   };
-  const resumoRows = empsRel.map(emp => {
-    const picos = funcGlobal.map(f => picoFuncao(emp, f));
-    const totEmp = picos.reduce((a, b) => a + b, 0);
-    return totEmp ? `<tr><td>${esc(emp)}</td>${picos.map(v => `<td class="n">${v || ''}</td>`).join('')}<td class="n"><b>${nf(totEmp,0)}</b></td></tr>` : '';
-  }).filter(Boolean).join('');
+  // Resumo transposto: cargos nas linhas, empresas nas colunas (não estende a tabela para o lado quando há muitos cargos)
+  const empsResumo = empsRel.filter(emp => funcGlobal.some(f => picoFuncao(emp, f) > 0));
+  const picoMat = funcGlobal.map(f => empsResumo.map(emp => picoFuncao(emp, f)));
   const picosGeral = funcGlobal.map(f => picoFuncao('', f));
-  const resumoFoot = `<tfoot><tr class="totrow"><th>TOTAL GERAL</th>${picosGeral.map(v => `<td class="n">${nf(v,0)}</td>`).join('')}<td class="n">${nf(picosGeral.reduce((a, b) => a + b, 0),0)}</td></tr></tfoot>`;
-  const resumoHtml = `<h2>Resumo consolidado por empresa — pico por cargo</h2><table><thead><tr><th>Empresa</th>${funcGlobal.map(f => `<th class="n">${esc(cap(f))}</th>`).join('')}<th class="n">Total</th></tr></thead><tbody>${resumoRows || '<tr><td colspan="'+(funcGlobal.length+2)+'">Sem lançamentos no período.</td></tr>'}</tbody>${funcGlobal.length ? resumoFoot : ''}</table><p class="sub">Cada cargo mostra o maior efetivo lançado em um único dia do período; o total é a soma dos picos dos cargos.</p>`;
+  const resumoRows = funcGlobal.map((f, i) => `<tr><td>${esc(cap(f))}</td>${picoMat[i].map(v => `<td class="n">${v || ''}</td>`).join('')}<td class="n"><b>${nf(picosGeral[i],0)}</b></td></tr>`).join('');
+  const totEmpResumo = empsResumo.map((_, j) => picoMat.reduce((a, l) => a + l[j], 0));
+  const resumoFoot = `<tfoot><tr class="totrow"><th>TOTAL</th>${totEmpResumo.map(v => `<td class="n">${nf(v,0)}</td>`).join('')}<td class="n">${nf(picosGeral.reduce((a, b) => a + b, 0),0)}</td></tr></tfoot>`;
+  const resumoHtml = `<h2>Resumo consolidado por empresa — pico por cargo</h2><table><thead><tr><th>Cargo</th>${empsResumo.map(e => `<th class="n">${esc(e)}</th>`).join('')}<th class="n">Total geral</th></tr></thead><tbody>${resumoRows || '<tr><td colspan="'+(empsResumo.length+2)+'">Sem lançamentos no período.</td></tr>'}</tbody>${funcGlobal.length ? resumoFoot : ''}</table><p class="sub">Cada célula mostra o maior efetivo do cargo lançado em um único dia do período. A linha TOTAL de cada empresa é a soma dos picos dos cargos. O total geral do cargo é o maior efetivo do cargo somando todas as empresas no mesmo dia.</p>`;
   const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Efetivo ${ini} a ${fim}</title>${css}</head><body>
   <h1>Relatório de Efetivo — ${esc(obra)}</h1>
   <p class="sub">Período: ${fdA(ini)} a ${fdA(fim)} · Empresas: ${empsComDados.length ? esc(empsComDados.join(', ')) : 'Nenhuma'} · Gerado em ${new Date().toLocaleString('pt-BR')}</p>
