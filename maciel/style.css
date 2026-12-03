@@ -2209,3 +2209,4 @@ tr.sol-det table { margin: 6px 0 10px; }
 .m3d-sol-barra i { display: block; height: 100%; background: #16a34a; }
 .m3d-sol-cam { display: flex; gap: 5px; align-items: center; }
 :root[data-theme="dark"] .m3d-sol, :root[data-theme="space"] .m3d-sol, :root[data-theme="grafite"] .m3d-sol { background: rgba(37, 99, 235, .14); color: inherit; }
+.sol-itens td.sol-neg, #solCat td.sol-neg { color: #b91c1c; font-weight: 700; }

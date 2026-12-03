@@ -253,7 +253,7 @@ function solEdicaoHtml() {
         <td>${ro ? esc(x.obs || '') : `<input class="sol-in" data-sol-campo="obs" value="${esc(x.obs || '')}" maxlength="300">`}</td>
         <td>${ro ? '' : `<button type="button" class="btn sol-x" data-sol="rem" title="Tirar da solicitação">✕</button>`}</td></tr>`).join('')}
       </tbody></table></div>` : '<p class="vazio">Nenhum item ainda. Adicione pelo catálogo abaixo ou por mapeamento no 3D.</p>'}</div>`;
-  if (fixadores) h += `<p class="nota">Recebido = total que chegou. Saldo = planejado menos recebido (falta chegar). Saldo disponível = recebido menos consumido/montado, conforme Suprimentos. Informe a quantidade em Solicitação. O pedido não baixa nem reserva estoque. ${esc(SOL.posicaoErro || '')}</p>`;
+  if (fixadores) h += `<p class="nota">Planejado e recebido vêm de Suprimentos (Materiais e Remessas). Utilizado = consumo físico lançado ou, sem ele, a baixa automática pela produção. Saldo = planejado − recebido (negativo = chegou acima do planejado). Saldo disponível = recebido − utilizado. Informe a quantidade em Solicitação. O pedido não baixa nem reserva estoque. ${esc(SOL.posicaoErro || '')}</p>`;
   if (!ro) h += solCatalogoHtml();
   return h;
 }
@@ -265,7 +265,7 @@ function solPesoTxt(s) {
 }
 
 // ---------------------------------------------------------------- documento PDF da solicitação (o mesmo gerador usado no anexo do Redmine)
-const solPdfTexto = v => String(v ?? '').replace(/\r\n/g, '\n').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/[–—]/g, '-').replace(/\u00a0/g, ' ');
+const solPdfTexto = v => String(v ?? '').replace(/\r\n/g, '\n').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/[–—−]/g, '-').replace(/\u00a0/g, ' ');
 function solPdfNome(documento) { return String(documento.arquivo || (documento.solicitacao.codigo + '.pdf')).replace(/[^a-zA-Z0-9_.-]/g, '_'); }
 const solTagRelatorio = v => String(v || '').trim().toUpperCase();
 const solUnRelatorio = v => { const s = String(v || 'un').trim().toLowerCase(); return /^(?:un|und|unid|unidade|unidades|pç|pc|peça|peca)s?\.?$/.test(s) ? 'un' : /^(?:m²|m2)$/.test(s) ? 'm2' : s; };
@@ -308,17 +308,20 @@ function solDadosRelatorio(documento, posicao = documento.posicao || {}) {
     const material = materiais.get(solTagRelatorio(it.tag));
     const vinculado = !!material && (!material.un || solUnRelatorio(material.un) === solUnRelatorio(it.un));
     const plan = vinculado ? solQtdRelatorio(material.plan) : null, recebido = vinculado ? solQtdRelatorio(material.chegou) : null;
-    const saldo = vinculado ? solQtdRelatorio(material.saldo) : null;
+    const saldoAntigo = vinculado ? solQtdRelatorio(material.saldo) : null;
+    // Documento registrado antes do campo "utilizado": deduz pelo saldo gravado (saldo = recebido − utilizado).
+    const utilizado = vinculado ? solQtdRelatorio(material.utilizado) ?? (recebido !== null && saldoAntigo !== null ? recebido - saldoAntigo : null) : null;
+    const saldo = recebido !== null && utilizado !== null ? recebido - utilizado : saldoAntigo;
     const necessario = null;
-    const falta = plan !== null && recebido !== null ? Math.max(0, plan - recebido) : null;
+    const falta = plan !== null && recebido !== null ? (fixadores ? plan - recebido : Math.max(0, plan - recebido)) : null;
     const qtd = solQtdRelatorio(it.qtd), anterior = historico.get(solTagRelatorio(it.tag) + '|' + solUnRelatorio(it.un));
     const peso = solQtdRelatorio(it.peso_unit);
     const locais = [...new Map([it.local, it.area].map(v => String(v || '').trim()).filter(Boolean).map(v => [v.toLocaleUpperCase('pt-BR'), v])).values()];
-    return { tag: it.tag || '—', nome: solNomeRelatorio(it, material), local: locais.join(' · ') || '—', un: it.un || 'un', plan, necessario, recebido, saldo, falta,
+    return { tag: it.tag || '—', nome: solNomeRelatorio(it, material), local: locais.join(' · ') || '—', un: it.un || 'un', plan, necessario, recebido, utilizado, saldo, falta,
       pedido: qtd, anteriores: posicao.solicitacoes ? (anterior?.qtd || 0) : null,
       apos: falta === null || qtd === null ? null : Math.max(0, falta - qtd),
       peso: peso > 0 && qtd !== null ? peso * qtd : null, obs: it.obs || '', semVinculo: !vinculado,
-      excesso: falta !== null && qtd > falta + .0005, pedidosAnteriores: [...(anterior?.pedidos || [])] };
+      excesso: falta !== null && qtd > Math.max(0, falta) + .0005, pedidosAnteriores: [...(anterior?.pedidos || [])] };
   });
   return { linhas, fixadores, consultado_em: posicao.consultado_em || documento.emitido_em, aviso: posicao.aviso || '',
     peso: linhas.reduce((t, l) => t + (l.peso || 0), 0), semVinculo: linhas.filter(l => l.semVinculo).length,
@@ -332,13 +335,17 @@ async function solConsultarPosicao(documento) {
   // Não altera a aba, o período nem os dados em edição. Só consulta as mesmas fontes das telas.
   const [dados, estoque, frentes, pedidos] = await Promise.all([ler('dados'), ler('estoque-planilha'), ler('frentes-montagem'), solApi('listar')]);
   if (!dados.modelo || !Array.isArray(estoque.materiais) || !Array.isArray(pedidos.solicitacoes)) throw new Error('A posição de materiais está incompleta. Tente atualizar o sistema.');
-  if (dados.obra?.id && Number(dados.obra.id) !== Number(documento.obra.id)) throw new Error('A obra foi alterada durante a consulta. Abra novamente a solicitação.');
+  if (dados.obra?.id && documento.obra?.id && Number(dados.obra.id) !== Number(documento.obra.id)) throw new Error('A obra foi alterada durante a consulta. Abra novamente a solicitação.');
   const anterior = { D, M, T, EP, frentes: window._frentes };
   try {
     D = dados; M = dados.modelo; T = M.tabelas || {}; EP = estoque; window._frentes = frentes;
     const regras = M.estoque_ifc?.regras;
     if (!regras || !frentes.frentes) throw new Error('As regras de estoque ainda não carregaram. Atualize e tente novamente.');
-    const materiais = rsItens(regras).map(m => ({ tag: m.tag, produto: m.produto, material: m.material, plan: m.plan, chegou: m.chegou, saldo: m.saldo }));
+    // Saldo = planejado − recebido (falta chegar). Saldo disponível = recebido − utilizado (consumo físico lançado ou, sem ele, a baixa automática).
+    const materiais = rsItens(regras).map(m => {
+      const chegou = Number(m.chegou) || 0, utilizado = Number(m.consumo) || 0;
+      return { tag: m.tag, produto: m.produto, material: m.material, plan: m.plan, chegou, utilizado, saldo: chegou - utilizado };
+    });
     // Mantém a unidade do cadastro para não comparar metros ou kg com unidades.
     const unidades = new Map((T.materiais || []).map(m => [solTagRelatorio(m.codigo), m.unidade || 'un']));
     materiais.forEach(m => { m.un = unidades.get(solTagRelatorio(m.tag)) || 'un'; });
@@ -365,8 +372,8 @@ function solMontarPdf(documento, opcoes = {}) {
   let y, emTabela = false;
   const cab = continua => { y = relPdfCabecalhoTabela(pdf, { titulo: tipoTitulo, codigo: s.codigo, emissor: opcoes.emissor, logo: opcoes.logo, cores: opcoes.cores, continuacao: continua }) + 5; };
   const colunas = [
-    ['tag', 'TAG', 18], ['nome', 'Descrição do item', fixadores ? 60 : 52], ['local', 'Local', 24], ['un', 'Un.', 9], ...(!fixadores ? [['plan', 'Planejado', 20]] : []), ['recebido', fixadores ? 'Recebido' : 'Na obra\n(recebido)', 20],
-    ...(fixadores ? [['falta', 'Saldo\n(falta chegar)', 22], ['saldo', 'Saldo\ndisponível', 22]] : [['falta', 'Falta\nchegar', 22]]), ['pedido', fixadores ? 'Solicitação' : 'Este\npedido', fixadores ? 22 : 27], ['anteriores', 'Já solicitado\n(anterior)', 22], ['apos', 'Falta após\neste pedido', fixadores ? 24 : 29], ['peso', 'Peso deste\npedido (kg)', 28],
+    ['tag', 'TAG', 18], ['nome', 'Descrição do item', fixadores ? 44 : 52], ['local', 'Local', fixadores ? 18 : 24], ['un', 'Un.', 9], ['plan', 'Planejado', fixadores ? 19 : 20], ['recebido', fixadores ? 'Recebido' : 'Na obra\n(recebido)', fixadores ? 19 : 20],
+    ...(fixadores ? [['utilizado', 'Utilizado', 19], ['falta', 'Saldo\n(plan. − rec.)', 21], ['saldo', 'Saldo disp.\n(rec. − util.)', 22]] : [['falta', 'Falta\nchegar', 22]]), ['pedido', fixadores ? 'Solicitação' : 'Este\npedido', fixadores ? 20 : 27], ['anteriores', 'Já solicitado\n(anterior)', fixadores ? 20 : 22], ['apos', 'Falta após\neste pedido', fixadores ? 20 : 29], ['peso', 'Peso deste\npedido (kg)', fixadores ? 21 : 28],
   ];
   const widths = colunas.map(c => c[2]), pedidoCol = colunas.findIndex(c => c[0] === 'pedido'), saldoCol = colunas.findIndex(c => c[0] === 'saldo'), xs = [margem]; widths.forEach(w => xs.push(xs.at(-1) + w));
   const cabTabela = () => {
@@ -407,7 +414,7 @@ function solMontarPdf(documento, opcoes = {}) {
     if (!conteudo) return; precisa(11); texto(rotulo.toUpperCase(), margem, y, 8, true, azul); y += 4;
     for (const l of quebra(conteudo, largura, 7)) { precisa(4); texto(l, margem, y, 7); y += 3.2; } y += 1.5;
   };
-  secao('Leitura das quantidades', fixadores ? 'Recebido = total que chegou. Saldo = planejado menos recebido (falta chegar, mínimo zero). Saldo disponível = recebido menos consumido/montado, conforme Suprimentos. Solicitação = quantidade informada pelo solicitante, sem cálculo por regras e sem baixar ou reservar estoque. Falta após este pedido = saldo menos solicitação, se entregue.' : 'Na obra = recebido acumulado. Falta chegar = planejado menos recebido (mínimo zero). Falta após este pedido = falta chegar menos este pedido, se ele for entregue.');
+  secao('Leitura das quantidades', fixadores ? 'Planejado e recebido conforme Suprimentos (Materiais e Remessas). Utilizado = consumo físico lançado ou, sem ele, a baixa automática pela produção. Saldo = planejado − recebido (negativo = recebido acima do planejado). Saldo disponível = recebido − utilizado. Solicitação = quantidade informada pelo solicitante, sem cálculo por regras e sem baixar ou reservar estoque. Falta após este pedido = saldo menos solicitação, se entregue.' : 'Na obra = recebido acumulado. Falta chegar = planejado menos recebido (mínimo zero). Falta após este pedido = falta chegar menos este pedido, se ele for entregue.');
   secao('Histórico de solicitações', 'Já solicitado (anterior) soma outras solicitações Criadas e Enviadas da mesma TAG e unidade; exclui este pedido e rascunhos. É histórico, pode conter material já recebido e não foi abatido da falta chegar.');
   if (s.local_entrega) secao('Entrega', s.local_entrega);
   secao('Observações', s.obs || 'Nenhuma observação informada.');
@@ -777,25 +784,25 @@ function solRotuloTipo(s) { return solTipo(s) === 'fixadores' ? 'fixadores' : 'm
 async function solFixAtualizarPosicao() {
   SOL.posicao = null; SOL.posicaoErro = '';
   try {
-    const obra = typeof D !== 'undefined' ? D?.obra : null;
-    if (!obra?.id) throw new Error('Selecione a obra para consultar os saldos.');
-    SOL.posicao = await solConsultarPosicao({ obra });
+    // A ficha da obra (D.obra) não traz o id; a consulta usa a obra aberta na sessão.
+    SOL.posicao = await solConsultarPosicao({ obra: { id: typeof D !== 'undefined' ? D?.obra?.id || 0 : 0 } });
   } catch (e) { SOL.posicaoErro = 'Saldos não consultados: ' + e.message; }
 }
 function solFixPosicao(it) {
   const encontrados = (SOL.posicao?.materiais || []).filter(m => solTagRelatorio(m.tag) === solTagRelatorio(it.tag));
   const m = it.tag && encontrados.length === 1 ? encontrados[0] : null;
-  if (!m || solUnRelatorio(m.un) !== solUnRelatorio(it.un)) return { recebido: null, falta: null, saldo: null };
+  if (!m || solUnRelatorio(m.un) !== solUnRelatorio(it.un)) return { plan: null, recebido: null, utilizado: null, falta: null, saldo: null };
   const recebido = solQtdRelatorio(m.chegou), plan = solQtdRelatorio(m.plan);
-  return { recebido, falta: plan === null || recebido === null ? null : Math.max(0, plan - recebido), saldo: solQtdRelatorio(m.saldo) };
+  const utilizado = solQtdRelatorio(m.utilizado) ?? (recebido !== null && solQtdRelatorio(m.saldo) !== null ? recebido - solQtdRelatorio(m.saldo) : null);
+  return { plan, recebido, utilizado, falta: plan === null || recebido === null ? null : plan - recebido, saldo: recebido === null || utilizado === null ? null : recebido - utilizado };
 }
 function solFixTabela(itens, catalogo) {
   if (!itens.length) return '<p class="vazio">Nenhum fixador nesta lista. Escolha os itens no catálogo ou inclua um item avulso.</p>';
-  const numero = v => v === null ? '—' : nf(v, 3), ro = !SOL.podeEditar;
+  const numero = v => v === null || v === undefined ? '—' : nf(v, 3), ro = !SOL.podeEditar;
   const pedidos = new Map((SOL.atual?.itens || []).map(x => [solChave(x), x.qtd]));
-  return `<div class="tabela-rolagem"><table ${catalogo ? 'id="solCat"' : 'class="sol-itens"'} data-sem-ferramentas data-sem-limite><thead><tr><th>#</th><th>TAG</th><th>Nome</th><th>Recebido</th><th>Saldo</th><th>Saldo disponível</th><th>Solicitação</th><th>Peso unit. (kg)</th><th>Peso total (kg)</th><th>Observação</th><th></th></tr></thead><tbody>${itens.map((it, k) => {
+  return `<div class="tabela-rolagem"><table ${catalogo ? 'id="solCat"' : 'class="sol-itens"'} data-sem-ferramentas data-sem-limite><thead><tr><th>#</th><th>TAG</th><th>Nome</th><th>Planejado</th><th>Recebido</th><th>Utilizado</th><th title="Planejado − recebido">Saldo<br><small>planejado − recebido</small></th><th title="Recebido − utilizado">Saldo disponível<br><small>recebido − utilizado</small></th><th>Solicitação</th><th>Peso unit. (kg)</th><th>Peso total (kg)</th><th>Observação</th><th></th></tr></thead><tbody>${itens.map((it, k) => {
     const p = solFixPosicao(it), q = catalogo ? pedidos.get(solChave(it)) || 0 : it.qtd;
-    return `<tr ${catalogo ? `data-cat="${esc(it.tag || it.nome)}"` : `data-k="${k}"`}><td>${k + 1}</td><td><b>${esc(it.tag || '—')}</b></td><td>${esc(it.nome)}</td><td class="num">${numero(p.recebido)}</td><td class="num">${numero(p.falta)}</td><td class="num">${numero(p.saldo)}</td>
+    return `<tr ${catalogo ? `data-cat="${esc(it.tag || it.nome)}"` : `data-k="${k}"`}><td>${k + 1}</td><td><b>${esc(it.tag || '—')}</b></td><td>${esc(it.nome)}</td><td class="num">${numero(p.plan)}</td><td class="num">${numero(p.recebido)}</td><td class="num">${numero(p.utilizado)}</td><td class="num${p.falta < 0 ? ' sol-neg' : ''}">${numero(p.falta)}</td><td class="num${p.saldo !== null && p.saldo <= 0 ? ' sol-neg' : ''}">${numero(p.saldo)}</td>
       <td class="num">${catalogo ? `<input class="sol-in num" data-sol-catq value="1" inputmode="numeric" aria-label="Quantidade a solicitar de ${esc(it.tag || it.nome)}"><small>${q ? nf(q, 0) + ' no pedido · ' : ''}${esc(it.un || 'un')}</small>` : `${ro ? nf(q, 0) : `<input class="sol-in num sol-qtd" data-sol-campo="qtd" value="${nf(q, 0)}" inputmode="numeric">`} <small>${esc(it.un || 'un')}</small>`}</td>
       <td class="num">${catalogo || ro ? solKg(it.peso_unit) : `<input class="sol-in num" data-sol-campo="peso_unit" value="${nf(it.peso_unit || 0, 3)}" inputmode="decimal">`}</td><td class="num" data-sol-ptot>${solKg((Number(it.peso_unit) || 0) * q)}</td>
       <td>${catalogo ? '—' : ro ? esc(it.obs || '') : `<input class="sol-in" data-sol-campo="obs" value="${esc(it.obs || '')}" maxlength="300">`}</td><td>${ro ? '' : catalogo ? '<button class="btn" type="button" data-sol="add">+ Adicionar</button>' : '<button class="btn sol-x" type="button" data-sol="rem" title="Tirar da solicitação">✕</button>'}</td></tr>`;
