@@ -454,10 +454,15 @@ async function rdoInspecoesDia(dia) {
     return { lista, fotos: fila.map(f => ({ ...f, uri: uris.get(f.id) || '' })) };
   } catch (e) { return { lista: [], fotos: [], erro: 'não foi possível ler as inspeções do dia' }; }
 }
-function rdoInspecoesObs(r) {
-  if (!r || !r.lista.length) return '';
+/** Tópico "Inspeções de frentes de serviço": só código, responsável e status (o relatório fica no SESMT). */
+function rdoInspecoesHtml(r) {
+  const tit = '<h2>Inspeções de frentes de serviço</h2>';
+  if (r.erro) return tit + `<p class="rdo-sem">Inspeções não consultadas: ${esc(r.erro)}.</p>`;
+  if (!r.lista.length) return tit + '<p class="rdo-sem">Nenhuma inspeção de frentes registrada neste dia.</p>';
   const st = s => s === 'liberada' ? '<span class="farol f-verde">LIBERADA</span>' : '<span class="farol f-vermelho">NÃO LIBERADA</span>';
-  return r.lista.map(i => `<p><b>Inspeção de frentes:</b> ${esc(i.codigo || '—')} · ${st(i.situacao)} · feita por ${esc(i.feito_por || '—')}${i.empresa ? ` <span class="rdo-sem">(${esc(i.empresa)})</span>` : ''}</p>`).join('');
+  const linhas = r.lista.map(i => `<tr><td><b>${esc(i.codigo || '—')}</b></td><td>${esc(i.feito_por || '—')}</td><td>${st(i.situacao)}</td></tr>`).join('');
+  return tit + `<table><thead><tr><th>Código da inspeção</th><th>Responsável pela inspeção</th><th>Status da inspeção</th></tr></thead><tbody>${linhas}</tbody></table>
+    ${r.fotos.length ? '<p class="nota">As fotos das inspeções estão no Registro fotográfico, com o código de cada uma.</p>' : ''}`;
 }
 
 /** Solicitações de material/fixadores ENVIADAS ao Redmine no dia (só para o RDO da gestão). */
@@ -557,7 +562,7 @@ async function rdoHtml(dia, modo) {
       ${gestao ? card('Produzido no dia', rs2(produzido), 'medição estimada (qtd × preço do BM)', 'vd') : ''}
       ${gestao ? card('Gasto no dia', rs2(gastoEq + gastoComb), `equipamentos ${rs2(gastoEq)} + combustível ${rs2(gastoComb)}`, 'vm') : ''}
     </div>
-    ${(gestao ? info.obs_cliente || info.obs_gestao : info.obs_cliente) || insp.lista.length ? `<h2>Observações do dia</h2>${info.obs_cliente ? `<p>${esc(info.obs_cliente).replace(/\n/g, '<br>')}</p>` : ''}${gestao && info.obs_gestao ? `<p><b>Gestão:</b> ${esc(info.obs_gestao).replace(/\n/g, '<br>')}</p>` : ''}${rdoInspecoesObs(insp)}` : ''}
+    ${(gestao ? info.obs_cliente || info.obs_gestao : info.obs_cliente) ? `<h2>Observações do dia</h2>${info.obs_cliente ? `<p>${esc(info.obs_cliente).replace(/\n/g, '<br>')}</p>` : ''}${gestao && info.obs_gestao ? `<p><b>Gestão:</b> ${esc(info.obs_gestao).replace(/\n/g, '<br>')}</p>` : ''}` : ''}
     <h2>${gestao ? 'Produção do dia por empresa e atividade' : 'Produção do dia e avanço acumulado (empresas somadas)'}</h2>
     <table><thead><tr>${cabProd}</tr></thead><tbody>${tProd || vazio(gestao ? 8 : 6, 'Nenhuma produção lançada neste dia.')}</tbody>
       ${gestao && prod.length ? `<tfoot><tr><th colspan="7">Total produzido no dia (medição estimada)</th><th class="n">${rs2(produzido)}</th></tr></tfoot>` : ''}</table>
@@ -576,6 +581,7 @@ async function rdoHtml(dia, modo) {
     <p class="nota">Equipamento de cobrança MENSAL conta sempre como em uso; só os de cobrança diária ou por hora aparecem como parados. A perfiladeira conta como em uso quando a perfilagem de telhas teve avanço no dia e como parada quando não teve.${gestao ? ' A locação mensal não é rateada por dia: só entram os usos e abastecimentos lançados no dia.' : ''}</p>
     <h2>Chegada de material</h2>
     ${rem.length ? `<p>Remessa(s) que chegaram na obra neste dia: <b>${rem.map(esc).join('</b>, <b>')}</b>.</p>` : '<p class="rdo-sem">Nenhuma remessa chegou na obra neste dia.</p>'}
+    ${rdoInspecoesHtml(insp)}
     ${gestao ? rdoSolicitacoesHtml(sols) : ''}
     ${gestao ? `<h2>Impactos em aberto</h2>
     <table><thead><tr><th>Data</th><th>Serviço</th><th>Empresa(s)</th><th>Setor</th><th>Motivo</th><th>Tempo</th></tr></thead><tbody>${tImp || vazio(6, 'Nenhum impacto em aberto.')}</tbody></table>` : ''}
