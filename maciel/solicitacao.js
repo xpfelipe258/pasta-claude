@@ -504,6 +504,7 @@ async function solVerPdf(botao, id) {
     dlg.className = 'sol-dlg'; dlg.style.cssText = 'width:min(1100px,95vw);max-width:95vw';
     dlg.innerHTML = `<div class="sol-dlg-f"><div class="sol-acoes"><h3 style="flex:1;margin:0">${esc(j.arquivo)}</h3>
       <a class="btn" data-sol-baixar download="${esc(j.arquivo)}" href="${esc(url)}">Baixar PDF</a>
+      ${SOL.podeEditar && j.situacao === 'criada' ? '<button type="button" class="btn" data-sol-atualizar-pdf>Atualizar PDF</button>' : ''}
       ${SOL.podeEditar ? '<button type="button" class="btn" data-sol-email>Abrir envio por e-mail</button>' : ''}
       <button type="button" class="btn" data-sol-fechar-pdf>Fechar</button></div>
       <form data-sol-email-form hidden style="margin:12px 0;border:1px solid #ddd;padding:12px;border-radius:6px">
@@ -513,11 +514,28 @@ async function solVerPdf(botao, id) {
         <p class="nota">O PDF registrado vai em anexo. O envio por e-mail mantém a situação atual da solicitação.</p>
         <button class="btn primario" type="submit">Enviar e-mail com PDF</button><p data-sol-email-retorno role="status"></p>
       </form>
+      <p class="nota" data-sol-pdf-retorno role="status">${j.situacao === 'criada' ? 'Este é o PDF registrado. Use Atualizar PDF para refazê-lo no formato atual, com a posição de estoque atualizada e os mesmos itens e quantidades.' : j.situacao === 'enviada' ? 'Documento original da solicitação enviada. O arquivo é preservado.' : 'Documento registrado da solicitação.'}</p>
       <iframe title="PDF da solicitação" style="display:block;width:100%;height:66vh;margin-top:12px;border:1px solid #ddd" src="${esc(url)}"></iframe>
       <p class="nota">Se o visualizador não abrir neste aparelho, use “Baixar PDF”.</p></div>`;
     document.body.appendChild(dlg);
     dlg.addEventListener('close', () => { URL.revokeObjectURL(url); dlg.remove(); }, { once: true });
     dlg.querySelector('[data-sol-fechar-pdf]').onclick = () => dlg.close();
+    let atualizando = false;
+    dlg.addEventListener('cancel', ev => { if (atualizando) ev.preventDefault(); });
+    dlg.querySelector('[data-sol-atualizar-pdf]')?.addEventListener('click', async () => {
+      if (atualizando || SOL.pdfOcupado) return;
+      atualizando = true; SOL.pdfOcupado = true;
+      const retorno = dlg.querySelector('[data-sol-pdf-retorno]');
+      dlg.querySelectorAll('button').forEach(b => { b.disabled = true; });
+      retorno.textContent = 'Gerando o PDF no formato atual e conferindo os dados…';
+      try {
+        await solAtualizarPdfRegistrado(id, j.pdf_hash);
+        dlg.close();
+        toast('PDF atualizado no formato atual. Os itens, quantidades e a situação Criada foram mantidos.');
+        await solVerPdf(null, id);
+      } catch (e) { retorno.textContent = e.message || 'Não foi possível atualizar o PDF. O documento anterior foi preservado.'; }
+      finally { atualizando = false; SOL.pdfOcupado = false; if (dlg.isConnected) dlg.querySelectorAll('button').forEach(b => { b.disabled = false; }); }
+    });
     dlg.querySelector('[data-sol-email]')?.addEventListener('click', () => {
       const form = dlg.querySelector('form'); form.hidden = !form.hidden;
       if (!form.hidden) form.elements.destinatarios.focus();
@@ -542,6 +560,20 @@ async function solVerPdf(botao, id) {
 async function solEnviarComPdf(dados, documento) {
   // O servidor carrega o PDF já registrado. A tarefa recebe exatamente esse arquivo.
   return solApi('enviar', { ...dados, documento_hash: documento.hash });
+}
+
+async function solAtualizarPdfRegistrado(id, pdfHash) {
+  if (!SOL.podeEditar || !pdfHash) throw new Error('Feche e abra novamente o PDF para conferir a versão registrada.');
+  const documento = await solDocumentoAtual(id);
+  if (documento.solicitacao.situacao !== 'criada') throw new Error('Só é possível atualizar o PDF de uma solicitação Criada. O original de uma solicitação enviada é preservado.');
+  const { blob } = await solGerarPdf(documento);
+  if (!(blob instanceof Blob) || blob.type !== 'application/pdf' || blob.size < 100 || blob.size > 15 * 1024 * 1024) throw new Error('Não foi possível gerar um PDF válido. O arquivo anterior foi preservado.');
+  const form = new FormData(); form.set('acao', 'atualizar_pdf'); form.set('id', String(id)); form.set('documento_hash', documento.hash); form.set('pdf_hash', pdfHash); form.set('pdf', blob, solPdfNome(documento));
+  const r = await fetch(SOL_URL, { method: 'POST', headers: { 'X-CSRF-Token': window.CSRF_TOKEN || '' }, body: form });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.solicitacao) throw new Error(j.erro || 'Não foi possível registrar o PDF atualizado.');
+  SOL.lista = (SOL.lista || []).map(s => s.id === id ? j.solicitacao : s);
+  return j.solicitacao;
 }
 
 function solCatalogoHtml() {

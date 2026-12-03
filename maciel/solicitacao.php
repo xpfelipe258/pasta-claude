@@ -43,7 +43,7 @@ if (!is_array($d)) { sol_resp(400, ['erro' => 'Pedido inválido.']); }
 $acao = (string)($d['acao'] ?? '');
 $podeEditar = !usuario_so_leitura($u, 'suprimentos');
 $redmine = sol_redmine_vinculado($u);
-if (in_array($acao, ['salvar', 'criar', 'email', 'excluir', 'enviar', 'redmine_projetos', 'redmine_opcoes', 'redmine_config', 'redmine_config_salvar'], true) && !$podeEditar) {
+if (in_array($acao, ['salvar', 'criar', 'atualizar_pdf', 'email', 'excluir', 'enviar', 'redmine_projetos', 'redmine_opcoes', 'redmine_config', 'redmine_config_salvar'], true) && !$podeEditar) {
     sol_resp(403, ['erro' => 'Seu usuário tem acesso somente para consulta.']);
 }
 if (in_array($acao, ['enviar', 'redmine_projetos', 'redmine_opcoes', 'redmine_config', 'redmine_config_salvar'], true) && !$redmine) {
@@ -60,13 +60,13 @@ try {
     }
     if ($acao === 'pdf') {
         $doc = sol_pdf_registrado($obraId, (int)($d['id'] ?? 0));
-        sol_resp(200, ['ok' => true, 'pdf' => base64_encode($doc['pdf']), 'arquivo' => $doc['arquivo']]);
+        sol_resp(200, ['ok' => true, 'pdf' => base64_encode($doc['pdf']), 'arquivo' => $doc['arquivo'], 'situacao' => $doc['solicitacao']['situacao'], 'pdf_hash' => $doc['pdf_hash']]);
     }
-    if ($acao === 'criar') {
+    if ($acao === 'criar' || $acao === 'atualizar_pdf') {
         $arquivo = $_FILES['pdf'] ?? [];
         $pdf = $multipart && ($arquivo['error'] ?? null) === UPLOAD_ERR_OK && is_uploaded_file($arquivo['tmp_name'])
             ? file_get_contents($arquivo['tmp_name'], false, null, 0, SOL_PDF_MAX + 1) : null;
-        sol_resp(200, ['ok' => true, 'solicitacao' => sol_criar($obraId, $u, $d, $pdf)]);
+        sol_resp(200, ['ok' => true, 'solicitacao' => sol_criar($obraId, $u, $d, $pdf, $acao === 'atualizar_pdf')]);
     }
     if ($acao === 'salvar') {
         $s = sol_salvar($obraId, $u, $d);
