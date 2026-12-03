@@ -121,7 +121,7 @@ async function solSalvar() {
     const s = j.solicitacao;
     const novo = !a.id;
     a.id = s.id; a.codigo = s.codigo; a.criado_por = s.criado_por; a.criado_em = s.criado_em;
-    a.situacao = s.situacao; a.pdf_disponivel = s.pdf_disponivel; a.tipo = s.tipo || 'materiais'; a.fixadores = s.fixadores || null;
+    a.situacao = s.situacao; a.pdf_disponivel = s.pdf_disponivel; a.tipo = s.tipo || 'materiais'; a.fixadores = s.fixadores || null; a.mapas = s.mapas || [];
     if (SOL.ver === v) a.itens = s.itens;   // a lista limpa e somada pelo servidor (quando nada mudou durante a gravação)
     SOL.salvoVer = v; SOL.salvoEm = new Date().toTimeString().slice(0, 5); SOL.erroSalvar = '';
     const i = (SOL.lista || []).findIndex(x => x.id === s.id);
@@ -145,8 +145,9 @@ function solStatusSalvo() {
   solTotais();
 }
 
-/** Acrescenta itens ao rascunho aberto (cria um se não houver). Usado pelo catálogo e pelo Modelo 3D (mapeamento). */
-async function solAdicionarItens(itens, origemTxt) {
+/** Acrescenta itens ao rascunho aberto (cria um se não houver). Usado pelo catálogo e pelo Modelo 3D (mapeamento).
+ *  mapa = fotos da seleção no 3D (vista 3D e de cima), anexadas à solicitação e impressas no PDF. */
+async function solAdicionarItens(itens, origemTxt, mapa3d = null) {
   if (SOL.lista === null) await solCarregar();
   if (!SOL.podeEditar) { toast('Seu usuário só consulta Suprimentos: não pode montar solicitação.', true); return; }
   if (SOL.atual && solTipo(SOL.atual) === 'fixadores' && /mapeamento/i.test(origemTxt || '')) { await solSalvar(); if (SOL.erroSalvar) return; SOL.atual = null; }
@@ -173,7 +174,34 @@ async function solAdicionarItens(itens, origemTxt) {
   solMudou(false);
   if (abaAtual !== 'estsol') mudarAba('estsol'); else renderSolicitacao();
   toast(`${novos} item(ns) novo(s)${somados ? `, ${somados} somado(s) ao que já estava` : ''} na solicitação${origemTxt ? ' (' + origemTxt + ')' : ''}.`);
-  solSalvar().catch(() => {});
+  const salvo = solSalvar().catch(() => {});
+  if (mapa3d) { await salvo; await solAnexarMapa(mapa3d); }
+}
+async function solAnexarMapa(mapa) {
+  const a = SOL.atual;
+  if (!a?.id || SOL.erroSalvar) { toast('O mapa 3D não foi anexado: a solicitação ainda não foi salva.', true); return; }
+  try {
+    const j = await solApi('mapa', { id: a.id, mapa });
+    solAplicarMapas(j.solicitacao);
+    toast(`Mapa 3D da seleção anexado à ${a.codigo}: entra no PDF ao criar a solicitação.`);
+  } catch (e) { toast('Mapa 3D não anexado: ' + e.message, true); }
+}
+function solAplicarMapas(s) {
+  const a = SOL.atual;
+  if (a && a.id === s.id) { a.mapas = s.mapas || []; a.situacao = s.situacao; a.pdf_disponivel = s.pdf_disponivel; }
+  const i = (SOL.lista || []).findIndex(x => x.id === s.id);
+  if (i >= 0) SOL.lista[i] = s;
+  if (abaAtual === 'estsol') renderSolicitacao();
+}
+function solMapasHtml(a, ro) {
+  const ms = a.mapas || [];
+  if (!ms.length) return '';
+  return `<div class="bloco"><div class="bloco-cab"><h2>Mapas 3D da seleção (${ms.length})</h2><span class="nota">Entram no PDF ao criar a solicitação: vista 3D e vista de cima com eixos e TAGs.</span></div>
+    <div class="sol-mapas">${ms.map((m, k) => `<figure class="sol-mapa">${m.mini ? `<img src="${esc(m.mini)}" alt="Mapa 3D ${k + 1}">` : ''}
+      <figcaption><b>Mapa ${k + 1}</b> · ${nf(m.n || 0, 0)} peça(s) · ${solKg(m.kg || 0)} kg · ${nf(m.tags || 0, 0)} TAG(s)
+        ${m.eixos ? `<br>Eixos ${esc(m.eixos)}` : ''}${m.area ? `<br><span class="nota">${esc(m.area)}</span>` : ''}
+        <br><small>${esc(m.por || '')} · ${solData(m.em)}</small>
+        ${ro ? '' : `<br><button type="button" class="btn sol-x" data-sol="mapa-rem" data-mapa="${esc(m.id)}">Tirar este mapa</button>`}</figcaption></figure>`).join('')}</div></div>`;
 }
 
 function solTotais() {
@@ -253,6 +281,7 @@ function solEdicaoHtml() {
         <td>${ro ? esc(x.obs || '') : `<input class="sol-in" data-sol-campo="obs" value="${esc(x.obs || '')}" maxlength="300">`}</td>
         <td>${ro ? '' : `<button type="button" class="btn sol-x" data-sol="rem" title="Tirar da solicitação">✕</button>`}</td></tr>`).join('')}
       </tbody></table></div>` : '<p class="vazio">Nenhum item ainda. Adicione pelo catálogo abaixo ou por mapeamento no 3D.</p>'}</div>`;
+  h += solMapasHtml(a, ro);
   if (fixadores) h += `<p class="nota">Planejado e recebido vêm de Suprimentos (Materiais e Remessas). Utilizado = consumo físico lançado ou, sem ele, a baixa automática pela produção. Saldo = planejado − recebido (negativo = chegou acima do planejado). Saldo disponível = recebido − utilizado. Informe a quantidade em Solicitação. O pedido não baixa nem reserva estoque. ${esc(SOL.posicaoErro || '')}</p>`;
   if (!ro) h += solCatalogoHtml();
   return h;
@@ -422,12 +451,50 @@ function solMontarPdf(documento, opcoes = {}) {
   const avisos = [dados.semVinculo ? dados.semVinculo + ' item(ns) sem conciliação de estoque: campos indicados por traço, sem presumir zero.' : '', dados.excesso ? dados.excesso + ' item(ns) com quantidade pedida acima da necessidade atual: conferir antes do envio.' : '', dados.linhas.some(l => l.peso === null) ? 'Itens sem peso cadastrado não compõem o peso total.' : '', dados.aviso].filter(Boolean).join(' ');
   if (avisos) secao('Conferência', avisos);
   secao('Posição consultada', String(dados.consultado_em || '') + '. Quantidades de estoque e histórico registradas na geração deste PDF.');
+  solPdfMapas(pdf, documento.mapas || [], { margem, largura, limite, texto, quebra, azul, cinza, cab: () => cab(true), y: () => y, setY: v => { y = v; } });
   const paginas = pdf.getNumberOfPages();
   for (let i = 1; i <= paginas; i++) {
     pdf.setPage(i); relPdfRodape(pdf, 297, 210, s.codigo, i, paginas, (documento.obra?.nome || 'OBRA') + ' | ' + (opcoes.emissor || 'GESTÃO'));
     if (opcoes.previa) texto('PRÉVIA - DADOS DE EXEMPLO', margem, 198, 6.5, true, cinza);
   }
   return { blob: new Blob([pdf.output('arraybuffer')], { type: 'application/pdf' }), paginas, dados };
+}
+
+/** Uma página por mapa 3D anexado pelo mapeamento: vista 3D e vista de cima lado a lado, legenda e TAGs da seleção. */
+function solPdfMapas(pdf, mapas, o) {
+  const { margem, largura, texto, quebra, azul, cinza } = o;
+  mapas.forEach((m, k) => {
+    if (!m.img3d || !m.imgTopo) return;
+    pdf.addPage(); o.cab();
+    let y = o.y();
+    const dt = /^\d{4}-\d{2}-\d{2}/.test(m.em || '') ? String(m.em).slice(0, 10).split('-').reverse().join('/') + ' ' + String(m.em).slice(11, 16) : '';
+    texto(`MAPA 3D DA SELEÇÃO ${k + 1} DE ${mapas.length}`, margem, y, 10, true, azul); y += 4.6;
+    const resumo = `${Number(m.n || 0).toLocaleString('pt-BR')} peça(s) a solicitar (${Number(m.cinzas || 0).toLocaleString('pt-BR')} na fábrica/sem carga e ${Number(m.atrasadas || 0).toLocaleString('pt-BR')} atrasada(s)) · `
+      + `${Number(m.kg || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} kg · ${m.tags || 0} TAG(s)`
+      + (m.eixos ? ` · eixos ${m.eixos}` : '') + (m.area ? ` · ${m.area}` : '') + (dt ? ` · selecionado no Modelo 3D em ${dt}${m.por ? ' por ' + m.por : ''}` : '');
+    const lr = quebra(resumo, largura, 7.5); texto(lr, margem, y, 7.5, false); y += lr.length * 3.3 + 1.5;
+    const w = (largura - 5) / 2, h = w * 860 / 1400;
+    [[m.img3d, margem], [m.imgTopo, margem + w + 5]].forEach(([img, x]) => {
+      try { pdf.addImage(img, 'JPEG', x, y, w, h, undefined, 'FAST'); } catch (_) { texto('Imagem indisponível', x + 4, y + 8, 8, true, cinza); }
+      pdf.setDrawColor(200, 208, 218); pdf.setLineWidth(.3); pdf.rect(x, y, w, h);
+    });
+    y += h + 4;
+    const leg = [['#ea580c', 'Peças desta seleção que entram no pedido (na fábrica, sem dado de carga ou atrasadas)'], ['#60a5fa', 'Selecionadas que já saíram da fábrica (a caminho, no canteiro ou montadas): fora do pedido'], ['#d3d8df', 'Restante do modelo']];
+    let x = margem, linhas = 1;
+    leg.forEach(([cor, t]) => {
+      const c = cor.match(/\w\w/g).map(v => parseInt(v, 16));
+      pdf.setFillColor(...c); pdf.rect(x, y - 2.6, 4, 3, 'F');
+      const l = quebra(t, 82, 6.6); texto(l, x + 5.5, y, 6.6, false, undefined, { lineHeightFactor: 1.15 }); x += 90; linhas = Math.max(linhas, l.length);
+    });
+    y += linhas * 2.9 + 2.6;
+    texto('Peças acima da área pedida ficam ocultas nas duas vistas para não cobrir a seleção. Eixos do projeto em linhas tracejadas; na vista de cima, cada etiqueta mostra a TAG e quantas peças dela estão naquele ponto.', margem, y, 6.4, false, cinza); y += 5;
+    if (m.itens?.length) {
+      texto('TAGS DESTA SELEÇÃO (QUANTIDADE)', margem, y, 7, true, azul); y += 3.8;
+      const l = quebra(m.itens.map(([t, q]) => `${t} (${Number(q).toLocaleString('pt-BR', { maximumFractionDigits: 3 })})`).join(' · '), largura, 6.8);
+      for (const linha of l) { if (y > o.limite) break; texto(linha, margem, y, 6.8, false); y += 3.1; }
+    }
+    o.setY(y);
+  });
 }
 
 async function solPdfMarca() {
@@ -661,6 +728,12 @@ function solLigar(box) {
       if (a && SOL.ver !== SOL.salvoVer) { await solSalvar(); if (SOL.erroSalvar) return; }
       SOL.atual = solNovaLocal('Solicitação de fixadores', 'fixadores'); SOL.ver = 1; SOL.salvoVer = 0; SOL.sub = 'edicao'; SOL.filtro.txt = '';
       await solFixAtualizarPosicao(); renderSolicitacao(); document.getElementById('solTitulo')?.focus();
+    }
+    else if (ac === 'mapa-rem') {
+      if (!a?.id) return;
+      if (!b.dataset.conf) { b.dataset.conf = '1'; b.textContent = 'Confirmar: tirar o mapa'; return; }
+      try { const j = await solApi('mapa_excluir', { id: a.id, mapa: b.dataset.mapa }); solAplicarMapas(j.solicitacao); toast('Mapa 3D retirado da solicitação.'); }
+      catch (e) { toast(e.message, true); }
     }
     else if (ac === 'criar') solCriarSolicitacaoPdf(b);
     else if (ac === 'ver-pdf') solVerPdf(b, +b.dataset.id);

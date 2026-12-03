@@ -2218,3 +2218,9 @@ tr.sol-det table { margin: 6px 0 10px; }
 .cfg-rm-nao b { color: #b42318; }
 .cfg-rm-passos { margin: 0 0 10px; padding-left: 20px; display: grid; gap: 3px; }
 .cfg-rm-form input[name=chave] { max-width: 420px; font-family: ui-monospace, Menlo, Consolas, monospace; }
+
+/* Solicitação › mapas 3D da seleção (mapeamento pelo Modelo 3D) */
+.sol-mapas { display: flex; flex-wrap: wrap; gap: 12px; }
+.sol-mapa { margin: 0; width: 420px; max-width: 100%; border: 1px solid var(--borda, #dde4ed); border-radius: 8px; overflow: hidden; background: var(--fundo-card, #fff); }
+.sol-mapa img { display: block; width: 100%; height: auto; border-bottom: 1px solid var(--borda, #dde4ed); }
+.sol-mapa figcaption { padding: 8px 10px; font-size: 13px; line-height: 1.45; }

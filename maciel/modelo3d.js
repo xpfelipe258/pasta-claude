@@ -1462,13 +1462,14 @@ function m3dSolFaltam() {
     const r = d.e.pai[i] >= 0 ? d.raiz[i] : i;
     if (Number.isInteger(r) && r >= 0 && r < d.n && d.e.pai[r] < 0 && d.cRz[r + 1] > d.cRz[r]) raizes.add(r);
   });
-  const grupos = new Map();
+  const grupos = new Map(), pedidas = [];
   let n = 0, kg = 0, total = 0, semCarga = 0, cinzas = 0, atrasadas = 0;
   raizes.forEach(i => {
     total++;
     const s = R.st[i];
     if (!(m3dSolSolicitavel(R, i) && m3dSolSolicitavel(atual, i))) return;
     n++; kg += P[i];
+    pedidas.push(i);
     if ((R.pre?.[i] ?? s) === 0) semCarga++;
     if (s === 6) atrasadas++; else cinzas++;
     const chave = m3dChaveCarga(i), marca = m3dTxt('marca', i).trim(), semMarca = !marca || /^nd\d*/i.test(marca);
@@ -1482,7 +1483,7 @@ function m3dSolFaltam() {
     tag: g.tag, nome: g.nome, qtd: g.qtd, un: 'un', peso_unit: g.qtd ? Math.round(g.kg / g.qtd * 1000) / 1000 : 0, origem: 'mapeamento',
     area: [...g.fases].sort((a, b) => b[1] - a[1]).map(x => x[0]).slice(0, 2).join(' · '),
   }));
-  return { itens, n, kg, total, excluidas: total - n, semCarga, cinzas, atrasadas, semRemessas: !M3.carga.n };
+  return { itens, n, kg, total, excluidas: total - n, semCarga, cinzas, atrasadas, semRemessas: !M3.carga.n, pedidas, raizes: [...raizes] };
 }
 function m3dSolHtml() {
   if (!M3.sel.size || typeof solAdicionarItens !== 'function') return '';
@@ -1498,6 +1499,124 @@ function m3dSolHtml() {
       ${F.semRemessas ? ' Sem remessas lançadas: os apontamentos de campo continuam sendo considerados.' : F.semCarga ? ` ${F.semCarga} sem dado de remessa da TAG.` : ''}</small>
     ${F.n ? `<button type="button" class="btn primario m3d-largo" data-m3d="sol"${M3._solAdicionando ? ' disabled' : ''}>${M3._solAdicionando ? 'Conferindo situação atual…' : 'Adicionar à solicitação (' + F.n.toLocaleString('pt-BR') + ' peça(s))'}</button>` : '<span class="nota">Nenhuma peça cinza ou vermelha ainda fora da obra nesta seleção.</span>'}
   </div>`;
+}
+/** Mapa 3D da seleção para o PDF da solicitação: vista 3D (direção atual) e vista de cima com eixos e TAGs.
+ *  Laranja = peças que entram no pedido; azul = selecionadas que já saíram da fábrica; cinza = resto do modelo.
+ *  Peças acima da área pedida ficam ocultas nas duas vistas para não cobrir a seleção (ex.: telhas sobre as vigas). */
+const M3D_SOL_COR = { pedida: '#ea580c', fora: '#60a5fa', resto: '#d3d8df' };
+function m3dSolCapturar(F) {
+  const T = M3.T, d = M3.d, TH = M3.TH;
+  if (!T?.malha || !d || !F?.pedidas?.length) return null;
+  const W = 1400, H = 860;
+  const pedida = new Uint8Array(d.n), selecionada = new Uint8Array(d.n);
+  F.pedidas.forEach(r => { pedida[r] = 1; });
+  (F.raizes || []).forEach(r => { selecionada[r] = 1; });
+  const caixa = new TH.Box3(), v = new TH.Vector3(), ctr = new Map();
+  F.pedidas.forEach(r => {
+    let sx = 0, sy = 0, sz = 0, k = 0;
+    m3dInstDe(r, i => {
+      const raio = d.centro[i * 4 + 3];
+      v.set(d.centro[i * 4], d.centro[i * 4 + 1], d.centro[i * 4 + 2]);
+      caixa.expandByPoint(v.clone().addScalar(raio)); caixa.expandByPoint(v.clone().addScalar(-raio));
+      sx += v.x; sy += v.y; sz += v.z; k++;
+    });
+    if (k) ctr.set(r, new TH.Vector3(sx / k, sy / k, sz / k));
+  });
+  if (caixa.isEmpty()) return null;
+  const teto = caixa.max.y + 0.3;
+  const cores = { pedida: new TH.Color(M3D_SOL_COR.pedida), fora: new TH.Color(M3D_SOL_COR.fora), resto: new TH.Color(M3D_SOL_COR.resto) };
+  for (let i = 0; i < d.nInst; i++) {
+    const rz = d.raiz[d.iel[i]];
+    const tipo = pedida[rz] ? 'pedida' : selecionada[rz] ? 'fora' : 'resto';
+    T.malha.setVisibleAt(i, tipo === 'pedida' || d.centro[i * 4 + 1] <= teto);
+    T.malha.setColorAt(i, cores[tipo]);
+  }
+  const antes = { pr: T.rend.getPixelRatio(), pos: T.cam.position.clone(), alvo: T.ctrl.target.clone(), near: T.cam.near, far: T.cam.far, aspect: T.cam.aspect };
+  const centro = caixa.getCenter(new TH.Vector3()), tam = caixa.getSize(new TH.Vector3());
+  const tanM = Math.tan((T.cam.fov * Math.PI / 180) / 2);
+  const foto = (dir, raio, rotulo, tags) => {
+    const dist = raio / tanM * 1.05;
+    T.cam.aspect = W / H;
+    T.cam.position.copy(centro).addScaledVector(dir.clone().normalize(), dist);
+    T.cam.lookAt(centro);
+    T.cam.near = Math.max(0.05, dist / 300); T.cam.far = dist * 4 + 200;
+    T.cam.updateProjectionMatrix(); T.cam.updateMatrixWorld();
+    T.rend.render(T.cena, T.cam);
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
+    ctx.drawImage(T.rend.domElement, 0, 0, W, H);
+    if (T.eixos) { const z = 1.6; ctx.save(); ctx.scale(z, z); m3dDesenharEixos(ctx, { eixos: { ...T.eixos, visible: true }, cam: T.cam, w: W / z, h: H / z }); ctx.restore(); }
+    if (tags) m3dSolRotulos(ctx, W, H, tags);
+    ctx.font = 'bold 22px system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    const lw = ctx.measureText(rotulo).width + 24;
+    ctx.fillStyle = 'rgba(10, 44, 87, .9)'; ctx.fillRect(0, 0, lw, 38);
+    ctx.fillStyle = '#fff'; ctx.fillText(rotulo, 12, 8);
+    return cv;
+  };
+  let img3d, imgTopo, mini;
+  try {
+    T.rend.setPixelRatio(1); T.rend.setSize(W, H, false);
+    let dir = antes.pos.clone().sub(antes.alvo);
+    if (!dir.lengthSq() || dir.clone().normalize().y < 0.15) dir = new TH.Vector3(0.75, 0.6, 0.9);
+    const c3 = foto(dir, Math.max(tam.length() / 2 * 0.95, 4), 'VISTA 3D DA SELEÇÃO', null);
+    const tela = p => { const n = p.clone().project(T.cam); return [(n.x + 1) * W / 2, (1 - n.y) * H / 2]; };
+    const raioTopo = Math.max(Math.max(tam.z, tam.x * H / W) / 2 * 1.25, 4);
+    const ct = foto(new TH.Vector3(0, 1, 0.0001), raioTopo, 'VISTA DE CIMA · EIXOS E TAGs', () => {
+      return [...ctr].map(([r, p]) => [m3dChaveCarga(r), tela(p)]);
+    });
+    img3d = m3dJpeg(c3, 650000); imgTopo = m3dJpeg(ct, 650000);
+    const m = document.createElement('canvas'), mw = 300, mh = Math.round(mw * H / W);   // miniatura da tela: as duas vistas lado a lado
+    m.width = mw * 2 + 4; m.height = mh;
+    const mc = m.getContext('2d'); mc.fillStyle = '#fff'; mc.fillRect(0, 0, m.width, mh);
+    mc.drawImage(c3, 0, 0, mw, mh); mc.drawImage(ct, mw + 4, 0, mw, mh);
+    mini = m.toDataURL('image/jpeg', 0.75);
+  } finally {
+    T.rend.setPixelRatio(antes.pr); T.rend.setSize(T.w, T.h, false);
+    T.cam.aspect = antes.aspect; T.cam.near = antes.near; T.cam.far = antes.far;
+    T.cam.position.copy(antes.pos); T.ctrl.target.copy(antes.alvo); T.cam.lookAt(antes.alvo);
+    T.cam.updateProjectionMatrix();
+    m3dPintar();
+  }
+  if (!img3d || !imgTopo) return null;
+  const fases = new Map();
+  F.pedidas.forEach(r => { const f = m3dTxt('fase', r).trim(); if (f) fases.set(f, (fases.get(f) || 0) + 1); });
+  const eixos = [...new Set(F.pedidas.map(r => (m3dTxt('pos', r).match(/^(\d{2})/) || [])[1]).filter(Boolean))].sort();
+  return {
+    n: F.n, kg: Math.round(F.kg * 100) / 100, tags: F.itens.length, cinzas: F.cinzas, atrasadas: F.atrasadas,
+    area: [...fases].sort((a, b) => b[1] - a[1]).map(x => x[0]).slice(0, 4).join(' · '),
+    eixos: eixos.length ? (eixos.length > 2 ? `${eixos[0]} a ${eixos.at(-1)}` : eixos.join(' e ')) : '',
+    itens: F.itens.slice(0, 200).map(x => [x.tag || x.nome, x.qtd]),
+    img3d, imgTopo, mini,
+  };
+}
+/** TAGs na vista de cima: um rótulo por grupo de peças da mesma TAG próximas na tela, sem sobrepor outro rótulo. */
+function m3dSolRotulos(ctx, W, H, obterTags) {
+  const pts = obterTags(), grade = new Map(), passo = 150;
+  pts.forEach(([tag, [x, y]]) => {
+    if (!tag || x < 0 || y < 0 || x > W || y > H) return;
+    const k = tag + '|' + Math.floor(x / passo) + '|' + Math.floor(y / passo);
+    const g = grade.get(k) || { tag, x: 0, y: 0, n: 0 };
+    g.x += x; g.y += y; g.n++; grade.set(k, g);
+  });
+  const usados = [], lista = [...grade.values()].sort((a, b) => b.n - a.n);
+  ctx.font = 'bold 15px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  let n = 0;
+  for (const g of lista) {
+    if (n >= 70) break;
+    const x = g.x / g.n, y = g.y / g.n, txt = g.n > 1 ? `${g.tag} ×${g.n}` : g.tag;
+    const w = ctx.measureText(txt).width + 12, h = 22, r = [x - w / 2, y - h / 2, w, h];
+    if (usados.some(u => r[0] < u[0] + u[2] && u[0] < r[0] + r[2] && r[1] < u[1] + u[3] && u[1] < r[1] + r[3])) continue;
+    usados.push(r); n++;
+    ctx.fillStyle = 'rgba(255,255,255,.92)'; ctx.fillRect(...r);
+    ctx.strokeStyle = '#9a3412'; ctx.lineWidth = 1.5; ctx.strokeRect(...r);
+    ctx.fillStyle = '#7c2d12'; ctx.fillText(txt, x, y + 1);
+  }
+}
+function m3dJpeg(cv, max) {
+  let q = 0.86, url = cv.toDataURL('image/jpeg', q);
+  while (url.length > max && q > 0.4) { q -= 0.08; url = cv.toDataURL('image/jpeg', q); }
+  return url.length > max ? '' : url;
 }
 async function m3dSolAdicionar() {
   if (M3._solAdicionando) return;
@@ -1519,7 +1638,10 @@ async function m3dSolAdicionar() {
     const F = m3dSolFaltam();
     if (F?.bloqueio) throw new Error(F.bloqueio);
     if (!F?.n) { toast('Após conferir a situação atual, nenhuma peça cinza ou vermelha ainda fora da obra ficou disponível.'); return; }
-    await solAdicionarItens(F.itens, `mapeamento 3D: ${F.n} peça(s), ${F.cinzas} cinza(s) e ${F.atrasadas} vermelha(s) atrasada(s), ${F.itens.length} TAG(s)`);
+    let mapa = null;
+    try { mapa = m3dSolCapturar(F); } catch (e) { console.warn('mapa 3D da solicitação', e); }
+    if (!mapa) toast('Não foi possível fotografar o mapa 3D desta seleção; os itens entram na solicitação sem o mapa.', true);
+    await solAdicionarItens(F.itens, `mapeamento 3D: ${F.n} peça(s), ${F.cinzas} cinza(s) e ${F.atrasadas} vermelha(s) atrasada(s), ${F.itens.length} TAG(s)`, mapa);
   } catch (e) { toast(e.message || 'Não foi possível conferir a seleção.', true); }
   finally { M3._solAdicionando = false; if (M3.d === d) { m3dPintar(); m3dPainelSel(); } }
 }

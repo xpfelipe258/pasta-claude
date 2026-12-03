@@ -31,7 +31,7 @@ function sol_garantir()
     // Migração aditiva: solicitações existentes continuam sendo de materiais.
     $colunas = $driver === 'sqlite' ? bd()->query('PRAGMA table_info(sup_solicitacoes)')->fetchAll() : bd()->query('SHOW COLUMNS FROM sup_solicitacoes')->fetchAll();
     $nomes = array_column($colunas, $driver === 'sqlite' ? 'name' : 'Field');
-    foreach (['tipo' => "VARCHAR(12) NOT NULL DEFAULT 'materiais'", 'regras_fixadores' => $longo . ' NULL'] as $nome => $def) {
+    foreach (['tipo' => "VARCHAR(12) NOT NULL DEFAULT 'materiais'", 'regras_fixadores' => $longo . ' NULL', 'mapas' => $longo . ' NULL'] as $nome => $def) {
         if (in_array($nome, $nomes, true)) continue;
         try { bd()->exec('ALTER TABLE sup_solicitacoes ADD COLUMN ' . $nome . ' ' . $def); }
         catch (PDOException $e) {
@@ -79,6 +79,10 @@ function sol_formatar(array $r)
         'itens' => is_array($itens) ? $itens : [],
         'tipo' => ($r['tipo'] ?? 'materiais') === 'fixadores' ? 'fixadores' : 'materiais',
         'fixadores' => json_decode((string)($r['regras_fixadores'] ?? ''), true) ?: null,
+        'mapas' => array_map(static function ($m) {   // a tela recebe só o resumo e a miniatura; as imagens grandes vão no documento (PDF)
+            unset($m['img3d'], $m['imgTopo']);
+            return $m;
+        }, sol_mapas_ler($r)),
         'criado_por' => (string)($r['criado_por'] ?? ''), 'criado_em' => (string)($r['criado_em'] ?? ''),
         'atualizado_por' => (string)($r['atualizado_por'] ?? ''), 'atualizado_em' => (string)($r['atualizado_em'] ?? ''),
         'enviado_por' => (string)($r['enviado_por'] ?? ''), 'enviado_em' => (string)($r['enviado_em'] ?? ''),
@@ -281,6 +285,7 @@ function sol_documento_hash(array $r)
     foreach ($campos as $campo) { $base[$campo] = (string)($r[$campo] ?? ''); }
     // Preserva o hash dos documentos de materiais já registrados antes desta atualização.
     if (($r['tipo'] ?? 'materiais') === 'fixadores') { $base['tipo'] = 'fixadores'; $base['regras_fixadores'] = (string)($r['regras_fixadores'] ?? ''); }
+    if (sol_mapas_ler($r)) { $base['mapas'] = hash('sha256', (string)$r['mapas']); }   // só entra quando há mapa: os PDFs já registrados continuam válidos
     return hash('sha256', json_encode($base, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
 }
 
@@ -291,9 +296,97 @@ function sol_documento($obraId, array $u, $id)
     $s = sol_formatar($r);
     if (!$s['itens'] || $s['titulo'] === '') { throw new InvalidArgumentException('Informe o título e ao menos um item para criar o PDF.'); }
     $obra = obra_atual() ?: [];
-    return ['solicitacao' => $s, 'obra' => ['id' => (int)$obraId, 'nome' => (string)($obra['nome'] ?? 'Obra')],
+    return ['solicitacao' => $s, 'mapas' => sol_mapas_ler($r), 'obra' => ['id' => (int)$obraId, 'nome' => (string)($obra['nome'] ?? 'Obra')],
         'emitido_por' => (string)($u['nome'] ?? $u['login'] ?? ''), 'emitido_em' => sol_agora(),
         'hash' => sol_documento_hash($r), 'arquivo' => $s['codigo'] . '.pdf'];
+}
+
+// ---------------------------------------------------------------- mapas 3D da seleção (mapeamento pelo Modelo 3D)
+const SOL_MAPAS_MAX = 6;
+const SOL_MAPA_IMG_MAX = 700 * 1024;   // por imagem (JPEG)
+
+function sol_mapas_ler(array $r)
+{
+    $m = json_decode((string)($r['mapas'] ?? ''), true);
+    return is_array($m) ? array_values(array_filter($m, 'is_array')) : [];
+}
+
+/** Confere uma imagem JPEG em data URL e devolve a própria data URL (sem nada além da imagem). */
+function sol_mapa_imagem($v, $max)
+{
+    $pre = 'data:image/jpeg;base64,';
+    if (!is_string($v) || strncmp($v, $pre, strlen($pre)) !== 0 || strlen($v) > (int)ceil($max * 4 / 3) + strlen($pre) + 8) {
+        throw new InvalidArgumentException('Imagem do mapa 3D inválida ou grande demais.');
+    }
+    $bin = base64_decode(substr($v, strlen($pre)), true);
+    if ($bin === false || strlen($bin) < 200 || strlen($bin) > $max || strncmp($bin, "\xFF\xD8", 2) !== 0) {
+        throw new InvalidArgumentException('Imagem do mapa 3D inválida.');
+    }
+    if (function_exists('getimagesizefromstring')) {
+        $info = @getimagesizefromstring($bin);
+        if (!$info || ($info[2] ?? 0) !== IMAGETYPE_JPEG || $info[0] > 2400 || $info[1] > 2400) {
+            throw new InvalidArgumentException('Imagem do mapa 3D inválida.');
+        }
+    }
+    return $pre . base64_encode($bin);
+}
+
+/** Gravar ou tirar mapas volta a solicitação a rascunho (o PDF antigo deixa de valer), como qualquer alteração. */
+function sol_mapas_gravar($obraId, array $u, $id, callable $alterar)
+{
+    bd()->beginTransaction();
+    try {
+        $r = q_global('SELECT * FROM sup_solicitacoes WHERE obra_id = ? AND id = ?' . (sol_driver() === 'mysql' ? ' FOR UPDATE' : ''), [(int)$obraId, (int)$id])->fetch();
+        if (!$r) throw new RuntimeException('Solicitação não encontrada.', 404);
+        if (!in_array($r['situacao'], ['rascunho', 'criada'], true)) {
+            throw new RuntimeException('A solicitação já foi enviada ao Redmine ou está em envio e não pode ser alterada.', 409);
+        }
+        $mapas = $alterar(sol_mapas_ler($r));
+        q_global("UPDATE sup_solicitacoes SET situacao = 'rascunho', mapas = ?, atualizado_por = ?, atualizado_em = ? WHERE id = ? AND obra_id = ?",
+            [$mapas ? json_encode(array_values($mapas), JSON_UNESCAPED_UNICODE) : null, (string)($u['nome'] ?? $u['login'] ?? ''), sol_agora(), (int)$id, (int)$obraId]);
+        q_global('DELETE FROM sup_solicitacao_pdfs WHERE solicitacao_id = ? AND obra_id = ?', [(int)$id, (int)$obraId]);
+        bd()->commit();
+    } catch (Throwable $e) { if (bd()->inTransaction()) bd()->rollBack(); throw $e; }
+    return sol_formatar(sol_obter($obraId, $id));
+}
+
+function sol_mapa_adicionar($obraId, array $u, array $d)
+{
+    $m = $d['mapa'] ?? null;
+    if (!is_array($m)) throw new InvalidArgumentException('Mapa 3D não informado.');
+    $itens = [];
+    foreach (array_slice(is_array($m['itens'] ?? null) ? $m['itens'] : [], 0, 200) as $it) {
+        if (!is_array($it)) continue;
+        $tag = sol_texto($it[0] ?? '', 80);
+        $q = sol_num($it[1] ?? null);
+        if ($tag !== '' && $q !== null && $q > 0) $itens[] = [$tag, round($q, 3)];
+    }
+    $novo = [
+        'id' => bin2hex(random_bytes(6)), 'em' => sol_agora(), 'por' => (string)($u['nome'] ?? $u['login'] ?? ''),
+        'n' => max(0, (int)($m['n'] ?? 0)), 'kg' => round(max(0, (float)($m['kg'] ?? 0)), 2), 'tags' => max(0, (int)($m['tags'] ?? 0)),
+        'cinzas' => max(0, (int)($m['cinzas'] ?? 0)), 'atrasadas' => max(0, (int)($m['atrasadas'] ?? 0)),
+        'area' => sol_texto($m['area'] ?? '', 300), 'eixos' => sol_texto($m['eixos'] ?? '', 40), 'itens' => $itens,
+        'mini' => sol_mapa_imagem($m['mini'] ?? null, 80 * 1024),
+        'img3d' => sol_mapa_imagem($m['img3d'] ?? null, SOL_MAPA_IMG_MAX),
+        'imgTopo' => sol_mapa_imagem($m['imgTopo'] ?? null, SOL_MAPA_IMG_MAX),
+    ];
+    return sol_mapas_gravar($obraId, $u, (int)($d['id'] ?? 0), static function ($mapas) use ($novo) {
+        if (count($mapas) >= SOL_MAPAS_MAX) {
+            throw new RuntimeException('Esta solicitação já tem ' . SOL_MAPAS_MAX . ' mapas 3D. Tire um mapa antes de adicionar outro.', 409);
+        }
+        $mapas[] = $novo;
+        return $mapas;
+    });
+}
+
+function sol_mapa_excluir($obraId, array $u, array $d)
+{
+    $alvo = (string)($d['mapa'] ?? '');
+    return sol_mapas_gravar($obraId, $u, (int)($d['id'] ?? 0), static function ($mapas) use ($alvo) {
+        $resto = array_values(array_filter($mapas, static function ($m) use ($alvo) { return (string)($m['id'] ?? '') !== $alvo; }));
+        if (count($resto) === count($mapas)) throw new RuntimeException('Mapa não encontrado.', 404);
+        return $resto;
+    });
 }
 
 function sol_pdf_conferir($pdf)
