@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/redmine_conta.php';
 // Suprimentos › Solicitação: rascunho editável → criada com PDF registrado → enviada ao Redmine.
 // Tabela própria (sup_solicitacoes), criada na primeira abertura; os itens ficam em JSON (TAG, nome, peso, quantidade, origem).
 
@@ -412,30 +413,21 @@ function sol_descricao(array $s, array $obra)
 
 function sol_redmine_base()
 {
-    $teste = getenv('GESTAO_REDMINE_BASE_TESTE');   // só nos testes locais (servidor Redmine falso)
-    return $teste ? rtrim($teste, '/') : 'https://redmine.rotula.com.br';
+    return rmc_base();
 }
 
 function sol_redmine_config()
 {
-    $publica = realpath((string)($_SERVER['DOCUMENT_ROOT'] ?? ''));
-    $arquivo = $publica ? dirname($publica) . '/rdo_redmine.private.ini' : '';
-    $ini = $arquivo !== '' && is_readable($arquivo) ? @parse_ini_file($arquivo, false, INI_SCANNER_RAW) : [];
-    $opcao = static function ($nome) use ($ini) {
-        return trim((string)($ini[$nome] ?? getenv($nome)));
-    };
-    return ['chave' => $opcao('RDO_REDMINE_API_KEY'), 'usuario_id' => (int)$opcao('RDO_REDMINE_USUARIO_ID'), 'login' => $opcao('RDO_REDMINE_USUARIO_LOGIN')];
+    // Conexão própria do usuário (Configurações › Conexão com o Redmine) ou a conta do sistema do arquivo privado.
+    $u = usuario_atual();
+    $c = $u ? rmc_credencial($u) : null;
+    return ['chave' => $c['chave'] ?? '', 'origem' => $c['origem'] ?? ''];
 }
 
-/** Só a conta do sistema ligada ao Redmine envia (a tarefa sai em nome dela). */
+/** Só quem está conectado ao Redmine envia (a tarefa sai em nome da conta conectada). */
 function sol_redmine_vinculado(array $u)
 {
-    $c = sol_redmine_config();
-    if ($c['chave'] === '' || !preg_match('/^[a-zA-Z0-9]+$/D', $c['chave']) || !function_exists('curl_init')) {
-        return false;
-    }
-    return $c['usuario_id'] > 0 ? $c['usuario_id'] === (int)$u['id']
-        : ($c['login'] !== '' && strcasecmp($c['login'], (string)($u['login'] ?? '')) === 0);
+    return rmc_credencial($u) !== null;
 }
 
 function sol_redmine($rota, $metodo = 'GET', $corpo = null, $tipo = 'application/json')

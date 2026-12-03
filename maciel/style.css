@@ -2210,3 +2210,11 @@ tr.sol-det table { margin: 6px 0 10px; }
 .m3d-sol-cam { display: flex; gap: 5px; align-items: center; }
 :root[data-theme="dark"] .m3d-sol, :root[data-theme="space"] .m3d-sol, :root[data-theme="grafite"] .m3d-sol { background: rgba(37, 99, 235, .14); color: inherit; }
 .sol-itens td.sol-neg, #solCat td.sol-neg { color: #b91c1c; font-weight: 700; }
+/* Configurações › Conexão com o Redmine */
+.cfg-rm-ok, .cfg-rm-nao { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; padding: 10px 12px; border-radius: 8px; margin: 4px 0 10px; }
+.cfg-rm-ok { background: color-mix(in srgb, #1a7f37 10%, transparent); border: 1px solid color-mix(in srgb, #1a7f37 35%, transparent); }
+.cfg-rm-ok b:first-child { color: #1a7f37; }
+.cfg-rm-nao { background: color-mix(in srgb, #b42318 8%, transparent); border: 1px solid color-mix(in srgb, #b42318 30%, transparent); }
+.cfg-rm-nao b { color: #b42318; }
+.cfg-rm-passos { margin: 0 0 10px; padding-left: 20px; display: grid; gap: 3px; }
+.cfg-rm-form input[name=chave] { max-width: 420px; font-family: ui-monospace, Menlo, Consolas, monospace; }

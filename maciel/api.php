@@ -518,6 +518,7 @@ function configuracoes_ler(array $usuario)
         'idiomas' => IDIOMAS_VALIDOS, 'temas' => TEMAS_VALIDOS,
         'identidade' => ['empresas' => identidade_empresas_editaveis($usuario), 'dados' => identidade_mapa($usuario)],
         'logos_obra' => logos_obra_estado($usuario),
+        'redmine' => (function () use ($usuario) { require_once __DIR__ . '/inc/redmine_conta.php'; return rmc_estado($usuario); })(),
     ];
 }
 
@@ -735,6 +736,17 @@ function acao_configuracoes(array $corpo, array $usuario)
     }
     if ($acao === 'logos_obra') {
         return acao_logos_obra($corpo, $usuario);
+    }
+    if ($acao === 'redmine_conectar' || $acao === 'redmine_desconectar') {   // Configurações › Conexão com o Redmine (chave pessoal da API)
+        require_once __DIR__ . '/inc/redmine_conta.php';
+        try {
+            $estado = $acao === 'redmine_conectar' ? rmc_conectar($usuario, (string)($corpo['chave'] ?? '')) : rmc_desconectar($usuario);
+        } catch (InvalidArgumentException $e) {
+            throw new ErroValidacao($e->getMessage());
+        } catch (RuntimeException $e) {
+            throw new ErroValidacao($e->getMessage());
+        }
+        return ['ok' => true, 'redmine' => $estado];
     }
     if ($acao === 'perfil') {
         $nome = trim(strip_tags((string)($corpo['nome'] ?? '')));

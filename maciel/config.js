@@ -93,6 +93,7 @@ function cfgHtml(c) {
       </form>
     </section>
 
+    ${cfgRedmineHtml(c)}
     ${cfgLogosObraHtml(c)}
     ${cfgIdentidadeHtml(c)}
 
@@ -254,6 +255,60 @@ function cfgLogosObraLigar() {
   });
 }
 
+// Conexão do usuário com o Redmine pela chave pessoal da API (a chave nunca volta para a tela).
+function cfgRedmineHtml(c) {
+  const r = c.redmine;
+  if (!r) return '';
+  const p = r.proprio, dt = v => v ? `${fdA(String(v).slice(0, 10))} às ${String(v).slice(11, 16)}` : '';
+  const estado = p
+    ? `<div class="cfg-rm-ok"><b>✔ ${esc(tx('Conectado ao Redmine'))}</b><span>${esc(tx('como'))} <b>${esc(p.redmine_nome || p.redmine_login)}</b> (${esc(p.redmine_login)}) · ${esc(tx('chave terminada em'))} ••••${esc(p.final)} · ${esc(tx('desde'))} ${esc(dt(p.conectado_em))}</span></div>`
+    : r.sistema
+      ? `<div class="cfg-rm-ok"><b>✔ ${esc(tx('Conectado pela conta do sistema'))}</b><span>${esc(tx('Sua conta usa a ligação configurada no servidor. Para usar a sua própria conta do Redmine, cole a sua chave abaixo.'))}</span></div>`
+      : `<div class="cfg-rm-nao"><b>${esc(tx('Não conectado'))}</b><span>${esc(tx('Sem conexão você não envia RDO nem solicitações ao Redmine e não vê Tarefas › Redmine.'))}</span></div>`;
+  return `<section class="bloco cfg-bloco cfg-largo" id="cfgRedmine">
+    <div class="bloco-cab"><h2>${esc(tx('Conexão com o Redmine'))}</h2><span class="nota">${esc(r.servidor)}</span></div>
+    ${estado}
+    <ol class="cfg-rm-passos">
+      <li>${esc(tx('Entre no Redmine com o seu usuário e abra'))} <b>${esc(tx('Minha conta'))}</b> (${esc(tx('canto superior direito'))}).</li>
+      <li>${esc(tx('Na lateral, em'))} <b>${esc(tx('Chave de acesso à API'))}</b>, ${esc(tx('clique em Mostrar e copie a chave.'))}</li>
+      <li>${esc(tx('Cole aqui e clique em Testar e conectar. O sistema confere a chave no Redmine antes de gravar.'))}</li>
+    </ol>
+    <form id="cfgFormRedmine" class="cfg-form cfg-rm-form" autocomplete="off">
+      <label>${esc(tx('Chave de acesso à API do Redmine'))}<input type="password" name="chave" id="cfgRmChave" maxlength="80" autocomplete="off" spellcheck="false" placeholder="${esc(p ? tx('cole uma nova chave para trocar') : tx('cole a chave aqui'))}" ${r.disponivel ? '' : 'disabled'}></label>
+      <div class="cfg-acoes">
+        <button type="submit" class="btn primario" ${r.disponivel ? '' : 'disabled'}>${esc(tx(p ? 'Trocar a chave' : 'Testar e conectar'))}</button>
+        ${p ? `<button type="button" class="btn" id="cfgRmDesc">${esc(tx('Desconectar'))}</button>` : ''}
+        <span class="nota" id="cfgMsgRedmine" role="status"></span>
+      </div>
+      <small class="nota">${esc(tx('As tarefas e solicitações que você enviar saem em seu nome no Redmine, com as permissões da sua conta lá. A chave fica guardada criptografada e não aparece de novo. Se trocar a chave no Redmine, conecte de novo aqui.'))}</small>
+    </form>
+  </section>`;
+}
+function cfgRedmineLigar() {
+  const f = document.getElementById('cfgFormRedmine');
+  if (!f) return;
+  const redesenhar = r => { CFG.dados.redmine = r; const sec = document.getElementById('cfgRedmine'); if (sec) { sec.outerHTML = cfgRedmineHtml(CFG.dados); cfgRedmineLigar(); } };
+  f.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const chave = f.chave.value.trim();
+    if (!chave) { cfgMsg('cfgMsgRedmine', tx('Cole a chave de acesso à API.'), true); return; }
+    cfgMsg('cfgMsgRedmine', tx('Conferindo a chave no Redmine…'));
+    const j = await cfgEnviar({ acao: 'redmine_conectar', chave }, 'cfgMsgRedmine', f.querySelector('button[type=submit]'));
+    if (!j) return;
+    redesenhar(j.redmine);
+    cfgMsg('cfgMsgRedmine', tx('Conectado ao Redmine.'));
+    toast(tx('Conta conectada ao Redmine.'));
+  });
+  const d = document.getElementById('cfgRmDesc');
+  if (d) d.addEventListener('click', async () => {
+    if (d.dataset.conf !== '1') { d.dataset.conf = '1'; d.textContent = tx('Confirmar: desconectar'); return; }
+    const j = await cfgEnviar({ acao: 'redmine_desconectar' }, 'cfgMsgRedmine', d);
+    if (!j) return;
+    redesenhar(j.redmine);
+    toast(tx('Conta desconectada do Redmine.'));
+  });
+}
+
 function cfgMsg(id, texto, erro) {
   const el = document.getElementById(id);
   if (!el) return;
@@ -366,6 +421,7 @@ async function renderConfig() {
     CFG.logos = null;
     corpo.innerHTML = cfgHtml(c);
     cfgLigar(c);
+    cfgRedmineLigar();
   } catch (e) {
     corpo.innerHTML = `<div class="bloco"><span class="nota cfg-erro">${esc(e.message)}</span></div>`;
   }

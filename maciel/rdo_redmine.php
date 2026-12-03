@@ -1,6 +1,7 @@
 <?php
 require __DIR__ . '/inc/nucleo.php';
 require_once __DIR__ . '/inc/redmine_envio.php';
+require_once __DIR__ . '/inc/redmine_conta.php';
 
 function rdo_redmine_responder(int $status, array $dados): void
 {
@@ -42,30 +43,18 @@ if (!$obra || !usuario_pode_obra($usuario, $obra) || !usuario_admin_da_obra($usu
     || !usuario_pode_modulo($usuario, 'producao') || ($usuario['perfil'] ?? '') === 'leitura') {
     rdo_redmine_responder(403, ['erro' => 'Envio disponível para o administrador da obra.']);
 }
-$raizPublica = realpath((string)($_SERVER['DOCUMENT_ROOT'] ?? ''));
-$configPrivada = $raizPublica ? dirname($raizPublica) . '/rdo_redmine.private.ini' : null;
-$privada = $configPrivada && is_readable($configPrivada)
-    ? parse_ini_file($configPrivada, false, INI_SCANNER_RAW)
-    : [];
-$opcao = static function (string $nome) use ($privada): string {
-    return trim((string)($privada[$nome] ?? getenv($nome)));
-};
-$chave = $opcao('RDO_REDMINE_API_KEY');
-$usuarioPermitido = (int)$opcao('RDO_REDMINE_USUARIO_ID');
-$loginPermitido = $opcao('RDO_REDMINE_USUARIO_LOGIN');
-$contaPermitida = $usuarioPermitido > 0
-    ? $usuarioPermitido === (int)$usuario['id']
-    : $loginPermitido !== '' && strcasecmp($loginPermitido, (string)($usuario['login'] ?? '')) === 0;
-$obraPermitida = (int)$opcao('RDO_REDMINE_OBRA_ID');
-if (!$chave || !function_exists('curl_init') || !$contaPermitida || $obraPermitida <= 0
-    || $obraPermitida !== (int)$obra) {
-    rdo_redmine_responder(403, ['erro' => 'A integração com o Redmine ainda não está habilitada para esta conta e obra.']);
+// Conexão própria (Configurações › Conexão com o Redmine) vale em qualquer obra que a pessoa administra;
+// a conta do sistema do arquivo privado (ex.: obrag200) continua presa à obra liberada nele.
+$credencial = rmc_credencial($usuario);
+$chave = $credencial['chave'] ?? '';
+if (!$credencial || ($credencial['origem'] === 'sistema' && ($credencial['obra_id'] <= 0 || $credencial['obra_id'] !== (int)$obra))) {
+    rdo_redmine_responder(403, ['erro' => 'Sua conta não está conectada ao Redmine. Conecte em Configurações › Conexão com o Redmine.']);
 }
 if (!preg_match('/^[a-zA-Z0-9]+$/D', $chave)) {
     rdo_redmine_responder(503, ['erro' => 'A configuração da chave do Redmine é inválida.']);
 }
 definir_obra_atual($obra);
-$base = 'https://redmine.rotula.com.br';
+$base = rmc_base();
 $apiRedmine = static function ($rota) use ($base, $chave) {
     [$http, $dados] = rdo_redmine_requisicao($base . $rota, $chave);
     if ($http < 200 || $http >= 300 || !is_array($dados)) throw new RuntimeException($http === 403 || $http === 404 ? 'Projeto ou opções indisponíveis para a conta conectada.' : 'Não foi possível consultar o Redmine. Confira as permissões da conta.', in_array($http, [403,404], true) ? $http : 502);

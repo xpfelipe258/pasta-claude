@@ -1,5 +1,6 @@
 <?php
 require __DIR__ . '/inc/nucleo.php';
+require_once __DIR__ . '/inc/redmine_conta.php';
 
 const REDMINE_TAREFAS_BASE = 'https://redmine.rotula.com.br';
 
@@ -27,7 +28,7 @@ function redmine_tarefas_config(): array
 
 function redmine_tarefas_requisicao(string $chave, string $rota, string $metodo = 'GET', ?array $corpo = null, bool $opcional = false): array
 {
-    $curl = curl_init(REDMINE_TAREFAS_BASE . $rota);
+    $curl = curl_init(rmc_base() . $rota);
     curl_setopt_array($curl, [
         CURLOPT_CUSTOMREQUEST => $metodo,
         CURLOPT_HTTPHEADER => ['X-Redmine-API-Key: ' . $chave, 'Accept: application/json', 'Content-Type: application/json'],
@@ -136,14 +137,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
 $usuario = usuario_atual();
 if (!$usuario) { redmine_tarefas_responder(401, ['erro' => 'Faça login novamente.']); }
 conferir_csrf();
-$config = redmine_tarefas_config();
-$vinculado = $config['usuario_id'] > 0
-    ? $config['usuario_id'] === (int)$usuario['id']
-    : $config['login'] !== '' && strcasecmp($config['login'], (string)($usuario['login'] ?? '')) === 0;
-if (!$vinculado || $config['chave'] === '') {
-    redmine_tarefas_responder(403, ['erro' => 'Esta conta da Central de Obras não está conectada ao Redmine.']);
+// Conexão própria (Configurações › Conexão com o Redmine) ou a conta do sistema do arquivo privado.
+$credencial = rmc_credencial($usuario);
+if (!$credencial) {
+    redmine_tarefas_responder(403, ['erro' => 'Esta conta não está conectada ao Redmine. Conecte em Configurações › Conexão com o Redmine.']);
 }
-$chave = $config['chave'];
+$chave = $credencial['chave'];
 if (!preg_match('/^[a-zA-Z0-9]+$/D', $chave) || !function_exists('curl_init')) {
     redmine_tarefas_responder(503, ['erro' => 'A conexão com o Redmine precisa ser configurada no servidor.']);
 }
