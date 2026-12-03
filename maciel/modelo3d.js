@@ -14,12 +14,14 @@ const M3D_ICO = {
   mais: M3D_SVG('<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>'),
 };
 const M3D_VER = ((document.currentScript && document.currentScript.src) || '').split('v=')[1] || '1';
-const M3D_COR = { sel: '#f59e0b', antes: '#d5d9e0', montando: '#2563eb', feito: '#16a34a', previsto: '#86d6a0', atrasado: '#dc2626', sem: '#c3c8d1' };
+const M3D_COR = { sel: '#c026d3', antes: '#d5d9e0', montando: '#2563eb', feito: '#16a34a', previsto: '#86d6a0', atrasado: '#dc2626', sem: '#c3c8d1' };
 const M3D_ROT = { antes: 'Não iniciado', montando: 'Em montagem', feito: 'Concluído', previsto: 'Concluído (previsto)', atrasado: 'Atrasado', sem: 'Sem prazo definido' };
 // situação real de cada peça montável: carga (Suprimentos › Remessas) + apontamento de campo (içada / torqueada)
-const M3D_RC = ['#e7e5e4', '#cbd5e1', '#7dd3fc', '#facc15', '#86efac', '#15803d', '#dc2626'];
-const M3D_RR = ['Sem dado de carga', 'Na fábrica', 'A caminho', 'No canteiro · pronta para içar', 'Içada', 'Torqueada', 'Atrasada (não içada no prazo)'];
-const M3D_RCURTO = ['Sem dado de carga', 'Na fábrica', 'A caminho', 'No canteiro', 'Içada', 'Torqueada', 'Atrasada'];
+// 7 = solicitada: peça marcada numa solicitação de material (ROT-SOL) que ainda não saiu da fábrica (amarelo).
+// Na obra (no canteiro) passa a ser azul.
+const M3D_RC = ['#e7e5e4', '#cbd5e1', '#7dd3fc', '#2563eb', '#86efac', '#15803d', '#dc2626', '#facc15'];
+const M3D_RR = ['Sem dado de carga', 'Na fábrica', 'A caminho', 'Na obra (no canteiro) · pronta para içar', 'Içada', 'Torqueada', 'Atrasada (não içada no prazo)', 'Solicitada (solicitação de material)'];
+const M3D_RCURTO = ['Sem dado de carga', 'Na fábrica', 'A caminho', 'Na obra', 'Içada', 'Torqueada', 'Atrasada', 'Solicitada'];
 
 const M3D_CORES_CHAVE = 'obras.modelo3d.cores';
 function m3dLerCores() {
@@ -100,6 +102,10 @@ function renderModelo3d() {
   m3dListaGrupos();
   if (M3.d && M3.ap && !M3.carregando && M3._abaSig !== m3dAbaAssinatura()) {   // houve apontamento na aba Apontar montagem: relê e repinta
     m3dLerAba().then(() => { M3._realV = (M3._realV || 0) + 1; m3dPintar(); m3dPaineis(); });
+  }
+  if (M3.d && M3.ap && !M3.carregando) {   // solicitações criadas, alteradas ou excluídas na aba Solicitação: repinta as amarelas
+    const antes = M3.solPecas;
+    m3dLerSolicitadas().then(() => { if (M3.solPecas !== antes) { m3dPintar(); m3dPaineis(); } });
   }
   m3dRedimensionar();
 }
@@ -946,7 +952,7 @@ function m3dPintar() {
     } else {
       if (M3.ocultos.has(el) || M3.ocultos.has(rz) || (M3.isolados && !M3.isolados.has(el) && !M3.isolados.has(rz))) vis = false;
       if (mr) {
-        c.copy(rc[R.st[rz]]);
+        c.copy(rc[R.cor[rz]]);
       } else if (m4) {
         const s = situacao;
         if (!destacandoGrupos && s === 'antes' && !M3.antes) vis = false;
@@ -1360,7 +1366,26 @@ async function m3dCarregarCampo(id) {
     try { const j = await fetch(API + 'estoque-planilha', { cache: 'no-store' }).then(r => r.ok ? r.json() : null); if (j) EP = j; } catch (e) { /* sem acesso a Suprimentos */ }
   }
   m3dPrepararCarga();
+  await m3dLerSolicitadas();
   M3._campoPronto = campoLido;
+}
+/** Peças ligadas a solicitações de material (mapas 3D gravados com os GUIDs): raiz → { codigo, situacao, dia }. */
+async function m3dLerSolicitadas() {
+  const d = M3.d, mapa = new Map();
+  try {
+    const r = await fetch('solicitacao.php?m3d=1', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window.CSRF_TOKEN || '' }, body: '{}' });
+    const j = r.ok ? await r.json() : null;
+    if (!j || M3.d !== d) return;
+    (j.solicitacoes || []).forEach(s => (s.guids || []).forEach(g => {
+      const i = d.guidDe.get(g);
+      if (i === undefined) return;
+      const rz = d.raiz[i];
+      if (!mapa.has(rz)) mapa.set(rz, { codigo: s.codigo, situacao: s.situacao, dia: s.dia || '' });
+    }));
+  } catch (e) { /* sem acesso às solicitações: as peças ficam com a cor da carga */ }
+  if (M3.d !== d) return;
+  M3.solPecas = mapa;
+  M3._realV = (M3._realV || 0) + 1;
 }
 /** Cargas por TAG (Suprimentos › Remessas): [nota fiscal, chegada na obra, quantidade]; e a ordem em que as peças de cada TAG são usadas. */
 function m3dPrepararCarga() {
@@ -1436,7 +1461,10 @@ function m3dStatusReal(diaConsulta) {
     const g = d.grupoDeEl[i];
     if (g >= 0 && fimDe[g] && fimDe[g] < dia) st[i] = 6;
   }
-  return (M3._real = { st, pre, dia, v: M3._realV });
+  // cor = situação mostrada: a peça de uma solicitação (ROT-SOL) que ainda não saiu da fábrica fica amarela (7)
+  const cor = st.slice();
+  if (M3.solPecas) M3.solPecas.forEach((s, r) => { if (s.dia <= dia && pre[r] <= 1 && (st[r] <= 1 || st[r] === 6)) cor[r] = 7; });
+  return (M3._real = { st, pre, cor, dia, v: M3._realV });
 }
 function m3dSelRaizes(filtro) {
   const d = M3.d, out = [];
@@ -1447,6 +1475,7 @@ function m3dSelRaizes(filtro) {
 // Solicitação por área: cinzas ou vermelhas ainda sem chegada na obra.
 // O atraso pode encobrir outras cores: conferir também a situação anterior ao atraso.
 function m3dSolSolicitavel(R, i) {
+  if (R.cor?.[i] === 7) return false;   // já está numa solicitação (amarela)
   const cor = R.st[i], carga = R.pre?.[i] ?? cor;
   return (cor === 0 || cor === 1 || cor === 6) && (carga === 0 || carga === 1);
 }
@@ -1495,7 +1524,7 @@ function m3dSolHtml() {
   return `<div class="m3d-sol${M3.solModo ? ' ativo' : ''}"><div class="m3d-sol-t">Solicitação de material · cinzas e vermelhas fora da obra</div>
     <div class="m3d-sol-barra" title="${pct}% fora da solicitação"><i style="width:${pct}%"></i></div>
     <small>${F.total.toLocaleString('pt-BR')} peça(s) montável(is) na seleção. <b>${F.n.toLocaleString('pt-BR')} a solicitar: ${F.cinzas.toLocaleString('pt-BR')} cinza(s) e ${F.atrasadas.toLocaleString('pt-BR')} vermelha(s) atrasada(s)</b> (${m3dFmtPeso(F.kg)}) em ${F.itens.length} TAG(s).
-      ${F.excluidas.toLocaleString('pt-BR')} excluída(s): a caminho, já recebidas no canteiro, içadas ou torqueadas, inclusive quando a marcação de atraso encobre a situação de carga.
+      ${F.excluidas.toLocaleString('pt-BR')} excluída(s): já em outra solicitação (amarelas), a caminho, já na obra, içadas ou torqueadas, inclusive quando a marcação de atraso encobre a situação de carga.
       ${F.semRemessas ? ' Sem remessas lançadas: os apontamentos de campo continuam sendo considerados.' : F.semCarga ? ` ${F.semCarga} sem dado de remessa da TAG.` : ''}</small>
     ${F.n ? `<button type="button" class="btn primario m3d-largo" data-m3d="sol"${M3._solAdicionando ? ' disabled' : ''}>${M3._solAdicionando ? 'Conferindo situação atual…' : 'Adicionar à solicitação (' + F.n.toLocaleString('pt-BR') + ' peça(s))'}</button>` : '<span class="nota">Nenhuma peça cinza ou vermelha ainda fora da obra nesta seleção.</span>'}
   </div>`;
@@ -1504,11 +1533,12 @@ function m3dSolHtml() {
  *  O modelo inteiro é pintado pela situação atual: amarelo = solicitada nesta seleção; azul = já na obra (canteiro);
  *  verde = içada ou torqueada; vermelho = atrasada e ainda fora da obra; cinza = na fábrica, a caminho ou sem dado.
  *  Fora da área selecionada as mesmas cores saem mais claras. Peças acima da área ficam ocultas para não cobrir a seleção. */
-const M3D_SOL_COR = { pedida: '#facc15', obra: '#2563eb', montada: '#16a34a', atraso: '#dc2626', outra: '#c7ced6' };
+const M3D_SOL_COR = { pedida: '#facc15', solicitada: '#fde68a', obra: '#2563eb', montada: '#16a34a', atraso: '#dc2626', outra: '#c7ced6' };
 const M3D_SOL_ROT = { pedida: 'Solicitada nesta seleção', obra: 'Já na obra (no canteiro)', montada: 'Içada ou torqueada', atraso: 'Atrasada, ainda fora da obra', outra: 'Na fábrica, a caminho ou sem dado (fora do pedido)' };
 /** Situação de cada peça montável para o mapa da solicitação (mesma leitura das remessas e apontamentos do pedido). */
 function m3dSolCategoria(R, r, pedida) {
   if (pedida[r]) return 'pedida';
+  if (R.cor?.[r] === 7) return 'solicitada';   // já em outra solicitação
   const st = R.st[r], carga = R.pre?.[r] ?? st;
   if (st === 4 || st === 5) return 'montada';
   if (st === 3 || carga === 3) return 'obra';
@@ -1523,7 +1553,7 @@ function m3dSolCapturar(F) {
   F.pedidas.forEach(r => { pedida[r] = 1; });
   const area = F.raizes?.length ? F.raizes : F.pedidas;
   area.forEach(r => { selecionada[r] = 1; });
-  const R = m3dStatusReal(hoje()), cat = new Map(), cont = { pedida: 0, obra: 0, montada: 0, atraso: 0, outra: 0 }, tagsObra = new Map();
+  const R = m3dStatusReal(hoje()), cat = new Map(), cont = { pedida: 0, solicitada: 0, obra: 0, montada: 0, atraso: 0, outra: 0 }, tagsObra = new Map();
   area.forEach(r => {
     const c = m3dSolCategoria(R, r, pedida); cat.set(r, c); cont[c]++;
     if (c === 'obra') { const t = m3dChaveCarga(r); tagsObra.set(t, (tagsObra.get(t) || 0) + 1); }
@@ -1545,7 +1575,7 @@ function m3dSolCapturar(F) {
   Object.keys(M3D_SOL_COR).forEach(k => { forte[k] = new TH.Color(M3D_SOL_COR[k]); claro[k] = forte[k].clone().lerp(branco, k === 'outra' ? 0.35 : 0.55); });
   // Camadas desenhadas uma sobre a outra: 0 = modelo; 1 = solicitadas; 2 = atrasadas; 3 = já na obra.
   // Assim as peças da área que estão na obra aparecem mesmo debaixo das telhas ou vigas solicitadas.
-  const catRz = new Map(), camada = new Uint8Array(d.nInst), visBase = new Uint8Array(d.nInst), CAM = { pedida: 1, atraso: 2, obra: 3 };
+  const catRz = new Map(), camada = new Uint8Array(d.nInst), visBase = new Uint8Array(d.nInst), CAM = { pedida: 1, solicitada: 1, atraso: 2, obra: 3 };
   for (let i = 0; i < d.nInst; i++) {
     const rz = d.raiz[d.iel[i]];
     let c = cat.get(rz);
@@ -1622,7 +1652,8 @@ function m3dSolCapturar(F) {
   const eixos = [...new Set(F.pedidas.map(r => (m3dTxt('pos', r).match(/^(\d{2})/) || [])[1]).filter(Boolean))].sort();
   return {
     n: F.n, kg: Math.round(F.kg * 100) / 100, tags: F.itens.length, cinzas: F.cinzas, atrasadas: F.atrasadas,
-    obra: cont.obra, montadas: cont.montada, atraso: cont.atraso, outras: cont.outra,
+    obra: cont.obra, montadas: cont.montada, atraso: cont.atraso, outras: cont.outra, solicitadas_antes: cont.solicitada,
+    guids: F.pedidas.map(r => d.e.guid[r]).filter(Boolean).slice(0, 15000),
     itens_obra: [...tagsObra].sort((a, b) => b[1] - a[1]).slice(0, 200),
     area: [...fases].sort((a, b) => b[1] - a[1]).map(x => x[0]).slice(0, 4).join(' · '),
     eixos: eixos.length ? (eixos.length > 2 ? `${eixos[0]} a ${eixos.at(-1)}` : eixos.join(' e ')) : '',
@@ -1687,6 +1718,7 @@ async function m3dSolAdicionar() {
     try { mapa = m3dSolCapturar(F); } catch (e) { console.warn('mapa 3D da solicitação', e); }
     if (!mapa) toast('Não foi possível fotografar o mapa 3D desta seleção; os itens entram na solicitação sem o mapa.', true);
     await solAdicionarItens(F.itens, `mapeamento 3D: ${F.n} peça(s), ${F.cinzas} cinza(s) e ${F.atrasadas} vermelha(s) atrasada(s), ${F.itens.length} TAG(s)`, mapa);
+    if (M3.d === d) await m3dLerSolicitadas();   // as peças pedidas passam a amarelo, ligadas ao código da solicitação
   } catch (e) { toast(e.message || 'Não foi possível conferir a seleção.', true); }
   finally { M3._solAdicionando = false; if (M3.d === d) { m3dPintar(); m3dPainelSel(); } }
 }
@@ -1722,7 +1754,7 @@ function m3dVitrine(R) {
   box.innerHTML = `
     <button type="button" class="m3d-card ${tom}" data-m3d="vit" data-k="mont" title="Selecionar as peças içadas"><span class="m3d-card-t">Montado até ${fdA(dia)}</span>
       <b>${t(kgMont)}</b><small>${kgPrev ? `${pct}% do previsto (${t(kgPrev)})` : 'defina os prazos das frentes'} · ${t(kgTot)} no total</small></button>
-    <button type="button" class="m3d-card amarelo" data-m3d="vit" data-k="cant" title="Selecionar as peças no canteiro"><span class="m3d-card-t">Prontas para içar</span>
+    <button type="button" class="m3d-card azul" data-m3d="vit" data-k="cant" title="Selecionar as peças no canteiro"><span class="m3d-card-t">Prontas para içar</span>
       <b>${semCarga ? '—' : nCant.toLocaleString('pt-BR')}</b><small>${semCarga ? 'sem cargas lançadas em Suprimentos › Remessas' : `peças no canteiro · ${t(kgCant)}`}</small></button>
     <button type="button" class="m3d-card ${prox && faltam ? 'alerta' : 'bom'}" data-m3d="vit" data-k="prox" title="Selecionar o que falta chegar para a próxima frente"><span class="m3d-card-t">Próxima frente${prox ? ' · ' + fdA(prox.inicio) : ''}</span>
       <b>${prox ? (semCarga ? '—' : faltam ? faltam.toLocaleString('pt-BR') + ' faltando' : 'tudo no canteiro') : '—'}</b><small>${prox ? esc(prox.nome) + (semCarga ? '' : faltam ? ` · ${cam.toLocaleString('pt-BR')} a caminho, ${(faltam - cam).toLocaleString('pt-BR')} na fábrica` : ` · ${nProx.toLocaleString('pt-BR')} peças`) : 'nenhuma frente a iniciar'}</small></button>
@@ -1758,8 +1790,9 @@ function m3dCampoHtml(itens) {
   const nIcProp = raizes.filter(i => ap.ic[i]).length, nTqProp = raizes.filter(i => ap.tq[i]).length;   // só o que foi apontado aqui pode ser desfeito aqui
   let info = '';
   if (raizes.length === 1) {
-    const i = raizes[0], s = R.st[i];
-    const l = [];
+    const i = raizes[0], s = R.cor[i];
+    const l = [], sp = M3.solPecas?.get(i);
+    if (sp) l.push(`Na solicitação <b>${esc(sp.codigo)}</b> (${esc({ rascunho: 'rascunho', criada: 'criada', enviando: 'em envio', enviada: 'enviada ao Redmine' }[sp.situacao] || sp.situacao)}${sp.dia ? ', ' + fdA(sp.dia) : ''})`);
     if (ap.fa && ap.fa[i]) l.push(`Retornada para a fábrica em <b>${fdA(ap.fa[i])}</b>`);
     if (ap.ca && ap.ca[i]) l.push(`Marcada no canteiro em <b>${fdA(ap.ca[i])}</b>${ap.por[i + ':3'] ? ' · ' + esc(ap.por[i + ':3']) : ''}`);
     if (ap.ic[i]) l.push(`Içada em <b>${fdA(ap.ic[i])}</b>${ap.inf[i] ? ' (registrada junto com o torque)' : ''}${ap.por[i + ':1'] ? ' · ' + esc(ap.por[i + ':1']) : ''}`);
@@ -1774,8 +1807,8 @@ function m3dCampoHtml(itens) {
     } else l.push('Nenhuma carga desta marca lançada em Suprimentos › Remessas.');
     info = `<div class="m3d-campo-sit"><i style="background:${M3D_RC[s]}"></i>${esc(M3D_RR[s])}</div><ul class="m3d-campo-hist">${l.map(x => `<li>${x}</li>`).join('')}</ul>`;
   } else {
-    const q = new Array(7).fill(0);
-    raizes.forEach(i => q[R.st[i]]++);
+    const q = new Array(8).fill(0);
+    raizes.forEach(i => q[R.cor[i]]++);
     info = `<div class="m3d-legenda">${q.map((n, k) => n ? `<span class="m3d-leg"><i style="background:${M3D_RC[k]}"></i>${M3D_RCURTO[k]}: <b>${n.toLocaleString('pt-BR')}</b></span>` : '').join('')}</div>`;
   }
   let bts = '';
@@ -2020,7 +2053,7 @@ function m3dBarraCampo() {
 function m3dEixoDe(i) { const m = m3dTxt('pos', i).match(/^(\d+)/); return m ? m[1].padStart(2, '0') : ''; }
 function m3dChipsPassa(i, R) {
   const c = M3.chips;
-  if (c.st.size && !c.st.has(R.st[i])) return false;
+  if (c.st.size && !c.st.has(R.cor[i])) return false;
   if (c.fase.size && !c.fase.has(m3dTxt('fase', i))) return false;
   if (c.eixo.size && !c.eixo.has(m3dEixoDe(i))) return false;
   return true;
@@ -2038,12 +2071,12 @@ function m3dChips() {
   if (!box) return;
   if (!M3.d || !M3.ap || M3.juntos) { box.hidden = true; return; }
   box.hidden = false;
-  const R = m3dStatusReal(), c = M3.chips, qSt = new Array(7).fill(0), qF = new Map(), qE = new Map();
+  const R = m3dStatusReal(), c = M3.chips, qSt = new Array(8).fill(0), qF = new Map(), qE = new Map();
   let nFiltro = 0;
   m3dSelRaizes(() => true).forEach(i => {
     // cada bloco conta o que passa nos OUTROS blocos (assim o número mostra o que o toque vai isolar)
-    const okSt = !c.st.size || c.st.has(R.st[i]), f = m3dTxt('fase', i), okF = !c.fase.size || c.fase.has(f), e = m3dEixoDe(i), okE = !c.eixo.size || c.eixo.has(e);
-    if (okF && okE) qSt[R.st[i]]++;
+    const okSt = !c.st.size || c.st.has(R.cor[i]), f = m3dTxt('fase', i), okF = !c.fase.size || c.fase.has(f), e = m3dEixoDe(i), okE = !c.eixo.size || c.eixo.has(e);
+    if (okF && okE) qSt[R.cor[i]]++;
     if (okSt && okE) qF.set(f, (qF.get(f) || 0) + 1);
     if (okSt && okF && e) qE.set(e, (qE.get(e) || 0) + 1);
     if (okSt && okF && okE) nFiltro++;
@@ -2052,7 +2085,7 @@ function m3dChips() {
   const fases = [...qF].sort((a, b) => a[0].localeCompare(b[0], 'pt-BR', { numeric: true }));
   const eixos = [...new Set([...qE.keys(), ...c.eixo])].sort();
   box.innerHTML = `<div class="m3d-chips-cab"><h3>Filtros</h3>${m3dChipsAtivos() ? `<span class="nota">${nFiltro.toLocaleString('pt-BR')} peças</span><button type="button" class="m3d-link" data-m3d="chsel">selecionar estas</button><button type="button" class="m3d-link" data-m3d="chlimpar">limpar</button>` : '<span class="nota">toque para isolar no modelo</span>'}</div>
-    <div class="m3d-chips-t">Situação</div><div class="m3d-chips">${[3, 2, 1, 4, 5, 6, 0].filter(k => qSt[k] || c.st.has(k)).map(k => chip('st', k, M3D_RCURTO[k], qSt[k], M3D_RC[k])).join('')}</div>
+    <div class="m3d-chips-t">Situação</div><div class="m3d-chips">${[3, 7, 2, 1, 4, 5, 6, 0].filter(k => qSt[k] || c.st.has(k)).map(k => chip('st', k, M3D_RCURTO[k], qSt[k], M3D_RC[k])).join('')}</div>
     <div class="m3d-chips-t">Etapa de montagem</div><div class="m3d-chips">${fases.map(([f, n]) => chip('fase', f, f || '(sem etapa)', n)).join('')}</div>
     ${eixos.length ? `<div class="m3d-chips-t">Eixo</div><div class="m3d-chips m3d-chips-eixo">${eixos.map(e => chip('eixo', e, e, qE.get(e) || 0)).join('')}</div>` : ''}`;
 }
@@ -2276,9 +2309,9 @@ function m3dContagem() {
   const c = $('#m3dCont');
   if (!c) return;
   if (M3.cores === 'real') {
-    const R = m3dStatusReal(), d = M3.d, q = new Array(7).fill(0);
-    for (let i = 0; i < d.n; i++) if (d.e.pai[i] < 0 && d.cRz[i + 1] > d.cRz[i]) q[R.st[i]]++;
-    c.innerHTML = [1, 2, 3, 4, 5, 6, 0].map(k => `<span class="m3d-leg"><i style="background:${M3D_RC[k]}"></i>${M3D_RCURTO[k]}: <b>${q[k].toLocaleString('pt-BR')}</b></span>`).join('') +
+    const R = m3dStatusReal(), d = M3.d, q = new Array(8).fill(0);
+    for (let i = 0; i < d.n; i++) if (d.e.pai[i] < 0 && d.cRz[i + 1] > d.cRz[i]) q[R.cor[i]]++;
+    c.innerHTML = [1, 7, 2, 3, 4, 5, 6, 0].map(k => `<span class="m3d-leg"><i style="background:${M3D_RC[k]}"></i>${M3D_RCURTO[k]}: <b>${q[k].toLocaleString('pt-BR')}</b></span>`).join('') +
       (M3.dia > m3dHoje() ? '<span class="nota">Depois de hoje a situação real fica como está hoje (use Planejado para ver o futuro).</span>' : '');
     return;
   }

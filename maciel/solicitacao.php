@@ -44,6 +44,18 @@ if (($_GET['rdo'] ?? '') === '1') {
         sol_resp(500, ['erro' => 'Falha ao ler as solicitações do dia.']);
     }
 }
+// Modelo 3D (Produção): peças já solicitadas, para pintar de amarelo com o código da solicitação. Só leitura.
+if (($_GET['m3d'] ?? '') === '1') {
+    if (!usuario_pode_modulo($u, 'producao') && !usuario_pode_modulo($u, 'suprimentos')) {
+        sol_resp(403, ['erro' => 'Sem acesso ao Modelo 3D.']);
+    }
+    try {
+        sol_garantir();
+        sol_resp(200, ['ok' => true, 'solicitacoes' => sol_pecas_3d($obraId)]);
+    } catch (Throwable $x) {
+        sol_resp(500, ['erro' => 'Falha ao ler as peças solicitadas.']);
+    }
+}
 if (!usuario_pode_modulo($u, 'suprimentos')) {
     sol_resp(403, ['erro' => 'Seu usuário não tem acesso a Suprimentos.']);
 }

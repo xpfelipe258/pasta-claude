@@ -80,7 +80,8 @@ function sol_formatar(array $r)
         'tipo' => ($r['tipo'] ?? 'materiais') === 'fixadores' ? 'fixadores' : 'materiais',
         'fixadores' => json_decode((string)($r['regras_fixadores'] ?? ''), true) ?: null,
         'mapas' => array_map(static function ($m) {   // a tela recebe só o resumo e a miniatura; as imagens grandes vão no documento (PDF)
-            unset($m['img3d'], $m['imgTopo']);
+            $m['pecas'] = count(is_array($m['guids'] ?? null) ? $m['guids'] : []);
+            unset($m['img3d'], $m['imgTopo'], $m['guids']);
             return $m;
         }, sol_mapas_ler($r)),
         'criado_por' => (string)($r['criado_por'] ?? ''), 'criado_em' => (string)($r['criado_em'] ?? ''),
@@ -350,6 +351,30 @@ function sol_mapas_gravar($obraId, array $u, $id, callable $alterar)
     return sol_formatar(sol_obter($obraId, $id));
 }
 
+/** GUIDs (IFC GlobalId) das peças pedidas: ligam a solicitação às peças do Modelo 3D (pintadas de amarelo). */
+function sol_mapa_guids($v)
+{
+    $out = [];
+    foreach (array_slice(is_array($v) ? $v : [], 0, 15000) as $g) {
+        if (is_string($g) && preg_match('/^[A-Za-z0-9_$\-{}]{8,64}$/', $g)) $out[$g] = true;
+    }
+    return array_keys($out);
+}
+
+/** Peças ligadas às solicitações da obra (para o Modelo 3D): uma linha por mapa, com o código e a situação. */
+function sol_pecas_3d($obraId)
+{
+    $rs = q_global("SELECT codigo, situacao, mapas FROM sup_solicitacoes WHERE obra_id = ? AND mapas IS NOT NULL AND situacao IN ('rascunho', 'criada', 'enviando', 'enviada') ORDER BY id", [(int)$obraId])->fetchAll();
+    $out = [];
+    foreach ($rs as $r) {
+        foreach (sol_mapas_ler($r) as $m) {
+            $g = is_array($m['guids'] ?? null) ? array_values(array_filter($m['guids'], 'is_string')) : [];
+            if ($g) $out[] = ['codigo' => (string)$r['codigo'], 'situacao' => (string)$r['situacao'], 'dia' => substr((string)($m['em'] ?? ''), 0, 10), 'guids' => $g];
+        }
+    }
+    return $out;
+}
+
 function sol_mapa_adicionar($obraId, array $u, array $d)
 {
     $m = $d['mapa'] ?? null;
@@ -372,7 +397,8 @@ function sol_mapa_adicionar($obraId, array $u, array $d)
         'obra' => max(0, (int)($m['obra'] ?? 0)), 'montadas' => max(0, (int)($m['montadas'] ?? 0)),
         'atraso' => max(0, (int)($m['atraso'] ?? 0)), 'outras' => max(0, (int)($m['outras'] ?? 0)),
         'area' => sol_texto($m['area'] ?? '', 300), 'eixos' => sol_texto($m['eixos'] ?? '', 40), 'itens' => $itens,
-        'itens_obra' => $lista($m['itens_obra'] ?? null),
+        'itens_obra' => $lista($m['itens_obra'] ?? null), 'solicitadas_antes' => max(0, (int)($m['solicitadas_antes'] ?? 0)),
+        'guids' => sol_mapa_guids($m['guids'] ?? null),
         'mini' => sol_mapa_imagem($m['mini'] ?? null, 80 * 1024),
         'img3d' => sol_mapa_imagem($m['img3d'] ?? null, SOL_MAPA_IMG_MAX),
         'imgTopo' => sol_mapa_imagem($m['imgTopo'] ?? null, SOL_MAPA_IMG_MAX),

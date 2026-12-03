@@ -485,6 +485,7 @@ function solPdfMapas(pdf, mapas, o) {
     const leg = novo ? [
       ['#facc15', 'Solicitada nesta seleção', m.n], ['#2563eb', 'Já na obra (no canteiro)', m.obra], ['#16a34a', 'Içada ou torqueada', m.montadas],
       ['#dc2626', 'Atrasada, ainda fora da obra', m.atraso], ['#c7ced6', 'Na fábrica, a caminho ou sem dado', m.outras],
+      ...(m.solicitadas_antes ? [['#fde68a', 'Já em outra solicitação', m.solicitadas_antes]] : []),
     ] : [['#ea580c', 'Solicitada nesta seleção', m.n], ['#60a5fa', 'Selecionada, já fora da fábrica', null], ['#d3d8df', 'Restante do modelo', null]];
     const lw = largura / leg.length;
     leg.forEach(([cor, t, q], k) => {
