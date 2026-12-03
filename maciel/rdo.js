@@ -314,7 +314,6 @@ const RDO_CSS = `<style>
 .rdo-selo{margin:0 0 14px;padding:7px 12px;border:1px dashed #b54708;background:#fffaeb;color:#93370d;font-weight:700;border-radius:4px}.rdo-selo.ok{border:1px solid #067647;background:#ecfdf3;color:#05603a}
 .rdo-fotos{display:grid;grid-template-columns:1fr 1fr;gap:18px}
 .farol{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap}.f-verde{background:#ecfdf3;color:#05603a}.f-vermelho{background:#fef3f2;color:#b42318}.f-amarelo{background:#fffaeb;color:#93370d}
-.rdo-insp{margin:0 0 18px;padding:0 0 6px;border-bottom:1px solid #d0d5dd}.rdo-insp .rdo-insp-cab{font-size:14px;margin:6px 0 2px}.rdo-insp table{margin-bottom:10px}.rdo-insp .rdo-fotos{margin:6px 0 10px}
 .rdo-fotos figure{margin:0;border:3px solid #1f3a5f;border-radius:8px;background:#fff;padding:8px;box-shadow:0 2px 6px rgba(16,24,40,.18);break-inside:avoid}
 .rdo-fotos .rdo-quadro{border:1px solid #98a2b3;background:#f1f5f9;display:flex;align-items:center;justify-content:center;min-height:150px;padding:4px}
 .rdo-fotos img{max-width:100%;max-height:300px;width:auto;height:auto;display:block}
@@ -440,41 +439,25 @@ async function rdoMapasHtml(dia) {
     ${notas}${figs.join('')}`;
 }
 
-/** Inspeções de frentes do SESMT feitas no dia (RDO da gestão e do cliente), com as fotos das não conformidades embutidas. */
+/** Inspeções de frentes do SESMT feitas no dia (RDO da gestão e do cliente): só código, status e quem fez, nas Observações;
+ *  as fotos da inspeção entram no Registro fotográfico. */
 async function rdoInspecoesDia(dia) {
   try {
     const r = await fetch(`sesmt_inspecao.php?rdo=1&acao=dia&data=${encodeURIComponent(dia)}`, { cache: 'no-store' });
     const j = await r.json().catch(() => null);
-    if (!r.ok || !j) return { erro: j?.erro || 'não foi possível ler as inspeções do dia' };
-    const lista = j.inspecoes || [], ids = [];
-    lista.forEach(i => i.ncs.forEach(n => [...n.antes.slice(0, 2), ...n.depois.slice(0, 2)].forEach(f => ids.push(f.id))));
-    const uris = new Map(), fila = ids.slice(0, 24);
-    const um = async id => { for (let t = 0; t < 3; t++) { try { const x = await fetch(`sesmt_inspecao.php?rdo=1&acao=foto&id=${id}`); if (x.status === 404) return; if (!x.ok) throw 0; const b = await x.blob(); uris.set(id, await new Promise((ok, er) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = er; fr.readAsDataURL(b); })); return; } catch (e) { await new Promise(ok => setTimeout(ok, 400 * (t + 1))); } } };
+    if (!r.ok || !j) return { lista: [], fotos: [], erro: j?.erro || 'não foi possível ler as inspeções do dia' };
+    const lista = j.inspecoes || [], fotos = [];
+    lista.forEach(i => i.fotos.forEach(f => fotos.push({ ...f, codigo: i.codigo })));
+    const uris = new Map(), fila = fotos.slice(0, 30);
+    const um = async f => { for (let t = 0; t < 3; t++) { try { const x = await fetch(`sesmt_inspecao.php?rdo=1&acao=foto&id=${f.id}`); if (x.status === 404) return; if (!x.ok) throw 0; const b = await x.blob(); uris.set(f.id, await new Promise((ok, er) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = er; fr.readAsDataURL(b); })); return; } catch (e) { await new Promise(ok => setTimeout(ok, 400 * (t + 1))); } } };
     for (let k = 0; k < fila.length; k += 3) await Promise.all(fila.slice(k, k + 3).map(um));
-    return { lista, uris, cortadas: ids.length - fila.length };
-  } catch (e) { return { erro: 'não foi possível ler as inspeções do dia' }; }
+    return { lista, fotos: fila.map(f => ({ ...f, uri: uris.get(f.id) || '' })) };
+  } catch (e) { return { lista: [], fotos: [], erro: 'não foi possível ler as inspeções do dia' }; }
 }
-function rdoInspecoesHtml(r) {
-  const tit = '<h2>Inspeções de frentes de serviço (SESMT)</h2>';
-  if (r.erro) return tit + `<p class="rdo-sem">Inspeções não consultadas: ${esc(r.erro)}.</p>`;
-  if (!r.lista.length) return tit + '<p class="rdo-sem">Nenhuma inspeção de frentes de serviço registrada neste dia.</p>';
-  const selo = lib => `<span class="farol f-${lib ? 'verde' : 'vermelho'}">${lib ? 'LIBERADA' : 'NÃO LIBERADA'}</span>`;
-  const fig = (f, rot, txt) => r.uris.get(f.id) ? `<figure><div class="rdo-quadro"><img src="${r.uris.get(f.id)}" alt=""></div><figcaption><b>${esc(rot)}</b><span>${esc(f.legenda || txt || '')}</span></figcaption></figure>` : '';
-  return tit + r.lista.map(i => {
-    const tEq = i.equipamentos.map(e => `<tr><td><b>${esc(e.nome || '—')}</b>${e.prefixo ? ` <small>(${esc(e.prefixo)})</small>` : ''}</td><td>${esc(e.fornecedor || '—')}</td><td>${esc(e.frente || '—')}</td><td class="n">${e.ok}</td><td class="n">${e.nc}</td><td>${selo(e.liberada)}</td></tr>`).join('');
-    const tFr = i.frentes.map(f => `<tr><td><b>${esc(f.nome || '—')}</b></td><td>${esc(f.atividade || '—')}</td><td>${esc(f.local || '—')}</td><td>${esc(f.encarregado || '—')}</td><td class="n">${f.ok}</td><td class="n">${f.nc}</td><td>${selo(f.liberada)}</td></tr>`).join('');
-    const tNc = i.ncs.map(n => `<tr><td>${esc(n.grupo)}: <b>${esc(n.onde || '—')}</b></td><td>${esc(n.item)}${n.nr ? `<br><small>${esc(n.nr)}</small>` : ''}</td><td>${esc(n.descricao || '—')}${n.hora ? `<br><small>às ${esc(n.hora)}</small>` : ''}</td><td>${esc(n.acao || '—')}</td><td>${n.corrigida ? '<span class="farol f-verde">CORRIGIDA</span>' : '<span class="farol f-vermelho">PENDENTE</span>'}${n.paralisou ? '<br><small>atividade paralisada pelo SESMT</small>' : ''}</td></tr>`).join('');
-    const figs = i.ncs.map(n => [...n.antes.slice(0, 2).map(f => fig(f, 'Antes', n.descricao || n.item)), ...n.depois.slice(0, 2).map(f => fig(f, 'Depois', n.acao || 'correção executada'))].join('')).join('');
-    return `<div class="rdo-insp">
-      <p class="rdo-insp-cab"><b>${esc(i.codigo || 'Inspeção')}</b> · ${esc(i.empresa)}${i.local ? ' · ' + esc(i.local) : ''} · ${i.situacao === 'liberada' ? '<span class="farol f-verde">FRENTES LIBERADAS</span>' : '<span class="farol f-vermelho">HÁ FRENTE NÃO LIBERADA</span>'}</p>
-      <p class="nota">${i.avaliados} item(ns) avaliado(s): ${i.ok} conforme(s), ${i.nc} não conforme(s)${i.nc ? ` (${i.nc_abertas} pendente(s))` : ''}.${i.resp_sesmt ? ' Responsável técnico SESMT: ' + esc(i.resp_sesmt) + '.' : ''}${i.resp_eng ? ' Engenharia: ' + esc(i.resp_eng) + '.' : ''}</p>
-      ${tEq ? `<table><thead><tr><th>Equipamento de guindar</th><th>Locadora</th><th>Frente</th><th class="n">OK</th><th class="n">Não conf.</th><th>Situação</th></tr></thead><tbody>${tEq}</tbody></table>` : ''}
-      ${tFr ? `<table><thead><tr><th>Frente</th><th>Atividade</th><th>Local</th><th>Encarregado</th><th class="n">OK</th><th class="n">Não conf.</th><th>Situação</th></tr></thead><tbody>${tFr}</tbody></table>` : ''}
-      ${tNc ? `<h3>Não conformidades e correções</h3><table><thead><tr><th>Onde</th><th>Item verificado</th><th>O que foi encontrado</th><th>Ação corretiva</th><th>Situação</th></tr></thead><tbody>${tNc}</tbody></table>` : ''}
-      ${figs ? `<div class="rdo-fotos">${figs}</div>` : ''}
-      ${i.observacoes ? `<p><b>Observações:</b> ${esc(i.observacoes).replace(/\n/g, '<br>')}</p>` : ''}
-    </div>`;
-  }).join('') + `<p class="nota">Resumo das inspeções registradas em SESMT › Ocorrências › Inspeção de frentes; o relatório completo de cada código está no SESMT.${r.cortadas > 0 ? ` ${r.cortadas} foto(s) além do limite não entraram aqui.` : ''}</p>`;
+function rdoInspecoesObs(r) {
+  if (!r || !r.lista.length) return '';
+  const st = s => s === 'liberada' ? '<span class="farol f-verde">LIBERADA</span>' : '<span class="farol f-vermelho">NÃO LIBERADA</span>';
+  return r.lista.map(i => `<p><b>Inspeção de frentes:</b> ${esc(i.codigo || '—')} · ${st(i.situacao)} · feita por ${esc(i.feito_por || '—')}${i.empresa ? ` <span class="rdo-sem">(${esc(i.empresa)})</span>` : ''}</p>`).join('');
 }
 
 /** Solicitações de material/fixadores ENVIADAS ao Redmine no dia (só para o RDO da gestão). */
@@ -554,12 +537,13 @@ async function rdoHtml(dia, modo) {
 
   // 4. fotos (embutidas)
   const uris = await Promise.all(fotos.map(f => rdoFotoDataUri(f.linha).catch(() => '')));
-  const tFotos = fotos.map((f, i) => `<figure><div class="rdo-quadro">${uris[i] ? `<img src="${uris[i]}" alt="Foto ${i + 1}">` : '<div class="rdo-sem" style="padding:30px">foto indisponível</div>'}</div><figcaption><b>Foto ${i + 1} de ${fotos.length}</b><span>${f.legenda ? esc(f.legenda) : '<i class="rdo-sem">sem comentário</i>'}</span></figcaption></figure>`).join('');
+  const insp = await rdoInspecoesDia(dia), nFotos = fotos.length + insp.fotos.length;
+  const tFotos = fotos.map((f, i) => `<figure><div class="rdo-quadro">${uris[i] ? `<img src="${uris[i]}" alt="Foto ${i + 1}">` : '<div class="rdo-sem" style="padding:30px">foto indisponível</div>'}</div><figcaption><b>Foto ${i + 1} de ${nFotos}</b><span>${f.legenda ? esc(f.legenda) : '<i class="rdo-sem">sem comentário</i>'}</span></figcaption></figure>`).join('')
+    + insp.fotos.map((f, k) => `<figure><div class="rdo-quadro">${f.uri ? `<img src="${f.uri}" alt="Foto ${fotos.length + k + 1}">` : '<div class="rdo-sem" style="padding:30px">foto indisponível</div>'}</div><figcaption><b>Foto ${fotos.length + k + 1} de ${nFotos}</b><span>Inspeção de frentes ${esc(f.codigo)}${f.legenda || f.desc ? ' · ' + esc(f.legenda || f.desc) : ''}</span></figcaption></figure>`).join('');
 
   // gestão: impactos em aberto (só a informação)
   const imp = gestao ? rdoImpactosAbertos(dia) : [];
   const sols = gestao ? await rdoSolicitacoesEnviadas(dia) : null;
-  const insp = await rdoInspecoesDia(dia);
   const tImp = imp.map(i => `<tr><td>${esc(i.data ? fdA(i.data) : '—')}</td><td>${esc(i.servico || '—')}</td><td>${esc(i.empresas || '—')}</td><td>${esc(i.setor || '—')}</td><td>${esc(i.motivo || '—')}${i.paralisacao ? `<br><span class="nota">${esc(i.paralisacao)}</span>` : ''}</td><td>${esc(i.tempo || '—')}${i.quando ? ` · ${esc(i.quando)}` : ''}</td></tr>`).join('');
 
   const corpo = `${RDO_CSS}<section class="emp-sec"><div class="pag">
@@ -573,7 +557,7 @@ async function rdoHtml(dia, modo) {
       ${gestao ? card('Produzido no dia', rs2(produzido), 'medição estimada (qtd × preço do BM)', 'vd') : ''}
       ${gestao ? card('Gasto no dia', rs2(gastoEq + gastoComb), `equipamentos ${rs2(gastoEq)} + combustível ${rs2(gastoComb)}`, 'vm') : ''}
     </div>
-    ${(gestao ? info.obs_cliente || info.obs_gestao : info.obs_cliente) ? `<h2>Observações do dia</h2>${info.obs_cliente ? `<p>${esc(info.obs_cliente).replace(/\n/g, '<br>')}</p>` : ''}${gestao && info.obs_gestao ? `<p><b>Gestão:</b> ${esc(info.obs_gestao).replace(/\n/g, '<br>')}</p>` : ''}` : ''}
+    ${(gestao ? info.obs_cliente || info.obs_gestao : info.obs_cliente) || insp.lista.length ? `<h2>Observações do dia</h2>${info.obs_cliente ? `<p>${esc(info.obs_cliente).replace(/\n/g, '<br>')}</p>` : ''}${gestao && info.obs_gestao ? `<p><b>Gestão:</b> ${esc(info.obs_gestao).replace(/\n/g, '<br>')}</p>` : ''}${rdoInspecoesObs(insp)}` : ''}
     <h2>${gestao ? 'Produção do dia por empresa e atividade' : 'Produção do dia e avanço acumulado (empresas somadas)'}</h2>
     <table><thead><tr>${cabProd}</tr></thead><tbody>${tProd || vazio(gestao ? 8 : 6, 'Nenhuma produção lançada neste dia.')}</tbody>
       ${gestao && prod.length ? `<tfoot><tr><th colspan="7">Total produzido no dia (medição estimada)</th><th class="n">${rs2(produzido)}</th></tr></tfoot>` : ''}</table>
@@ -592,15 +576,14 @@ async function rdoHtml(dia, modo) {
     <p class="nota">Equipamento de cobrança MENSAL conta sempre como em uso; só os de cobrança diária ou por hora aparecem como parados. A perfiladeira conta como em uso quando a perfilagem de telhas teve avanço no dia e como parada quando não teve.${gestao ? ' A locação mensal não é rateada por dia: só entram os usos e abastecimentos lançados no dia.' : ''}</p>
     <h2>Chegada de material</h2>
     ${rem.length ? `<p>Remessa(s) que chegaram na obra neste dia: <b>${rem.map(esc).join('</b>, <b>')}</b>.</p>` : '<p class="rdo-sem">Nenhuma remessa chegou na obra neste dia.</p>'}
-    ${rdoInspecoesHtml(insp)}
     ${gestao ? rdoSolicitacoesHtml(sols) : ''}
     ${gestao ? `<h2>Impactos em aberto</h2>
     <table><thead><tr><th>Data</th><th>Serviço</th><th>Empresa(s)</th><th>Setor</th><th>Motivo</th><th>Tempo</th></tr></thead><tbody>${tImp || vazio(6, 'Nenhum impacto em aberto.')}</tbody></table>` : ''}
     <h2>Registro fotográfico</h2>
-    ${fotos.length ? `<div class="rdo-fotos">${tFotos}</div>` : '<p class="rdo-sem">Sem fotos neste dia.</p>'}
+    ${nFotos ? `<div class="rdo-fotos">${tFotos}</div>` : '<p class="rdo-sem">Sem fotos neste dia.</p>'}
   </div></section>`;
   return tplDocumento({ titulo: gestao ? 'RDO — Gestão' : 'Relatório Diário de Obra (RDO)', subtitulo: `${(D.obra && D.obra.nome) || ''} — ${rdoDiaTxt(dia)}`,
-    meta: gestao ? 'Uso interno: produção, efetivo, máquinas ativas e usadas, financeiro do dia, inspeções de frentes, solicitações enviadas, impactos em aberto e fotos' : 'Produção, efetivo, máquinas, remessas, inspeções de frentes e fotos do dia', corpo, publico: gestao ? 'gestao' : 'cliente' });
+    meta: gestao ? 'Uso interno: produção, efetivo, máquinas ativas e usadas, financeiro do dia, inspeção de frentes, solicitações enviadas, impactos em aberto e fotos' : 'Produção, efetivo, máquinas, remessas, inspeção de frentes e fotos do dia', corpo, publico: gestao ? 'gestao' : 'cliente' });
 }
 
 const RDO_REDMINE_CONFIG = 'rdo-redmine-of198-09-montagem-v1'; // apenas para preencher a configuração antiga na primeira abertura
