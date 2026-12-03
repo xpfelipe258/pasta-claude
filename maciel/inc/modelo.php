@@ -108,7 +108,7 @@ function bm_limpar_cortes_importados()
 
 function montar_modelo()
 {
-    try { garantir_coluna_bm_alim(); } catch (Throwable $e) { }
+    try { garantir_coluna_bm_alim(); garantir_coluna_nc_ressalva(); } catch (Throwable $e) { }
     try { bm_limpar_cortes_importados(); } catch (Throwable $e) { }
     try { bm_copias_completar_servicos(); } catch (Throwable $e) { }
     $empresas = [];

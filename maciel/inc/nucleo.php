@@ -138,7 +138,7 @@ function tabelas_spec()
         // Qualidade: não conformidades por empresa, com local, responsável e fotos (arquivos em dados_obras/{obra}/qualidade, servidos por nc_foto.php)
         'nao_conformidades' => ['codigo' => 'txt', 'data' => 'data', 'empresa' => 'txt', 'titulo' => 'txt', 'descricao' => 'longo', 'local' => 'txt', 'responsavel' => 'txt',
             'gravidade' => 'txt', 'situacao' => 'txt', 'prazo' => 'data', 'acao' => 'longo', 'encerrada_em' => 'data', 'por' => 'txt', 'em' => 'txt',
-            'respondida_em' => 'txt', 'respondida_por' => 'txt', 'validada_por' => 'txt', 'devolucao' => 'longo'],
+            'respondida_em' => 'txt', 'respondida_por' => 'txt', 'validada_por' => 'txt', 'devolucao' => 'longo', 'ressalva' => 'longo'],   // ressalva: da gerenciadora ao aprovar (garantir_coluna_nc_ressalva)
         'nc_fotos' => ['nc_id' => 'num', 'tipo' => 'txt', 'arquivo' => 'txt', 'nome' => 'txt', 'legenda' => 'longo', 'ordem' => 'num', 'por' => 'txt', 'em' => 'txt', 'empresa' => 'txt'],
         // NC com mais de uma empresa (nao_conformidades.empresa = 'CMM|EJ'): a resposta de cada empresa fica aqui (NC de uma empresa só continua usando as colunas da própria NC)
         'nc_respostas' => ['nc_id' => 'num', 'empresa' => 'txt', 'acao' => 'longo', 'respondida_em' => 'txt', 'respondida_por' => 'txt', 'devolucao' => 'longo'],
@@ -498,6 +498,7 @@ function criar_esquema(PDO $pdo, $driver)
     garantir_obras_detalhes($pdo, $driver);
     garantir_usuarios_obras_admin($pdo, $driver);
     garantir_coluna_bm_alim($pdo, $driver);
+    garantir_coluna_nc_ressalva($pdo, $driver);
     if (!in_array('papel', colunas_tabela($pdo, $driver, 'usuarios'), true)) {   // papel do usuário (administrador geral, da empresa, editor da empresa ou do sistema)
         $pdo->exec("ALTER TABLE usuarios ADD COLUMN papel VARCHAR(20) NULL");
     }
@@ -640,6 +641,22 @@ function garantir_coluna_bm_alim($pdo = null, $driver = null)
     $cols = colunas_tabela($pdo, $driver, 'bm_fechamentos');
     if ($cols && !in_array('alim', $cols, true)) {
         $pdo->exec('ALTER TABLE bm_fechamentos ADD COLUMN alim DOUBLE NULL');
+    }
+    $ok = true;
+}
+
+// ressalva da gerenciadora ao aprovar a resposta de uma não conformidade (sem subir o esquema)
+function garantir_coluna_nc_ressalva($pdo = null, $driver = null)
+{
+    static $ok = false;
+    if ($ok) {
+        return;
+    }
+    $pdo = $pdo ?: bd();
+    $driver = $driver ?: config()['driver'];
+    $cols = colunas_tabela($pdo, $driver, 'nao_conformidades');
+    if ($cols && !in_array('ressalva', $cols, true)) {
+        $pdo->exec('ALTER TABLE nao_conformidades ADD COLUMN ressalva TEXT NULL');
     }
     $ok = true;
 }

@@ -3,14 +3,14 @@
 // QUALIDADE — não conformidades (NC) com resposta da empresa e validação do administrador.
 //   1. A GESTÃO registra: empresa responsável, local, descrição, gravidade, fotos "antes" e o PRAZO PARA RESPONDER.
 //   2. A EMPRESA responde na própria NC (texto e, quando disponíveis, fotos "depois") dentro do prazo; a NC chega como alerta na aba dela.
-//   3. O ADMINISTRADOR valida (a NC fica CONCLUÍDA) ou devolve para correção (volta para a empresa, com o motivo).
+//   3. A NC fica RESPONDIDA (linha amarela). A GERENCIADORA analisa: APROVA (CONCLUÍDA, com ressalva opcional) ou REPROVA (volta para a empresa, com a ressalva).
 // Cada empresa só vê as próprias NCs. Relatórios mostram ANTES × DEPOIS. Gravação: rota `qualidade` (api.php) e fotos em nc_foto.php.
 // ------------------------------------------------------------------------------------------------
 
 const QUAL = { sub: 'dashboard', emp: '', sit: '', grav: '', busca: '', fotosPend: [], sel: new Set() };   // sel = não conformidades marcadas para o relatório dos selecionados
 const QUAL_FOTO = 'nc_foto.php';
-const QUAL_SIT = { aberta: 'Aguardando resposta', andamento: 'Em andamento', respondida: 'Aguardando validação', concluida: 'Concluída' };
-const QUAL_SIT_MANUAL = ['aberta', 'andamento', 'concluida'];   // o administrador escolhe qualquer uma destas na hora; "Aguardando validação" só nasce quando a empresa responde
+const QUAL_SIT = { aberta: 'Aguardando resposta', andamento: 'Em andamento', respondida: 'RESPONDIDA', concluida: 'Concluída' };
+const QUAL_SIT_MANUAL = ['aberta', 'andamento', 'concluida'];   // o administrador escolhe qualquer uma destas na hora; "RESPONDIDA" só nasce quando a empresa responde e a gerenciadora aprova ou reprova
 const QUAL_GRAV = { baixa: 'Baixa', media: 'Média', alta: 'Alta', critica: 'Crítica' };
 const QUAL_COR_SIT = { aberta: 'vermelho', andamento: 'azul', respondida: 'amarelo', concluida: 'verde' };
 const QUAL_COR_GRAV = { baixa: 'verde', media: 'amarelo', alta: 'vermelho', critica: 'vermelho' };
@@ -65,7 +65,9 @@ const qualResumo = lista => ({
   graves: lista.filter(n => n.situacao !== 'concluida' && (n.gravidade === 'alta' || n.gravidade === 'critica')).length,
 });
 const qualSelo = (txt, cor) => `<span class="farol f-${cor}">${esc(txt)}</span>`;
-const qualSeloSit = n => qualSelo(QUAL_SIT[n.situacao] || n.situacao || '—', QUAL_COR_SIT[n.situacao] || 'amarelo');
+// situação que a tela mostra: a empresa que já respondeu a sua parte de uma NC compartilhada vê RESPONDIDA (aguardando as outras empresas e a gerenciadora)
+const qualSitTela = n => { const e = qualMinhaEmpresa(); return e && qualMulti(n) && qualAberta(n) && qualRespDe(n, e).respondida_em ? 'respondida' : n.situacao; };
+const qualSeloSit = n => { const s = qualSitTela(n); return qualSelo(QUAL_SIT[s] || s || '—', QUAL_COR_SIT[s] || 'amarelo') + (n.situacao === 'concluida' && n.ressalva ? ' ' + qualSelo('COM RESSALVA', 'amarelo') : ''); };
 
 
 // Seletor de situação (só administrador): muda na hora para Aguardando resposta, Em andamento ou Concluída.
@@ -125,8 +127,8 @@ function qualAlertaTarefasHtml() {
   if (!p.length) return '';
   const minha = qualMinhaEmpresa(), adm = qualEhAdmin();
   const tit = minha ? `${p.length} não conformidade(s) aguardando a resposta da ${esc(minha)}`
-    : adm ? `${p.length} resposta(s) de não conformidade aguardando a sua validação` : `${p.length} não conformidade(s) com resposta atrasada`;
-  const acao = minha ? 'Responder' : adm ? 'Validar' : 'Ver';
+    : adm ? `${p.length} não conformidade(s) RESPONDIDA(S) aguardando a sua análise (aprovar ou reprovar)` : `${p.length} não conformidade(s) com resposta atrasada`;
+  const acao = minha ? 'Responder' : adm ? 'Analisar' : 'Ver';
   const lista = p.slice().sort((a, b) => (a.prazo || '9999').localeCompare(b.prazo || '9999')).slice(0, 8);
   return `<div class="tf-alertas tf-qual"><div class="tf-alerta-tit">⚠ Qualidade — ${tit}
       <button type="button" class="btn qual-resp" data-qual-ir="">Abrir Qualidade › Não conformidades</button></div><ul>` +
@@ -184,7 +186,7 @@ function qualAlertaHtml() {
   correcoes.sort((a, b) => b.ultima.localeCompare(a.ultima) || b.n.linha - a.n.linha);
   return `<div class="qual-alerta val"><b>Respostas e fotos de correção recebidas (${correcoes.length} NCs)</b>
     <ul>${correcoes.map(({ n, empresas }) => `<li>
-      <button type="button" class="btn qual-resp" data-qual-abrir="${n.linha}">${n.situacao === 'respondida' && qualEhAdmin() ? 'Validar' : 'Ver correção'}</button>
+      <button type="button" class="btn qual-resp" data-qual-abrir="${n.linha}">${n.situacao === 'respondida' && qualEhAdmin() ? 'Analisar' : 'Ver correção'}</button>
       <b>${esc(n.codigo)}</b> — ${esc(n.titulo)} · ${qualSeloSit(n)}
       ${empresas.length ? `<ul>${empresas.map(({ empresa, resposta, fotos }) => {
         const textos = [];
@@ -287,7 +289,7 @@ function qualDashboardHtml(r, porEmp) {
         <p class="nota">Atrasos e gravidade destacam registros dos status acima; não são somados novamente ao total.</p>
       </div></section>
     </div>
-    ${!QUAL.emp && porEmp.length > 1 ? `<section class="bloco"><div class="bloco-cab"><h2>Status por empresa</h2></div><div class="tabela-rolagem"><table data-sem-ferramentas><thead><tr><th>Empresa</th><th class="n">Total</th><th class="n">Aguardando resposta</th><th class="n">Em andamento</th><th class="n">Aguardando validação</th><th class="n">Concluídas</th><th class="n">Resposta atrasada</th><th class="n">% concluídas</th></tr></thead><tbody>
+    ${!QUAL.emp && porEmp.length > 1 ? `<section class="bloco"><div class="bloco-cab"><h2>Status por empresa</h2></div><div class="tabela-rolagem"><table data-sem-ferramentas><thead><tr><th>Empresa</th><th class="n">Total</th><th class="n">Aguardando resposta</th><th class="n">Em andamento</th><th class="n">Respondidas</th><th class="n">Concluídas</th><th class="n">Resposta atrasada</th><th class="n">% concluídas</th></tr></thead><tbody>
       ${porEmp.map(p => `<tr><td><button type="button" class="qual-dash-empresa" data-qual-emp="${esc(p.emp)}">${esc(p.emp)}</button></td><td class="n">${celula(p, '', p.total)}</td><td class="n">${celula(p, 'aberta', p.aguardaResp)}</td><td class="n">${celula(p, 'andamento', p.andam)}</td><td class="n">${celula(p, 'respondida', p.aguardaVal)}</td><td class="n">${celula(p, 'concluida', p.concl)}</td><td class="n">${celula(p, 'atrasada', p.atras)}</td><td class="n">${p.total ? nf(p.concl / p.total * 100, 1) + '%' : '—'}</td></tr>`).join('')}
     </tbody></table></div><p class="nota qual-dash-nota">NCs compartilhadas aparecem em cada empresa envolvida. No total da obra, cada NC é contada uma única vez. Os status são os da NC, conforme a lista.</p></section>` : ''}
   </div>`;
@@ -322,16 +324,16 @@ function renderQualidade() {
       <div class="tabela-rolagem"><table id="tabQual"><thead><tr><th class="qual-sel-col"><input type="checkbox" id="qualSelTodos" title="Selecionar todas as não conformidades da lista (com os filtros atuais)"></th><th>Código</th><th>Registrada em</th><th>Empresa</th><th>Não conformidade</th><th>Local</th><th>Gravidade</th><th>Situação</th><th>Prazo para responder</th><th>Resposta</th><th class="n">Fotos</th><th></th></tr></thead><tbody>
         ${lista.length ? lista.map(n => {
           const antes = qualFotosDe(n.linha, 'antes').length, depois = qualFotosDe(n.linha, 'depois').length;
-          const acaoRot = qualAberta(n) && !gestao ? 'Responder' : n.situacao === 'respondida' && qualEhAdmin() ? 'Validar' : (ro || (gestao && n.situacao === 'concluida') || (!gestao && !qualAberta(n))) ? 'Abrir' : 'Editar';
-          return `<tr${qualAtrasada(n) ? ' class="qual-linha-atraso"' : ''}><td class="qual-sel-col"><input type="checkbox" data-qual-sel="${n.linha}" ${QUAL.sel.has(n.linha) ? 'checked' : ''} title="Selecionar para o relatório"></td><td><b>${esc(n.codigo || '')}</b></td><td>${fdA(n.data)}</td><td>${esc(qualEmpTxt(n))}</td>
+          const acaoRot = qualAberta(n) && !gestao ? 'Responder' : n.situacao === 'respondida' && qualEhAdmin() ? 'Analisar' : (ro || (gestao && n.situacao === 'concluida') || (!gestao && !qualAberta(n))) ? 'Abrir' : 'Editar';
+          return `<tr${qualSitTela(n) === 'respondida' ? ' class="qual-linha-resp"' : qualAtrasada(n) ? ' class="qual-linha-atraso"' : ''}><td class="qual-sel-col"><input type="checkbox" data-qual-sel="${n.linha}" ${QUAL.sel.has(n.linha) ? 'checked' : ''} title="Selecionar para o relatório"></td><td><b>${esc(n.codigo || '')}</b></td><td>${fdA(n.data)}</td><td>${esc(qualEmpTxt(n))}</td>
             <td><a href="#" class="link" data-qual-abrir="${n.linha}"><b>${esc(n.titulo || '')}</b></a>${n.descricao ? `<div class="nota qual-desc">${esc(n.descricao)}</div>` : ''}${n.devolucao && qualAberta(n) ? `<div class="qual-devol">↩ ${esc(n.devolucao)}</div>` : ''}</td>
             <td>${esc(n.local || '')}</td>
             <td>${qualSelo(QUAL_GRAV[n.gravidade] || n.gravidade || '—', QUAL_COR_GRAV[n.gravidade] || 'amarelo')}</td>
-            <td>${qualAtrasada(n) ? qualSelo('ATRASADO', 'vermelho') : qualSeloSit(n)}${qualSelSit(n) ? `<div>${qualSelSit(n)}</div>` : ''}${n.situacao === 'concluida' && n.encerrada_em ? `<div class="nota">em ${fdA(n.encerrada_em)}${n.validada_por ? ' por ' + esc(n.validada_por) : ''}</div>` : ''}</td>
+            <td>${qualAtrasada(n) && qualSitTela(n) !== 'respondida' ? qualSelo('ATRASADO', 'vermelho') : qualSeloSit(n)}${qualSelSit(n) ? `<div>${qualSelSit(n)}</div>` : ''}${n.situacao === 'concluida' && n.encerrada_em ? `<div class="nota">aprovada em ${fdA(n.encerrada_em)}${n.validada_por ? ' por ' + esc(n.validada_por) : ''}</div>` : ''}${n.situacao === 'concluida' && n.ressalva ? `<div class="nota" title="${esc(n.ressalva)}">ressalva: ${esc(String(n.ressalva).slice(0, 80))}${String(n.ressalva).length > 80 ? '…' : ''}</div>` : ''}${qualSitTela(n) === 'respondida' ? '<div class="nota">aguardando a análise da gerenciadora</div>' : ''}</td>
             <td>${n.prazo ? fdA(n.prazo) : '—'}</td>
             <td>${(qualMulti(n) ? qualEmps(n).filter(e => !qualMinhaEmpresa() || e === qualMinhaEmpresa()) : [qualEmps(n)[0] || '']).map(e => { const r = qualRespDe(n, e); return `<div>${qualMulti(n) ? `<b>${esc(e)}:</b> ` : ''}${r.respondida_em ? `${fdA(String(r.respondida_em).slice(0, 10))}<div class="nota">${esc(r.respondida_por || '')}</div>` : (n.situacao === 'concluida' ? '—' : '<span class="nota">sem resposta</span>')}</div>`; }).join('')}</td>
             <td class="n">${antes || depois ? `📷 ${antes} antes · ${depois} depois` : '—'}</td>
-            <td class="qual-acoes"><button class="btn${acaoRot === 'Responder' || acaoRot === 'Validar' ? ' qual-ok' : ''}" data-qual-abrir="${n.linha}">${acaoRot}</button> <button class="btn" data-qual-rnc="${n.linha}" title="Relatório desta não conformidade, antes × depois">Relatório</button></td></tr>`;
+            <td class="qual-acoes"><button class="btn${acaoRot === 'Responder' || acaoRot === 'Analisar' ? ' qual-ok' : ''}" data-qual-abrir="${n.linha}">${acaoRot}</button> <button class="btn" data-qual-rnc="${n.linha}" title="Relatório desta não conformidade, antes × depois">Relatório</button></td></tr>`;
         }).join('') : `<tr><td colspan="12" class="vazio">${todas.length ? 'Nenhuma não conformidade com estes filtros.' : (gestao ? 'Nenhuma não conformidade registrada ainda. Use “+ Nova não conformidade”.' : 'Nenhuma não conformidade para a sua empresa. 👍')}</td></tr>`}
       </tbody></table></div>
     </div>`;
@@ -402,7 +404,7 @@ function qualPermissoes(n) {
   return {
     editar: !ro && !emp && sit !== 'concluida',              // gestão edita o registro (antes)
     responder: !ro && (sit === 'aberta' || sit === 'andamento') && !!n && (emp ? qualPendenteEmp(n, emp) : admin),   // empresa (ou admin) responde
-    decidir: !ro && admin && sit === 'respondida',          // admin valida ou devolve
+    decidir: !ro && admin && sit === 'respondida',          // gerenciadora aprova ou reprova (com ressalva)
     reabrir: !ro && admin && sit === 'concluida',
     fotoDepois: !ro && (admin || (!!emp && (sit === 'aberta' || sit === 'andamento'))) && !!n,   // quem anexa a foto da correção
     situacao: !ro && admin && !!n,                           // administrador muda a situação direto: aguardando resposta, em andamento ou concluída
@@ -424,7 +426,7 @@ function qualBlocosDepois(n) {
       ${r.respondida_em ? `<p class="nota">Respondida por ${esc(r.respondida_por || '—')} em ${fdA(String(r.respondida_em).slice(0, 10))} às ${String(r.respondida_em).slice(11, 16)}${qualRespAtraso(n, r) ? ' — <b style="color:var(--vermelho)">fora do prazo</b>' : ' — dentro do prazo'}</p>` : ''}
       <div class="qual-fotos-bloco"><div class="bloco-cab"><h4>Fotos da correção (depois)${multi ? ' — ' + esc(e) : ''}</h4>${podeEd ? `<label class="btn qual-up">+ Anexar fotos<input type="file" ${multi ? '' : 'id="qualArqDepois"'} data-qual-arq-depois="${esc(multi ? e : '')}" accept="image/*" multiple hidden></label>` : ''}</div>
         <div class="qual-fotos" ${multi ? '' : 'id="qualFotosDepois"'} data-qual-fotos-depois="${esc(multi ? e : '')}" data-ed="${podeEd ? 1 : 0}"></div></div>
-      ${multi && (podeResp || podeSalvar) ? `<div class="qual-resp-btns">${podeResp ? `<button type="button" class="btn qual-ok" data-qual-resp-enviar="${esc(e)}">Enviar resposta${eu ? '' : ' de ' + esc(e)}</button>` : ''}${podeSalvar ? `<button type="button" class="btn" data-qual-resp-salvar="${esc(e)}">Salvar resposta${eu ? '' : ' de ' + esc(e)}</button>` : ''}</div>` : ''}
+      ${multi && (podeResp || podeSalvar) ? `<div class="qual-resp-btns">${podeSalvar ? `<button type="button" class="btn" data-qual-resp-salvar="${esc(e)}" title="Grava o texto sem enviar">${podeResp ? 'Salvar rascunho' : 'Salvar resposta'}${eu ? '' : ' de ' + esc(e)}</button>` : ''}${podeResp ? `<button type="button" class="btn qual-ok" data-qual-resp-enviar="${esc(e)}" title="Grava e envia para a gerenciadora analisar">Salvar e enviar resposta${eu ? '' : ' de ' + esc(e)}</button>` : ''}</div>` : ''}
     </div>`;
   }).join('');
 }
@@ -461,17 +463,17 @@ function qualAbrir(id) {
     ${n ? `<fieldset class="qual-sec depois"><legend>DEPOIS — resposta${multi ? 's das empresas' : ' da empresa'}</legend>
       ${qualAberta(n) && !perm.responder ? `<p class="nota">Aguardando a resposta de ${esc(qualEmps(n).filter(e => qualPendenteEmp(n, e)).join(' + '))} até ${n.prazo ? fdA(n.prazo) : '—'}.</p>` : ''}
       ${qualBlocosDepois(n)}
-      ${n.situacao === 'concluida' ? `<p class="nota">✔ Validada por ${esc(n.validada_por || '—')} em ${fdA(n.encerrada_em)}.</p>` : ''}
+      ${n.situacao === 'concluida' ? `<p class="nota">✔ Aprovada por ${esc(n.validada_por || '—')} em ${fdA(n.encerrada_em)}.</p>${n.ressalva ? `<div class="qual-ressalva"><b>Aprovada com ressalva:</b> ${esc(n.ressalva)}</div>` : ''}` : ''}
     </fieldset>` : ''}
-    ${perm.situacao ? `<fieldset class="qual-sec"><legend>Situação (administrador)</legend><label>Mudar a situação para ${qualSelSit(n)}</label><p class="nota">Vale na hora e não envia e-mail. Concluída registra hoje e o seu nome como validação; as outras limpam a validação.</p></fieldset>` : ''}
-    ${perm.decidir ? `<fieldset class="qual-sec"><legend>Validação do administrador</legend>${multi ? `<label>Devolver para<select id="qualDevEmp"><option value="">Todas as empresas</option>${qualEmps(n).map(e => `<option value="${esc(e)}">${esc(e)}</option>`).join('')}</select></label>` : ''}<label class="qual-larga">Motivo (obrigatório só para devolver)<textarea id="qualMotivo" rows="2" placeholder="O que ainda precisa ser corrigido"></textarea></label></fieldset>` : ''}
+    ${perm.situacao ? `<fieldset class="qual-sec"><legend>Situação (administrador)</legend><label>Mudar a situação para ${qualSelSit(n)}</label><p class="nota">Vale na hora e não envia e-mail. Concluída registra hoje e o seu nome como aprovação; as outras limpam a aprovação.</p></fieldset>` : ''}
+    ${perm.decidir ? `<fieldset class="qual-sec qual-analise"><legend>Análise da gerenciadora — aprovar ou reprovar</legend><p class="nota">A empresa respondeu (status RESPONDIDA). Confira a descrição e as fotos da correção e decida. <b>Aprovar</b> conclui a não conformidade (a ressalva é opcional e aparece no relatório). <b>Reprovar</b> devolve para a empresa corrigir (a ressalva é obrigatória e vira o motivo).</p>${multi ? `<label>Reprovar a resposta de<select id="qualDevEmp"><option value="">Todas as empresas</option>${qualEmps(n).map(e => `<option value="${esc(e)}">${esc(e)}</option>`).join('')}</select></label>` : ''}<label class="qual-larga">Ressalva da gerenciadora <span class="nota">(opcional para aprovar; obrigatória para reprovar)</span><textarea id="qualMotivo" rows="3" placeholder="Ex.: aprovado, mas refazer o retoque de pintura na próxima visita / reprovado: a solda continua sem acabamento"></textarea></label></fieldset>` : ''}
     <div class="qual-rodape"><span class="nota" id="qualMsg"></span>
       <button type="button" class="btn" id="qualFechar">Fechar</button>
       ${perm.excluir ? '<button type="button" class="btn qual-excluir" id="qualExcluir">Excluir</button>' : ''}
-      ${perm.rascunho && !multi ? '<button type="button" class="btn qual-ok" id="qualSalvarResp">Salvar resposta</button>' : ''}
+      ${perm.rascunho && !multi ? `<button type="button" class="btn${perm.responder ? '' : ' qual-ok'}" id="qualSalvarResp" title="Grava o texto sem enviar; a situação não muda">${perm.responder ? 'Salvar rascunho' : 'Salvar resposta'}</button>` : ''}
       ${perm.reabrir ? '<button type="button" class="btn" id="qualReabrir">Reabrir</button>' : ''}
-      ${perm.decidir ? '<button type="button" class="btn" id="qualDevolver">Devolver para correção</button><button type="button" class="btn qual-ok" id="qualValidar">Validar e concluir</button>' : ''}
-      ${perm.responder && !multi ? '<button type="button" class="btn qual-ok" id="qualResponder">Enviar resposta</button>' : ''}
+      ${perm.decidir ? '<button type="button" class="btn qual-excluir" id="qualDevolver">✖ Reprovar</button><button type="button" class="btn qual-ok" id="qualValidar">✔ Aprovar</button>' : ''}
+      ${perm.responder && !multi ? '<button type="button" class="btn qual-ok" id="qualResponder" title="Grava a resposta e envia para a gerenciadora analisar (status RESPONDIDA)">Salvar e enviar resposta</button>' : ''}
       ${perm.editar ? `<button type="submit" class="btn qual-ok" id="qualSalvar">${n ? 'Salvar' : 'Registrar'}</button>` : ''}</div>
   </form>`;
   qualDesenharFotos();
@@ -626,7 +628,7 @@ async function qualHtml(f) {
           ${r.respondida_em ? `<div class="nc-rot">Respondida</div><div class="nc-txt">${esc(r.respondida_por || '—')} em ${fdA(String(r.respondida_em).slice(0, 10))}${qualRespAtraso(n, r) ? ' — <b>fora do prazo</b>' : ' — dentro do prazo'}</div>` : ''}
           ${comFotos ? fotosHtml(n, 'depois', e) : ''}
           ${r.devolucao && pend ? `<div class="nc-rot">Devolução</div><div class="nc-txt">${esc(r.devolucao)}</div>` : ''}</div>`; }).join('')}
-          ${n.situacao === 'concluida' ? `<div class="nc-rot">Validação</div><div class="nc-txt">✔ Validada por ${esc(n.validada_por || '—')} em ${fdA(n.encerrada_em)}</div>` : ''}</div>
+          ${n.situacao === 'concluida' ? `<div class="nc-rot">Análise da gerenciadora</div><div class="nc-txt">✔ Aprovada por ${esc(n.validada_por || '—')} em ${fdA(n.encerrada_em)}${n.ressalva ? `<br><b>Com ressalva:</b> ${esc(n.ressalva)}` : ''}</div>` : ''}</div>
       </div></div>`; };
   const tabela = l => `<table><thead><tr><th>Código</th><th>Registrada</th><th>Não conformidade</th><th>Local</th><th>Gravidade</th><th>Situação</th><th>Prazo p/ responder</th><th>Respondida</th><th>O que foi feito e corrigido</th></tr></thead><tbody>${l.map(n =>
     `<tr><td><b>${esc(n.codigo || '')}</b></td><td>${fdA(n.data)}</td><td>${esc(n.titulo || '')}</td><td>${esc(n.local || '')}</td><td>${selo(QUAL_GRAV[n.gravidade] || n.gravidade, QUAL_COR_GRAV[n.gravidade] || 'amarelo')}</td><td>${qualSeloSit(n)}</td><td>${n.prazo ? fdA(n.prazo) : '—'}${qualAtrasada(n) ? ' ' + selo('ATRASADA', 'vermelho') : ''}</td><td>${(empresaUnica ? [empresaUnica] : qualEmps(n)).map(e => { const r = qualRespDe(n, e), mu = !empresaUnica && qualMulti(n); return `<div>${mu ? `<b>${esc(e)}:</b> ` : ''}${r.respondida_em ? fdA(String(r.respondida_em).slice(0, 10)) + (qualRespAtraso(n, r) ? ' ' + selo('COM ATRASO', 'vermelho') : '') : '—'}</div>`; }).join('')}</td><td>${(empresaUnica ? [empresaUnica] : qualEmps(n)).map(e => { const r = qualRespDe(n, e), mu = !empresaUnica && qualMulti(n); return `<div>${mu ? `<b>${esc(e)}:</b> ` : ''}${r.acao ? `<span class="nc-txt">${esc(r.acao)}</span>${r.respondida_por ? ` <span class="nota">${esc(r.respondida_por)}</span>` : ''}` : '<span class="nota">sem resposta</span>'}</div>`; }).join('')}</td></tr>`).join('')}</tbody></table>`;
@@ -636,13 +638,13 @@ async function qualHtml(f) {
   const corpo = `${QUAL_CSS}<section class="emp-sec"><div class="pag">
     <h1>${individual && n0 ? `Relatório de não conformidade ${esc(n0.codigo || '')}` : 'Relatório de não conformidades'}</h1>
     <p class="sub-cab">${esc((D.obra && D.obra.nome) || '')} · ${esc(individual && n0 ? rotulo(n0) : filtroTxt)}</p>
-    ${individual ? '' : `<div class="cards">${card('Não conformidades', nf(r.total, 0), empresaUnica ? esc(empresaUnica) : 'no período', 'az')}${card('Aguardando resposta', nf(r.aguardaResp, 0), 'com a empresa', 'vm')}${card('Aguardando validação', nf(r.aguardaVal, 0), 'com o administrador', 'am')}${card('Concluídas', nf(r.concl, 0), r.total ? nf(r.concl / r.total * 100, 0) + '% do total' : '—', 'vd')}${card('Em andamento', nf(r.andam, 0), 'empresa tratando', r.andam ? 'am' : 'vd')}</div>`}
+    ${individual ? '' : `<div class="cards">${card('Não conformidades', nf(r.total, 0), empresaUnica ? esc(empresaUnica) : 'no período', 'az')}${card('Aguardando resposta', nf(r.aguardaResp, 0), 'com a empresa', 'vm')}${card('Respondidas', nf(r.aguardaVal, 0), 'aguardando a gerenciadora', 'am')}${card('Concluídas', nf(r.concl, 0), r.total ? nf(r.concl / r.total * 100, 0) + '% do total' : '—', 'vd')}${card('Em andamento', nf(r.andam, 0), 'empresa tratando', r.andam ? 'am' : 'vd')}</div>`}
     ${individual ? (n0 ? ficha(n0) : '<p class="nota">Não conformidade não encontrada.</p>') : (lista.length ? (empresaUnica ? emps.map(e => { const l = lista.filter(n => rotulo(n) === e); return `<h2>${esc(e)} — ${l.length} não conformidade(s)</h2>${tabela(l)}<h3>Fichas antes × depois, com a resposta da empresa — ${esc(e)}</h3>${l.map(ficha).join('')}`; }).join('') : `<h2>RESUMO — ${lista.length} NÃO CONFORMIDADE(S)</h2>${tabela(lista)}<h3>Fichas antes × depois, com a resposta da empresa</h3>${lista.map(ficha).join('')}`) : '<p class="nota">Nenhuma não conformidade neste filtro.</p>')}
     <div class="nc-assinaturas"><div class="nc-assinatura">Responsável da empresa${individual && n0 ? ' — ' + esc(rotulo(n0)) : (empresaUnica ? ' — ' + esc(empresaUnica) : '')}<br><span class="nota">Nome, assinatura e data</span></div><div class="nc-assinatura">Qualidade / Administração da obra<br><span class="nota">Nome, assinatura e data</span></div></div>
   </div></section>`;
   const emp = individual && n0 ? (empresaUnica || (qualMulti(n0) ? '' : n0.empresa)) : empresaUnica;
   return tplDocumento({ titulo: individual && n0 ? `RNC — ${n0.codigo}` : 'Relatório de não conformidades', subtitulo: `${(D.obra && D.obra.nome) || ''} — ${individual && n0 ? rotulo(n0) : filtroTxt}`,
-    meta: 'Qualidade: não conformidades, antes × depois, resposta da empresa e validação', corpo, empresa: emp || '', publico: 'cliente' });
+    meta: 'Qualidade: não conformidades, antes × depois, resposta da empresa e análise da gerenciadora', corpo, empresa: emp || '', publico: 'cliente' });
 }
 async function qualGerar(f, btn) {
   const rot = btn ? btn.textContent : '';
@@ -669,15 +671,15 @@ document.addEventListener('click', ev => {
   else if (t.id === 'qualSelLimpar') { QUAL.sel.clear(); document.querySelectorAll('#tabQual [data-qual-sel]').forEach(c => { c.checked = false; }); qualSelBarra(); }
   else if (t.id === 'qualFechar') { QUAL.fotosPend.forEach(p => URL.revokeObjectURL(p.url)); QUAL.fotosPend = []; d.close(); }
   else if (t.id === 'qualExcluir') { const n = qualTodas().find(x => x.linha === d._id); if (n && confirm(`Excluir a não conformidade ${n.codigo} e as fotos dela? Não há lixeira.`)) qualAcao({ acao: 'excluir', id: n.linha }, () => `${n.codigo} excluída.`); }
-  else if (t.id === 'qualResponder') qualAcao({ acao: 'responder', id: d._id, campos: { resposta: (d.querySelector('#qualResposta') || {}).value || '' } }, j => `${j.codigo}: resposta enviada — aguarda a validação do administrador.`);
-  else if (t.id === 'qualSalvarResp') qualAcao({ acao: 'resposta', id: d._id, campos: { resposta: (d.querySelector('#qualResposta') || {}).value || '' } }, j => `${j.codigo}: resposta salva.`);
+  else if (t.id === 'qualResponder') qualAcao({ acao: 'responder', id: d._id, campos: { resposta: (d.querySelector('#qualResposta') || {}).value || '' } }, j => `${j.codigo}: resposta salva e enviada — status RESPONDIDA, aguardando a análise da gerenciadora.`);
+  else if (t.id === 'qualSalvarResp') qualAcao({ acao: 'resposta', id: d._id, campos: { resposta: (d.querySelector('#qualResposta') || {}).value || '' } }, j => `${j.codigo}: rascunho da resposta salvo (ainda não enviado).`);
   else if (t.dataset.qualRespEnviar !== undefined || t.dataset.qualRespSalvar !== undefined) {   // NC com várias empresas: enviar/salvar a resposta de uma empresa
     const enviar = t.dataset.qualRespEnviar !== undefined, e = enviar ? t.dataset.qualRespEnviar : t.dataset.qualRespSalvar;
     const ta = [...d.querySelectorAll('.qual-resp-ta')].find(x => x.dataset.emp === e);
-    qualAcao({ acao: enviar ? 'responder' : 'resposta', id: d._id, campos: { resposta: (ta || {}).value || '', empresa: e } }, j => enviar ? `${j.codigo}: resposta de ${e} enviada.` : `${j.codigo}: resposta de ${e} salva.`);
+    qualAcao({ acao: enviar ? 'responder' : 'resposta', id: d._id, campos: { resposta: (ta || {}).value || '', empresa: e } }, j => enviar ? `${j.codigo}: resposta de ${e} salva e enviada — RESPONDIDA.` : `${j.codigo}: rascunho da resposta de ${e} salvo.`);
   }
-  else if (t.id === 'qualValidar') qualAcao({ acao: 'validar', id: d._id }, j => `${j.codigo} validada e concluída.`);
-  else if (t.id === 'qualDevolver') qualAcao({ acao: 'devolver', id: d._id, campos: { motivo: (d.querySelector('#qualMotivo') || {}).value || '', empresa: (d.querySelector('#qualDevEmp') || {}).value || '' } }, j => `${j.codigo} devolvida para a empresa corrigir.`);
+  else if (t.id === 'qualValidar') qualAcao({ acao: 'validar', id: d._id, campos: { ressalva: (d.querySelector('#qualMotivo') || {}).value || '' } }, j => `${j.codigo} aprovada${j.ressalva ? ' com ressalva' : ''} e concluída.`);
+  else if (t.id === 'qualDevolver') qualAcao({ acao: 'devolver', id: d._id, campos: { motivo: (d.querySelector('#qualMotivo') || {}).value || '', empresa: (d.querySelector('#qualDevEmp') || {}).value || '' } }, j => `${j.codigo} reprovada — voltou para a empresa corrigir.`);
   else if (t.id === 'qualReabrir') { if (confirm('Reabrir esta não conformidade? Ela volta para a empresa responder de novo.')) qualAcao({ acao: 'reabrir', id: d._id }, j => `${j.codigo} reaberta.`); }
   else if (t.id === 'qualRelFechar') document.getElementById('dlgNCRel').close();
   else if (t.dataset.qualSub !== undefined) {

@@ -1391,8 +1391,8 @@ function qualidade_notificar(array $nc, $evento, array $autor)
     }
     $sistema = config() ? global_ler('nome_sistema', 'Núcleo de Obras') : 'Núcleo de Obras';
     $link = url_base_sistema() . '/index.php?aba=qualidade';
-    $assuntos = ['nova' => 'Nova não conformidade para responder', 'devolvida' => 'Não conformidade devolvida para correção', 'respondida' => 'Resposta de não conformidade aguardando validação', 'concluida' => 'Não conformidade concluída'];
-    $intros = ['nova' => '%s registrou uma não conformidade da sua empresa. Responda no sistema, com texto e foto, até o prazo.', 'devolvida' => '%s devolveu a sua resposta para correção.', 'respondida' => '%s respondeu a não conformidade. Valide ou devolva no sistema.', 'concluida' => '%s validou a sua resposta: a não conformidade está concluída.'];
+    $assuntos = ['nova' => 'Nova não conformidade para responder', 'devolvida' => 'Não conformidade reprovada - corrigir', 'respondida' => 'Não conformidade RESPONDIDA - aprovar ou reprovar', 'concluida' => 'Não conformidade aprovada e concluída'];
+    $intros = ['nova' => '%s registrou uma não conformidade da sua empresa. Responda no sistema, com texto e foto, até o prazo.', 'devolvida' => '%s reprovou a sua resposta. Veja a ressalva e corrija.', 'respondida' => '%s respondeu a não conformidade (status RESPONDIDA). Analise no sistema: aprovar ou reprovar, com ressalva.', 'concluida' => '%s aprovou a sua resposta: a não conformidade está concluída.'];
     $n = 0;
     foreach ($dest as $d) {
         if ((int)$d['id'] === (int)$autor['id'] || ($d['email_tarefas'] ?? '') === '0' || !filter_var((string)$d['email'], FILTER_VALIDATE_EMAIL)) {
@@ -1403,7 +1403,10 @@ function qualidade_notificar(array $nc, $evento, array $autor)
             $linhas[] = 'Prazo para responder: ' . tarefa_data_br($nc['prazo']);
         }
         if ($evento === 'devolvida' && !empty($nc['devolucao'])) {
-            $linhas[] = 'Motivo: ' . $nc['devolucao'];
+            $linhas[] = 'Ressalva: ' . $nc['devolucao'];
+        }
+        if ($evento === 'concluida' && !empty($nc['ressalva'])) {
+            $linhas[] = 'Aprovada com ressalva: ' . $nc['ressalva'];
         }
         array_push($linhas, '', 'Abrir no sistema: ' . $link);
         $para = (string)$d['email'];
@@ -1437,6 +1440,7 @@ function acao_qualidade_exec(array $corpo, array $usuario, string $minhaEmp)
     $acao = (string)($corpo['acao'] ?? 'salvar');
     $id = isset($corpo['id']) && $corpo['id'] !== null && $corpo['id'] !== '' ? (int)$corpo['id'] : null;
     $admin = usuario_admin_da_obra($usuario);   // administrador do sistema ou da obra principal
+    garantir_coluna_nc_ressalva();   // ressalva da gerenciadora ao aprovar (coluna criada na hora em banco antigo)
     $agoraBrt = new DateTimeImmutable('now', new DateTimeZone('America/Sao_Paulo'));
     $hoje = $agoraBrt->format('Y-m-d');
     $carimbo = $agoraBrt->format('Y-m-d H:i:s');
@@ -1569,7 +1573,7 @@ function acao_qualidade_exec(array $corpo, array $usuario, string $minhaEmp)
         if ($nova === 'concluida') {
             gravar_linha('nao_conformidades', $id, ['situacao' => 'concluida', 'encerrada_em' => $hoje, 'validada_por' => (string)$usuario['nome']]);
         } else {
-            gravar_linha('nao_conformidades', $id, ['situacao' => $nova, 'encerrada_em' => null, 'validada_por' => null, 'respondida_em' => null, 'respondida_por' => null]);
+            gravar_linha('nao_conformidades', $id, ['situacao' => $nova, 'encerrada_em' => null, 'validada_por' => null, 'respondida_em' => null, 'respondida_por' => null, 'ressalva' => null]);
             q('UPDATE nc_respostas SET respondida_em = NULL, respondida_por = NULL WHERE nc_id = ?', [$id]);   // cada empresa volta a poder responder (o texto fica)
         }
         return ['id' => $id, 'codigo' => $atual['codigo'], 'situacao' => $nova];
@@ -1577,32 +1581,34 @@ function acao_qualidade_exec(array $corpo, array $usuario, string $minhaEmp)
 
     if (in_array($acao, ['validar', 'devolver', 'reabrir'], true)) {   // decisões do administrador
         if (!$admin) {
-            throw new ErroValidacao('Só o administrador valida, devolve ou reabre uma não conformidade.');
+            throw new ErroValidacao('Só a gerenciadora (administrador) aprova, reprova ou reabre uma não conformidade.');
         }
         if ($acao === 'reabrir') {
             if ($atual['situacao'] !== 'concluida') {
                 throw new ErroValidacao('Só uma não conformidade concluída pode ser reaberta.');
             }
-            gravar_linha('nao_conformidades', $id, ['situacao' => 'aberta', 'encerrada_em' => null, 'validada_por' => null, 'respondida_em' => null, 'respondida_por' => null,
+            gravar_linha('nao_conformidades', $id, ['situacao' => 'aberta', 'encerrada_em' => null, 'validada_por' => null, 'respondida_em' => null, 'respondida_por' => null, 'ressalva' => null,
                 'devolucao' => 'Reaberta em ' . $agoraBrt->format('d/m/Y') . ' por ' . $usuario['nome']]);
             q('UPDATE nc_respostas SET respondida_em = NULL, respondida_por = NULL WHERE nc_id = ?', [$id]);
             qualidade_notificar($nc(1), 'devolvida', $usuario);
             return ['id' => $id, 'codigo' => $atual['codigo']];
         }
         if ($atual['situacao'] !== 'respondida') {
-            throw new ErroValidacao('Esta não conformidade ainda não tem resposta para validar.');
+            throw new ErroValidacao('Esta não conformidade ainda não está RESPONDIDA: aguarde a resposta da empresa para aprovar ou reprovar.');
         }
-        if ($acao === 'validar') {
-            gravar_linha('nao_conformidades', $id, ['situacao' => 'concluida', 'encerrada_em' => $hoje, 'validada_por' => (string)$usuario['nome']]);
+        if ($acao === 'validar') {   // APROVAR: conclui; a ressalva é opcional e fica registrada (aparece na ficha e no relatório)
+            $ressalva = mb_substr(trim((string)($corpo['campos']['ressalva'] ?? '')), 0, 2000);
+            gravar_linha('nao_conformidades', $id, ['situacao' => 'concluida', 'encerrada_em' => $hoje, 'validada_por' => (string)$usuario['nome'], 'ressalva' => $ressalva !== '' ? $ressalva : null]);
             qualidade_notificar($nc(1), 'concluida', $usuario);
-            return ['id' => $id, 'codigo' => $atual['codigo']];
+            return ['id' => $id, 'codigo' => $atual['codigo'], 'ressalva' => $ressalva];
         }
+        // REPROVAR: volta para a empresa com a ressalva (obrigatória) como motivo
         $motivo = mb_substr(trim((string)($corpo['campos']['motivo'] ?? '')), 0, 2000);
         if ($motivo === '') {
-            throw new ErroValidacao('Informe o motivo da devolução para a empresa corrigir.');
+            throw new ErroValidacao('Para reprovar, escreva a ressalva: o que a empresa ainda precisa corrigir.');
         }
-        $alvo = mb_strtoupper(trim((string)($corpo['campos']['empresa'] ?? '')));   // NC com várias empresas: devolve a escolhida (vazio = todas)
-        $textoDev = 'Devolvida em ' . $agoraBrt->format('d/m/Y') . ' por ' . $usuario['nome'] . ': ' . $motivo;
+        $alvo = mb_strtoupper(trim((string)($corpo['campos']['empresa'] ?? '')));   // NC com várias empresas: reprova a escolhida (vazio = todas)
+        $textoDev = 'Reprovada em ' . $agoraBrt->format('d/m/Y') . ' por ' . $usuario['nome'] . ': ' . $motivo;
         gravar_linha('nao_conformidades', $id, ['situacao' => 'aberta', 'respondida_em' => null, 'respondida_por' => null, 'devolucao' => $textoDev]);
         if ($multi) {
             foreach ($emps as $e) {
