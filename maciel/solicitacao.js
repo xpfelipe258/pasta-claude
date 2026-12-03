@@ -498,14 +498,13 @@ async function solCriarSolicitacaoPdf(botao, voltar = true) {
 async function solVerPdf(botao, id) {
   if (botao) botao.disabled = true;
   try {
-    const j = await solApi('pdf', { id });
-    if (!j.pdf || !j.arquivo) throw new Error('O PDF da solicitação não está disponível.');
-    const bin = atob(j.pdf), bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
-    const blob = new Blob([bytes], { type: 'application/pdf' });
-    const url = URL.createObjectURL(blob), dlg = document.createElement('dialog');
+    const j = await solApi('pdf_info', { id });
+    if (!j.arquivo) throw new Error('O PDF da solicitação não está disponível.');
+    // O endpoint entrega Content-Disposition com o código, inclusive ao baixar pelo visualizador.
+    const url = 'solicitacao_pdf.php?id=' + encodeURIComponent(id), dlg = document.createElement('dialog');
     dlg.className = 'sol-dlg'; dlg.style.cssText = 'width:min(1100px,95vw);max-width:95vw';
     dlg.innerHTML = `<div class="sol-dlg-f"><div class="sol-acoes"><h3 style="flex:1;margin:0">${esc(j.arquivo)}</h3>
-      <a class="btn" data-sol-baixar download="${esc(j.arquivo)}" href="${esc(url)}">Baixar PDF</a>
+      <a class="btn" data-sol-baixar download="${esc(j.arquivo)}" href="${esc(url + '&baixar=1')}">Baixar PDF</a>
       ${SOL.podeEditar ? '<button type="button" class="btn" data-sol-email>Abrir envio por e-mail</button>' : ''}
       <button type="button" class="btn" data-sol-fechar-pdf>Fechar</button></div>
       <form data-sol-email-form hidden style="margin:12px 0;border:1px solid #ddd;padding:12px;border-radius:6px">
@@ -518,7 +517,7 @@ async function solVerPdf(botao, id) {
       <iframe title="PDF da solicitação" style="display:block;width:100%;height:66vh;margin-top:12px;border:1px solid #ddd" src="${esc(url)}"></iframe>
       <p class="nota">Se o visualizador não abrir neste aparelho, use “Baixar PDF”.</p></div>`;
     document.body.appendChild(dlg);
-    dlg.addEventListener('close', () => { URL.revokeObjectURL(url); dlg.remove(); }, { once: true });
+    dlg.addEventListener('close', () => dlg.remove(), { once: true });
     dlg.querySelector('[data-sol-fechar-pdf]').onclick = () => dlg.close();
     dlg.querySelector('[data-sol-email]')?.addEventListener('click', () => {
       const form = dlg.querySelector('form'); form.hidden = !form.hidden;

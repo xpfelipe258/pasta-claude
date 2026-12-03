@@ -58,9 +58,11 @@ try {
     if ($acao === 'documento') {
         sol_resp(200, ['ok' => true, 'documento' => sol_documento($obraId, $u, (int)($d['id'] ?? 0))]);
     }
-    if ($acao === 'pdf') {
+    if ($acao === 'pdf' || $acao === 'pdf_info') {
         $doc = sol_pdf_registrado($obraId, (int)($d['id'] ?? 0));
-        sol_resp(200, ['ok' => true, 'pdf' => base64_encode($doc['pdf']), 'arquivo' => $doc['arquivo']]);
+        $resposta = ['ok' => true, 'arquivo' => $doc['arquivo']];
+        if ($acao === 'pdf') $resposta['pdf'] = base64_encode($doc['pdf']);
+        sol_resp(200, $resposta);
     }
     if ($acao === 'criar') {
         $arquivo = $_FILES['pdf'] ?? [];
