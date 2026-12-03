@@ -78,6 +78,7 @@
         <button data-aba="estsis" title="Sistema: baixa automática por IFC">Baixa automática <span class="contador alerta" id="faltaSemanaCont" hidden></span></button>
         <button data-aba="estvinc" title="Liga cada material, pelo IFC, à atividade que o consome">Vínculos</button>
         <button data-aba="estpronto" title="Material de cada atividade antes de iniciar">Pronto para iniciar</button>
+        <button data-aba="estsol" title="Pedir material à fábrica: lista do cadastro e do IFC ou o que falta numa área do 3D; envio vira tarefa no Redmine">Solicitação <span class="contador" id="solCont" hidden></span></button>
       </div>
     </div>
     <div class="sidebar-grupo">
@@ -547,6 +548,11 @@
   <!-- ESTOQUE · PRONTO PARA INICIAR -->
   <section id="aba-estpronto" hidden>
     <div id="vpCorpo"></div>
+  </section>
+
+  <!-- ESTOQUE · SOLICITAÇÃO DE MATERIAL (rascunho → Redmine) -->
+  <section id="aba-estsol" hidden>
+    <div id="solCorpo"></div>
   </section>
 
   <!-- ESTOQUE · CONSUMO JOISTS -->
@@ -1043,6 +1049,7 @@
 <script src="tarefas.js"></script>
 <script src="mapa_obra.js"></script>
 <script src="vinculos.js"></script>
+<script src="solicitacao.js"></script>
 <script src="tabelas.js"></script>
 <script src="i18n.js"></script>
 <script src="config.js"></script>

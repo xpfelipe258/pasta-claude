@@ -1425,17 +1425,67 @@ function m3dStatusReal() {
   for (let i = 0; i < d.n; i++) {
     if (d.e.pai[i] < 0 && st[i] < 4 && ap.fa && ap.fa[i] && ap.fa[i] <= dia) st[i] = 1;
   }
+  const pre = st.slice();   // situação de carga sem o atraso (a Solicitação de material usa: fábrica/sem dado = ainda não enviada)
   for (let i = 0; i < d.n; i++) {   // frente com término vencido e peça ainda não içada = atrasada
     if (d.e.pai[i] >= 0 || st[i] >= 4 || (ap.fa && ap.fa[i] && ap.fa[i] <= dia)) continue;
     const g = d.grupoDeEl[i];
     if (g >= 0 && fimDe[g] && fimDe[g] < dia) st[i] = 6;
   }
-  return (M3._real = { st, dia, v: M3._realV });
+  return (M3._real = { st, pre, dia, v: M3._realV });
 }
 function m3dSelRaizes(filtro) {
   const d = M3.d, out = [];
   for (let i = 0; i < d.n; i++) if (d.e.pai[i] < 0 && d.cRz[i + 1] > d.cRz[i] && filtro(i)) out.push(i);
   return out;
+}
+// ---------------------------------------------------------------- Suprimentos › Solicitação por mapeamento (o que falta enviar na área)
+// Falta enviar = peça montável ainda na fábrica ou sem dado de carga (a situação real sem o atraso, que só pinta de vermelho).
+// "A caminho" (nota emitida) já saiu da fábrica: só entra se a caixa for marcada. Agrupa por TAG (marca do IFC).
+function m3dSolFaltam(incluirCaminho) {
+  const d = M3.d;
+  if (!d || !M3.sel.size) return null;
+  const R = m3dStatusReal(), pre = R.pre || R.st, P = m3dPesosRaiz();
+  const raizes = new Set();
+  M3.sel.forEach(i => raizes.add(d.e.pai[i] >= 0 ? d.raiz[i] : i));
+  const grupos = new Map();
+  let n = 0, kg = 0, total = 0, semCarga = 0;
+  raizes.forEach(i => {
+    total++;
+    const s = pre[i];
+    if (!(s <= 1 || (incluirCaminho && s === 2))) return;
+    n++; kg += P[i];
+    if (s === 0) semCarga++;
+    const chave = m3dChaveCarga(i), marca = m3dTxt('marca', i).trim(), semMarca = !marca || /^nd\d*/i.test(marca);
+    let g = grupos.get(chave);
+    if (!g) grupos.set(chave, g = { tag: semMarca ? '' : chave, nome: (m3dTxt('nome', i) || chave).trim().toUpperCase(), qtd: 0, kg: 0, fases: new Map() });
+    g.qtd++; g.kg += P[i];
+    const f = m3dTxt('fase', i).trim();
+    if (f) g.fases.set(f, (g.fases.get(f) || 0) + 1);
+  });
+  const itens = [...grupos.values()].sort((a, b) => b.kg - a.kg || b.qtd - a.qtd).map(g => ({
+    tag: g.tag, nome: g.nome, qtd: g.qtd, un: 'un', peso_unit: g.qtd ? Math.round(g.kg / g.qtd * 1000) / 1000 : 0, origem: 'mapeamento',
+    area: [...g.fases].sort((a, b) => b[1] - a[1]).map(x => x[0]).slice(0, 2).join(' · '),
+  }));
+  return { itens, n, kg, total, semCarga, semRemessas: !M3.carga || !M3.carga.n };
+}
+function m3dSolHtml() {
+  if (!M3.sel.size || typeof solAdicionarItens !== 'function') return '';
+  const F = m3dSolFaltam(M3.solCaminho);
+  if (!F || !F.total) return '';
+  const saiu = F.total - F.n, pct = Math.round(saiu / F.total * 100);
+  return `<div class="m3d-sol${M3.solModo ? ' ativo' : ''}"><div class="m3d-sol-t">Solicitação de material</div>
+    <div class="m3d-sol-barra" title="${pct}% já saiu da fábrica"><i style="width:${pct}%"></i></div>
+    <small>${saiu.toLocaleString('pt-BR')} de ${F.total.toLocaleString('pt-BR')} peça(s) desta seleção já saíram da fábrica (${pct}%).
+      ${F.n ? `<b>Faltam ${F.n.toLocaleString('pt-BR')}</b> (${m3dFmtPeso(F.kg)}) em ${F.itens.length} TAG(s).` : ''}
+      ${F.semRemessas ? ' Nenhuma remessa lançada em Suprimentos: tudo conta como não enviado.' : F.semCarga ? ` ${F.semCarga} sem remessa da TAG.` : ''}</small>
+    <label class="m3d-sol-cam"><input type="checkbox" data-m3d="solcam"${M3.solCaminho ? ' checked' : ''}> contar também as que estão a caminho</label>
+    ${F.n ? `<button type="button" class="btn primario m3d-largo" data-m3d="sol">Adicionar à solicitação (${F.n.toLocaleString('pt-BR')} peça(s))</button>` : '<span class="nota">Tudo desta seleção já saiu da fábrica.</span>'}
+  </div>`;
+}
+function m3dSolAdicionar() {
+  const F = m3dSolFaltam(M3.solCaminho);
+  if (!F || !F.n) { toast('Nada a solicitar nesta seleção.'); return; }
+  solAdicionarItens(F.itens, `mapeamento 3D: ${F.n} peça(s), ${F.itens.length} TAG(s)`);
 }
 /** Os 4 cartões de gestão à vista (na data da linha do tempo, até hoje). */
 function m3dVitrine(R) {
@@ -1836,7 +1886,7 @@ function m3dPainelSel() {
   if (!d) { box.innerHTML = '<h3>Peça</h3><p class="nota">Abra um modelo para ver as peças.</p>'; return; }
   const itens = [...M3.sel], n = itens.length, ed = m3dPodeEditar() && !M3.juntos;
   if (!n) {
-    box.innerHTML = `<h3>Peça</h3><p class="nota">Clique numa peça do modelo para ver etapa, frente, prazo e peso. Para várias: <b>Shift + clique</b> ou <b>Shift + arrastar</b>.</p>
+    box.innerHTML = `${M3.solModo ? `<div class="m3d-sol ativo"><div class="m3d-sol-t">Solicitação por mapeamento</div><small>Selecione a área: <b>Shift + arrastar</b> sobre o modelo, ou em Filtros marque o eixo/etapa e toque em <b>selecionar estas</b>. Depois aperte <b>Adicionar à solicitação</b>.</small><button type="button" class="m3d-link" data-m3d="solsair">Sair do modo solicitação</button></div>` : ''}<h3>Peça</h3><p class="nota">Clique numa peça do modelo para ver etapa, frente, prazo e peso. Para várias: <b>Shift + clique</b> ou <b>Shift + arrastar</b>.</p>
       <p class="nota">${d.cab.n_unid.toLocaleString('pt-BR')} peças montáveis · ${m3dFmtPeso(m3dPesoTotal())}</p>`;
     return;
   }
@@ -1860,7 +1910,9 @@ function m3dPainelSel() {
     box.innerHTML = `<div class="m3d-peca">
         <div class="m3d-peca-cab"><span class="m3d-marca${semMarca ? ' m3d-marca-nome' : ''}">${esc(semMarca ? cap(tipo || 'Peça') : marca)}</span><span class="m3d-chip s-${s[0]}" title="${esc(s[1])}">${esc(s[1].split(' · ')[0])}</span></div>
         <div class="m3d-peca-sub">${semMarca ? 'sem marca no modelo' : esc(tipo ? cap(tipo) : '')}${kg ? ' · ' + m3dFmtPeso(kg) : ''}</div>
+        ${M3.solModo ? m3dSolHtml() : ''}
         ${M3.ap ? m3dCampoHtml([i]) : ''}
+        ${M3.solModo ? '' : m3dSolHtml()}
         <dl class="m3d-linhas">${linhas.map(x => `<dt>${esc(x[0])}</dt><dd>${esc(x[1])}</dd>`).join('')}</dl>
         ${acoes(G)}
         <details class="m3d-tec" id="m3dTec"><summary>Dados técnicos do IFC</summary>
@@ -1878,7 +1930,9 @@ function m3dPainelSel() {
   box.innerHTML = `<div class="m3d-peca">
       <div class="m3d-peca-cab"><span class="m3d-marca">${n.toLocaleString('pt-BR')}</span><span class="m3d-peca-un">${M3.modo === 'conj' ? 'peças montáveis' : 'componentes'}</span></div>
       <div class="m3d-peca-sub">${kg ? m3dFmtPeso(kg) : 'peso não informado no IFC'}</div>
+      ${M3.solModo ? m3dSolHtml() : ''}
       ${M3.ap ? m3dCampoHtml(itens) : ''}
+      ${M3.solModo ? '' : m3dSolHtml()}
       <dl class="m3d-linhas"><dt>Etapas</dt><dd>${top.slice(0, 4).map(x => `${esc(x[0])} — ${x[1].toLocaleString('pt-BR')}`).join('<br>')}${top.length > 4 ? `<br>… e mais ${top.length - 4}` : ''}</dd>
         <dt>Frentes</dt><dd>${[...porGrupo].sort((a, b) => b[1] - a[1]).map(([g, q]) => `${g >= 0 ? esc(M3.grupos[g].nome) : 'sem frente'} — ${q.toLocaleString('pt-BR')}`).slice(0, 4).join('<br>')}${porGrupo.size > 4 ? `<br>… e mais ${porGrupo.size - 4}` : ''}</dd></dl>
       ${acoes(gUnica)}
@@ -2362,6 +2416,9 @@ function m3dLigar() {
     else if (ac === 'fabrica' || ac === 'icar' || ac === 'torquear' || ac === 'desicar' || ac === 'destorq' || ac === 'canteiro' || ac === 'descanteiro') m3dApontar(ac);
     else if (ac === 'voltar') m3dVoltar();
     else if (ac === 'vit') m3dVitrineSelecionar(b.dataset.k);
+    else if (ac === 'sol') m3dSolAdicionar();
+    else if (ac === 'solcam') { M3.solCaminho = b.checked; m3dPainelSel(); }
+    else if (ac === 'solsair') { M3.solModo = false; m3dPainelSel(); }
     else if (ac === 'novo') m3dAbrirGrupo(null);
     else if (ac === 'fsel') m3dFiltrar(false);
     else if (ac === 'fsomar') m3dFiltrar(true);

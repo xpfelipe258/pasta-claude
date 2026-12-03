@@ -2148,3 +2148,64 @@ dialog.bm-transf-dlg .tiles { margin: 10px 0; }
 :root[data-theme="dark"] #tabQual tr.qual-linha-resp td, :root[data-theme="space"] #tabQual tr.qual-linha-resp td, :root[data-theme="grafite"] #tabQual tr.qual-linha-resp td { background: rgba(234, 179, 8, .18); }
 .qual-ressalva { border: 1px solid #d4a106; background: #fff7d6; color: #6b4f00; border-radius: 6px; padding: 8px 10px; margin: 6px 0; font-size: 13px; }
 .qual-analise { border-color: #d4a106; }
+
+/* Suprimentos › Solicitação de material (2026-12-03) */
+.sol-topo { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; justify-content: space-between; }
+.sol-intro { max-width: 860px; line-height: 1.5; }
+.sol-acoes { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+.sol-sep { flex: 1; }
+.sol-h3 { margin: 18px 0 8px; font-size: 15px; }
+.sol-cab { display: grid; gap: 10px; }
+.sol-cab-l { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sol-cod { font-size: 20px; font-weight: 800; display: flex; gap: 10px; align-items: center; }
+.sol-selo { font-size: 11px; font-weight: 800; letter-spacing: .04em; padding: 3px 8px; border-radius: 999px; }
+.sol-selo.rasc { background: #fff1c2; color: #7a5600; border: 1px solid #e3b40a; }
+.sol-selo.env { background: #dcf5e3; color: #11643a; border: 1px solid #36a865; }
+.sol-salvo { font-size: 12.5px; color: #11643a; }
+.sol-salvo.pend { color: #7a5600; }
+.sol-salvo.erro { color: var(--vermelho); font-weight: 700; }
+.sol-campos { display: grid; grid-template-columns: 2fr 1fr 1.4fr; gap: 10px; }
+.sol-campos label { display: grid; gap: 4px; font-size: 12.5px; font-weight: 600; color: var(--fg2); }
+.sol-campos .sol-obs { grid-column: 1 / -1; }
+.sol-campos input, .sol-campos textarea { font-weight: 400; }
+.sol-totais { font-size: 13px; }
+.sol-itens td, .sol-reg td { vertical-align: middle; }
+.sol-in { width: 100%; min-width: 70px; padding: 4px 6px; border: 1px solid var(--linha-forte); border-radius: 5px; background: var(--card); color: var(--fg); }
+.sol-in.num { text-align: right; width: 92px; min-width: 0; }
+.sol-itens td.num { white-space: nowrap; }
+.sol-in.sol-inval { border-color: var(--vermelho); background: #fde8e8; }
+.sol-area { font-size: 12px; color: var(--fg2); max-width: 260px; }
+.sol-org { font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 4px; background: var(--linha); white-space: nowrap; }
+.sol-org.mapeamento { background: #e0ecff; color: #1d4ed8; }
+.sol-org.ifc { background: #f1e6ff; color: #6b21a8; }
+.sol-x { padding: 2px 8px; color: var(--vermelho); }
+.sol-filtros { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+.sol-filtros input[type="text"], .sol-filtros #solBusca, .sol-filtros #solBuscaReg { min-width: 260px; flex: 1; max-width: 420px; }
+.sol-chk { display: inline-flex; gap: 5px; align-items: center; font-size: 13px; }
+.sol-add { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+.sol-add .sol-in { width: 90px; }
+.sol-falta { color: #b45309; font-weight: 700; }
+.sol-aviso { padding: 8px 10px; border-radius: 6px; margin: 6px 0; }
+.sol-aviso.erro { background: #fde8e8; color: #9b1c1c; border: 1px solid #f5b5b5; }
+.sol-nota-env { max-width: 330px; }
+tr.sol-l-rasc td { background: #fffbea; }
+tr.sol-det td { padding-top: 0; border-top: 0; }
+tr.sol-det summary { cursor: pointer; font-size: 12.5px; color: var(--fg2); }
+tr.sol-det table { margin: 6px 0 10px; }
+.sol-tarefa { font-weight: 800; }
+.sol-dlg { border: 1px solid var(--linha-forte); border-radius: 10px; padding: 0; max-width: 620px; width: calc(100% - 32px); background: var(--card); color: var(--fg); }
+.sol-dlg-f { padding: 18px; display: grid; gap: 10px; }
+.sol-dlg-f h3 { margin: 0; }
+.sol-dlg-f label { display: grid; gap: 4px; font-size: 12.5px; font-weight: 600; }
+.sol-dlg-g { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.sol-dlg-prev { background: var(--linha); border-radius: 6px; padding: 8px 10px; font-size: 13px; margin: 0; }
+:root[data-theme="dark"] tr.sol-l-rasc td, :root[data-theme="space"] tr.sol-l-rasc td, :root[data-theme="grafite"] tr.sol-l-rasc td { background: rgba(234, 179, 8, .12); }
+@media (max-width: 900px) { .sol-campos, .sol-dlg-g { grid-template-columns: 1fr; } }
+/* Modelo 3D: bloco "Solicitação de material" no painel da seleção */
+.m3d-sol { border: 1px solid #93b4f5; background: #eef4ff; border-radius: 8px; padding: 8px 10px; margin: 8px 0; display: grid; gap: 6px; font-size: 12.5px; color: #1e3a8a; }
+.m3d-sol.ativo { border-color: #2563eb; box-shadow: 0 0 0 2px rgba(37, 99, 235, .15); }
+.m3d-sol-t { font-weight: 800; }
+.m3d-sol-barra { height: 7px; background: #cfd9ea; border-radius: 4px; overflow: hidden; }
+.m3d-sol-barra i { display: block; height: 100%; background: #16a34a; }
+.m3d-sol-cam { display: flex; gap: 5px; align-items: center; }
+:root[data-theme="dark"] .m3d-sol, :root[data-theme="space"] .m3d-sol, :root[data-theme="grafite"] .m3d-sol { background: rgba(37, 99, 235, .14); color: inherit; }

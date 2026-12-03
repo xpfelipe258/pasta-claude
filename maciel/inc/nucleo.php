@@ -1234,6 +1234,7 @@ function ui_catalogo()
             ['estmat', 'Materiais', []], ['estrem', 'Remessas', [['carga', 'Remessas de carga'], ['fixador', 'Remessas de fixador']]],
             ['estcons', 'Consumo físico', []], ['estinv', 'Inventário', []], ['estcrit', 'Consumo Joists', []],
             ['estsis', 'Baixa automática', []], ['estvinc', 'Vínculos', []], ['estpronto', 'Pronto para iniciar', []],
+            ['estsol', 'Solicitação', [['edicao', 'Solicitação em edição'], ['registradas', 'Solicitações registradas']]],
         ]],
         ['consumo', 'Consumo', [['equip', 'Equipamentos', []]]],
         ['financeiro', 'Financeiro', [

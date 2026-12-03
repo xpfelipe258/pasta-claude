@@ -61,6 +61,9 @@ const TUT_TOPICOS = [
       ['NR', 'Norma Regulamentadora do Ministério do Trabalho (ex.: NR-11 movimentação de cargas, NR-35 trabalho em altura).'],
       ['Não conformidade (NC)', 'Um serviço feito fora do padrão. A empresa responde com a correção e foto; a gerenciadora aprova ou reprova.'],
       ['RESPONDIDA', 'Situação da não conformidade depois que a empresa envia a resposta. A linha fica amarela até a gerenciadora aprovar ou reprovar.'],
+      ['Solicitação de material', 'Pedido de material para a fábrica feito em Suprimentos › Solicitação. Fica em rascunho (dá para editar e acrescentar itens) até ser enviado ao Redmine, quando vira uma tarefa e não muda mais.'],
+      ['Código da solicitação', 'Número que a solicitação recebe ao ser salva pela primeira vez: ROT-SOL- + ano + sequência (ex.: ROT-SOL-202601). Nunca muda nem é reaproveitado.'],
+      ['Mapeamento (3D)', 'Jeito de montar a solicitação marcando uma área no Modelo 3D: o sistema lista só as peças que ainda não saíram da fábrica (cinza) ou estão sem remessa, com TAG, nome, peso e quantidade.'],
       ['Ressalva', 'Observação da gerenciadora ao analisar a resposta. Opcional ao aprovar (fica registrada); obrigatória ao reprovar (é o motivo da correção).'],
       ['RDO', 'Relatório diário de obra: clima, efetivo, produção, máquinas e fotos do dia.'],
       ['Empresa terceirizada', 'Empresa contratada que executa o serviço (EJ, CMM, Globo Aços…). Cada uma vê só os próprios dados.'],
@@ -344,6 +347,18 @@ const TUT_TOPICOS = [
       { t: 'Em "Vínculos" cada grupo (produto + local) recebe uma atividade do catálogo do BM. O sistema sugere; você confirma, corrige ou ignora.', alvo: '#vcCorpo' },
       { t: 'Cada confirmação registra quem confirmou e quando. Há botão para confirmar todas as sugestões de confiança alta.' },
       { t: '"Pronto para iniciar" mostra, por atividade, o material pronto, o que limita o início e o status (pronto, parcial, falta material).', alvo: '#vpCorpo', aba: 'estpronto' },
+    ] },
+
+  { id: 'solicitacao', mod: 'sup', aba: 'estsol', titulo: 'Solicitação de material (Redmine)', novo: '2026-12-03',
+    quem: 'Suprimentos e planejamento (a conta conectada ao Redmine faz o envio)', quando: 'Sempre que for pedir material à fábrica',
+    resumo: 'Monta o pedido de material com itens do cadastro e do IFC ou com o que falta numa área do 3D, e registra no Redmine.',
+    passos: [
+      { t: 'Abra Suprimentos › Solicitação e aperte "+ Nova solicitação". Dê um título e, se quiser, a data em que o material precisa estar na obra e o local de entrega.', alvo: '#solCorpo' },
+      { t: 'Em "Adicionar itens" aparecem todos os itens do cadastro de Materiais e as marcas do IFC que não estão no cadastro, com planejado, chegou e falta. Escolha a quantidade e aperte "+ Adicionar".', alvo: '#solCorpo' },
+      { t: 'Por mapeamento: aperte "Adicionar por mapeamento (3D)", selecione a área no Modelo 3D (Shift + arrastar, ou Filtros › eixo/etapa › "selecionar estas") e aperte "Adicionar à solicitação". Entram só as peças que ainda não saíram da fábrica, agrupadas por TAG, com nome, peso e quantidade.', aba: 'm3d', alvo: '#m3dSelBox' },
+      { t: 'A solicitação é salva sozinha como RASCUNHO e ganha o código ROT-SOL-…. Dá para mudar quantidade, peso e observação, tirar itens e acrescentar mais até o envio.', alvo: '#solCorpo' },
+      { t: '"Enviar ao Redmine" cria a tarefa no projeto escolhido com a lista dos itens. A solicitação fica travada e vai para "Solicitações registradas", com o número da tarefa e o link.', alvo: '#solCorpo' },
+      { t: 'Só a conta do sistema conectada ao Redmine faz o envio. Os demais montam e deixam o rascunho pronto.' },
     ] },
 
   { id: 'equip', mod: 'fin', aba: 'equip', titulo: 'Equipamentos e combustível',
