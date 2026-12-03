@@ -313,7 +313,8 @@ function solDadosRelatorio(documento, posicao = documento.posicao || {}) {
     const falta = plan !== null && recebido !== null ? Math.max(0, plan - recebido) : null;
     const qtd = solQtdRelatorio(it.qtd), anterior = historico.get(solTagRelatorio(it.tag) + '|' + solUnRelatorio(it.un));
     const peso = solQtdRelatorio(it.peso_unit);
-    return { tag: it.tag || '—', nome: solNomeRelatorio(it, material), un: it.un || 'un', plan, necessario, recebido, saldo, falta,
+    const locais = [...new Map([it.local, it.area].map(v => String(v || '').trim()).filter(Boolean).map(v => [v.toLocaleUpperCase('pt-BR'), v])).values()];
+    return { tag: it.tag || '—', nome: solNomeRelatorio(it, material), local: locais.join(' · ') || '—', un: it.un || 'un', plan, necessario, recebido, saldo, falta,
       pedido: qtd, anteriores: posicao.solicitacoes ? (anterior?.qtd || 0) : null,
       apos: falta === null || qtd === null ? null : Math.max(0, falta - qtd),
       peso: peso > 0 && qtd !== null ? peso * qtd : null, obs: it.obs || '', semVinculo: !vinculado,
@@ -364,7 +365,7 @@ function solMontarPdf(documento, opcoes = {}) {
   let y, emTabela = false;
   const cab = continua => { y = relPdfCabecalhoTabela(pdf, { titulo: tipoTitulo, codigo: s.codigo, emissor: opcoes.emissor, logo: opcoes.logo, cores: opcoes.cores, continuacao: continua }) + 5; };
   const colunas = [
-    ['tag', 'TAG', 18], ['nome', 'Descrição do item', fixadores ? 84 : 76], ['un', 'Un.', 9], ...(!fixadores ? [['plan', 'Planejado', 20]] : []), ['recebido', fixadores ? 'Recebido' : 'Na obra\n(recebido)', 20],
+    ['tag', 'TAG', 18], ['nome', 'Descrição do item', fixadores ? 60 : 52], ['local', 'Local', 24], ['un', 'Un.', 9], ...(!fixadores ? [['plan', 'Planejado', 20]] : []), ['recebido', fixadores ? 'Recebido' : 'Na obra\n(recebido)', 20],
     ...(fixadores ? [['falta', 'Saldo\n(falta chegar)', 22], ['saldo', 'Saldo\ndisponível', 22]] : [['falta', 'Falta\nchegar', 22]]), ['pedido', fixadores ? 'Solicitação' : 'Este\npedido', fixadores ? 22 : 27], ['anteriores', 'Já solicitado\n(anterior)', 22], ['apos', 'Falta após\neste pedido', fixadores ? 24 : 29], ['peso', 'Peso deste\npedido (kg)', 28],
   ];
   const widths = colunas.map(c => c[2]), pedidoCol = colunas.findIndex(c => c[0] === 'pedido'), saldoCol = colunas.findIndex(c => c[0] === 'saldo'), xs = [margem]; widths.forEach(w => xs.push(xs.at(-1) + w));
@@ -393,13 +394,13 @@ function solMontarPdf(documento, opcoes = {}) {
   cards.forEach(([k, v, sub], i) => { const x = margem + i * 68.5; pdf.setFillColor(246, 248, 252); pdf.rect(x, y, 65.5, 15, 'F'); pdf.setFillColor(...(i === 2 && (fixadores ? dados.semSaldo : dados.semRecebimento) ? [200, 30, 40] : azul)); pdf.rect(x, y, 1, 15, 'F'); texto(k.toUpperCase(), x + 3, y + 4, 6.2, true, cinza); texto(v, x + 3, y + 9, 11, true, azul); texto(sub, x + 3, y + 12.8, 5.7, false, cinza); }); y += 19;
   emTabela = true; cabTabela();
   dados.linhas.forEach((l, k) => {
-    const vals = colunas.map(([campo]) => campo === 'peso' ? peso(l.peso) : ['tag', 'nome', 'un'].includes(campo) ? l[campo] : qtd(l[campo]));
+    const vals = colunas.map(([campo]) => campo === 'peso' ? peso(l.peso) : ['tag', 'nome', 'local', 'un'].includes(campo) ? l[campo] : qtd(l[campo]));
     const ls = vals.map((v, i) => quebra(v, widths[i] - 3.2, 7.6, i === 0 || i === pedidoCol));
     const h = Math.max(6.2, Math.max(...ls.map(x => x.length)) * 3 + 2.6);
     precisa(h); pdf.setFillColor(...(k % 2 ? [247, 249, 252] : [255, 255, 255])); pdf.rect(margem, y, largura, h, 'F');
     pdf.setFillColor(232, 240, 252); pdf.rect(xs[pedidoCol], y, widths[pedidoCol], h, 'F');
     pdf.setDrawColor(...borda); pdf.setLineWidth(.15); pdf.line(margem, y + h, 284, y + h);
-    ls.forEach((v, i) => { const direita = i >= 3, cor = i === saldoCol && l.saldo < 0 || i === pedidoCol && l.excesso ? [182, 36, 36] : i === pedidoCol ? azul : tinta; texto(v, direita ? xs[i + 1] - 1.6 : xs[i] + 1.6, y + 3.9, 7.6, i === 0 || i === pedidoCol, cor, { ...(direita ? { align: 'right' } : {}), lineHeightFactor: 1.12 }); }); y += h;
+    ls.forEach((v, i) => { const direita = !['tag', 'nome', 'local', 'un'].includes(colunas[i][0]), cor = i === saldoCol && l.saldo < 0 || i === pedidoCol && l.excesso ? [182, 36, 36] : i === pedidoCol ? azul : tinta; texto(v, direita ? xs[i + 1] - 1.6 : xs[i] + 1.6, y + 3.9, 7.6, i === 0 || i === pedidoCol, cor, { ...(direita ? { align: 'right' } : {}), lineHeightFactor: 1.12 }); }); y += h;
   });
   emTabela = false; precisa(9); pdf.setFillColor(235, 240, 248); pdf.rect(margem, y, largura, 7, 'F'); texto('PESO TOTAL ESTIMADO DESTE PEDIDO', margem + 2, y + 4.6, 7.5, true); texto(peso(dados.peso) + ' kg', 282, y + 4.6, 9, true, azul, { align: 'right' }); y += 11;
   const secao = (rotulo, conteudo) => {
@@ -450,6 +451,7 @@ async function solDocumentoAtual(id) {
   if (!j.documento?.hash || !j.documento?.solicitacao?.codigo) throw new Error('Não foi possível conferir a versão salva da solicitação.');
   return j.documento;
 }
+// Toda nova solicitação usa o layout atual da biblioteca ao criar e registrar seu PDF.
 async function solGerarPdf(documento) {
   if (typeof relPdfLibs !== 'function') throw new Error('Atualize o sistema para carregar o gerador de PDF.');
   await relPdfLibs();
@@ -504,7 +506,6 @@ async function solVerPdf(botao, id) {
     dlg.className = 'sol-dlg'; dlg.style.cssText = 'width:min(1100px,95vw);max-width:95vw';
     dlg.innerHTML = `<div class="sol-dlg-f"><div class="sol-acoes"><h3 style="flex:1;margin:0">${esc(j.arquivo)}</h3>
       <a class="btn" data-sol-baixar download="${esc(j.arquivo)}" href="${esc(url)}">Baixar PDF</a>
-      ${SOL.podeEditar && j.situacao === 'criada' ? '<button type="button" class="btn" data-sol-atualizar-pdf>Atualizar PDF</button>' : ''}
       ${SOL.podeEditar ? '<button type="button" class="btn" data-sol-email>Abrir envio por e-mail</button>' : ''}
       <button type="button" class="btn" data-sol-fechar-pdf>Fechar</button></div>
       <form data-sol-email-form hidden style="margin:12px 0;border:1px solid #ddd;padding:12px;border-radius:6px">
@@ -514,28 +515,11 @@ async function solVerPdf(botao, id) {
         <p class="nota">O PDF registrado vai em anexo. O envio por e-mail mantém a situação atual da solicitação.</p>
         <button class="btn primario" type="submit">Enviar e-mail com PDF</button><p data-sol-email-retorno role="status"></p>
       </form>
-      <p class="nota" data-sol-pdf-retorno role="status">${j.situacao === 'criada' ? 'Este é o PDF registrado. Use Atualizar PDF para refazê-lo no formato atual, com a posição de estoque atualizada e os mesmos itens e quantidades.' : j.situacao === 'enviada' ? 'Documento original da solicitação enviada. O arquivo é preservado.' : 'Documento registrado da solicitação.'}</p>
       <iframe title="PDF da solicitação" style="display:block;width:100%;height:66vh;margin-top:12px;border:1px solid #ddd" src="${esc(url)}"></iframe>
       <p class="nota">Se o visualizador não abrir neste aparelho, use “Baixar PDF”.</p></div>`;
     document.body.appendChild(dlg);
     dlg.addEventListener('close', () => { URL.revokeObjectURL(url); dlg.remove(); }, { once: true });
     dlg.querySelector('[data-sol-fechar-pdf]').onclick = () => dlg.close();
-    let atualizando = false;
-    dlg.addEventListener('cancel', ev => { if (atualizando) ev.preventDefault(); });
-    dlg.querySelector('[data-sol-atualizar-pdf]')?.addEventListener('click', async () => {
-      if (atualizando || SOL.pdfOcupado) return;
-      atualizando = true; SOL.pdfOcupado = true;
-      const retorno = dlg.querySelector('[data-sol-pdf-retorno]');
-      dlg.querySelectorAll('button').forEach(b => { b.disabled = true; });
-      retorno.textContent = 'Gerando o PDF no formato atual e conferindo os dados…';
-      try {
-        await solAtualizarPdfRegistrado(id, j.pdf_hash);
-        dlg.close();
-        toast('PDF atualizado no formato atual. Os itens, quantidades e a situação Criada foram mantidos.');
-        await solVerPdf(null, id);
-      } catch (e) { retorno.textContent = e.message || 'Não foi possível atualizar o PDF. O documento anterior foi preservado.'; }
-      finally { atualizando = false; SOL.pdfOcupado = false; if (dlg.isConnected) dlg.querySelectorAll('button').forEach(b => { b.disabled = false; }); }
-    });
     dlg.querySelector('[data-sol-email]')?.addEventListener('click', () => {
       const form = dlg.querySelector('form'); form.hidden = !form.hidden;
       if (!form.hidden) form.elements.destinatarios.focus();
@@ -560,20 +544,6 @@ async function solVerPdf(botao, id) {
 async function solEnviarComPdf(dados, documento) {
   // O servidor carrega o PDF já registrado. A tarefa recebe exatamente esse arquivo.
   return solApi('enviar', { ...dados, documento_hash: documento.hash });
-}
-
-async function solAtualizarPdfRegistrado(id, pdfHash) {
-  if (!SOL.podeEditar || !pdfHash) throw new Error('Feche e abra novamente o PDF para conferir a versão registrada.');
-  const documento = await solDocumentoAtual(id);
-  if (documento.solicitacao.situacao !== 'criada') throw new Error('Só é possível atualizar o PDF de uma solicitação Criada. O original de uma solicitação enviada é preservado.');
-  const { blob } = await solGerarPdf(documento);
-  if (!(blob instanceof Blob) || blob.type !== 'application/pdf' || blob.size < 100 || blob.size > 15 * 1024 * 1024) throw new Error('Não foi possível gerar um PDF válido. O arquivo anterior foi preservado.');
-  const form = new FormData(); form.set('acao', 'atualizar_pdf'); form.set('id', String(id)); form.set('documento_hash', documento.hash); form.set('pdf_hash', pdfHash); form.set('pdf', blob, solPdfNome(documento));
-  const r = await fetch(SOL_URL, { method: 'POST', headers: { 'X-CSRF-Token': window.CSRF_TOKEN || '' }, body: form });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok || !j.solicitacao) throw new Error(j.erro || 'Não foi possível registrar o PDF atualizado.');
-  SOL.lista = (SOL.lista || []).map(s => s.id === id ? j.solicitacao : s);
-  return j.solicitacao;
 }
 
 function solCatalogoHtml() {

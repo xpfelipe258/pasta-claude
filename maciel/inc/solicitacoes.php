@@ -286,7 +286,7 @@ function sol_pdf_conferir($pdf)
 }
 
 /** Guarda o PDF conferido junto à versão criada, sem depender do navegador. */
-function sol_criar($obraId, array $u, array $d, $pdf, $atualizarPdf = false)
+function sol_criar($obraId, array $u, array $d, $pdf)
 {
     sol_pdf_conferir($pdf);
     $id = (int)($d['id'] ?? 0);
@@ -296,11 +296,6 @@ function sol_criar($obraId, array $u, array $d, $pdf, $atualizarPdf = false)
         if (!$r) throw new RuntimeException('Solicitação não encontrada.', 404);
         if (!in_array($r['situacao'], ['rascunho', 'criada'], true)) throw new RuntimeException('Esta solicitação já foi enviada ou está em envio.', 409);
         if (!is_string($d['documento_hash'] ?? null) || !hash_equals(sol_documento_hash($r), $d['documento_hash'])) throw new RuntimeException('A solicitação mudou. Confira os itens e crie novamente.', 409);
-        if ($atualizarPdf) {
-            if ($r['situacao'] !== 'criada') throw new RuntimeException('Só é possível atualizar o PDF de uma solicitação Criada. Documentos enviados são preservados.', 409);
-            $anterior = sol_pdf_registrado($obraId, $id);
-            if (!is_string($d['pdf_hash'] ?? null) || !hash_equals(hash('sha256', $anterior['pdf']), $d['pdf_hash'])) throw new RuntimeException('O PDF foi atualizado por outra pessoa. Feche e abra novamente antes de atualizar.', 409);
-        }
         $s = sol_formatar($r);
         if (!$s['itens'] || !$s['titulo']) throw new InvalidArgumentException('Informe o título e ao menos um item.');
         q_global('DELETE FROM sup_solicitacao_pdfs WHERE solicitacao_id = ? AND obra_id = ?', [$id, (int)$obraId]);
@@ -321,7 +316,7 @@ function sol_pdf_registrado($obraId, $id)
     }
     $pdf = base64_decode((string)$p['conteudo'], true);
     sol_pdf_conferir($pdf);
-    return ['pdf' => $pdf, 'arquivo' => $r['codigo'] . '.pdf', 'solicitacao' => sol_formatar($r), 'pdf_hash' => hash('sha256', $pdf)];
+    return ['pdf' => $pdf, 'arquivo' => $r['codigo'] . '.pdf', 'solicitacao' => sol_formatar($r)];
 }
 
 /** O envio de e-mail usa o mesmo PDF registrado e não muda a situação Redmine. */
