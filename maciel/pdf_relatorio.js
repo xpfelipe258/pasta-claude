@@ -229,3 +229,36 @@ async function relPdfImagem(png, nomeArq, titulo) {
   relPdfRodape(pdf, pw, ph, titulo, 1, 1);
   pdf.save(relPdfNome(nomeArq));
 }
+
+// Cabeçalho vetorial compacto para documentos tabulares: mesma identidade do template,
+// com texto selecionável, logos da empresa, faixa em degradê e corte diagonal.
+function relPdfCabecalhoTabela(pdf, { titulo, codigo, emissor = 'GESTÃO', logo = '', cores = {}, continuacao = false }) {
+  const w = pdf.internal.pageSize.getWidth(), h = continuacao ? 15 : 33;
+  const rgb = (s, padrao) => /^#[a-f0-9]{6}$/i.test(s || '') ? [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16)) : padrao;
+  const a = rgb(cores.cor, [122, 20, 9]), b = rgb(cores.cor2, [11, 79, 156]);
+  for (let i = 0; i < 140; i++) {
+    const t = i / 139; pdf.setFillColor(...a.map((x, k) => Math.round(x + (b[k] - x) * t)));
+    pdf.rect(i * w / 140, 0, w / 140 + .1, h, 'F');
+  }
+  pdf.setFillColor(255, 255, 255);
+  if (!continuacao) pdf.triangle(w * .65, h, w, h * .79, w, h, 'F');
+  const texto = (v, x, y, tam, negrito, align = 'left') => {
+    pdf.setTextColor(255, 255, 255); pdf.setFont('helvetica', negrito ? 'bold' : 'normal'); pdf.setFontSize(tam);
+    pdf.text(relPdfTxt(v), x, y, { align });
+  };
+  if (continuacao) {
+    texto(emissor + ' | ' + titulo, 13, 7, 9, true); texto(codigo, w - 13, 7, 9, true, 'right');
+  } else {
+    texto('EMITIDO POR', 13, 5, 6, true);
+    if (logo) {
+      try {
+        const p = pdf.getImageProperties(logo), lw = Math.min(41, 9 * p.width / p.height), lh = lw * p.height / p.width;
+        pdf.setFillColor(255, 255, 255); pdf.roundedRect(13, 7, 45, 12, 1, 1, 'F');
+        pdf.addImage(logo, 'PNG', 15 + (41 - lw) / 2, 8.5 + (9 - lh) / 2, lw, lh);
+      } catch (_) { texto(emissor, 13, 14, 11, true); }
+    } else texto(emissor, 13, 14, 11, true);
+    texto(codigo, w - 13, 10, 12, true, 'right'); texto(titulo.toUpperCase(), w - 13, 16, 6.5, false, 'right');
+    texto(titulo, 13, 27, 15, true);
+  }
+  return h;
+}

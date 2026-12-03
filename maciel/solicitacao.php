@@ -2,6 +2,7 @@
 // Suprimentos › Solicitação de material: rascunhos, envio ao Redmine e lista das registradas (JSON por POST).
 require __DIR__ . '/inc/nucleo.php';
 require_once __DIR__ . '/inc/solicitacoes.php';
+require_once __DIR__ . '/inc/redmine_envio.php';
 
 function sol_resp($cod, array $d)
 {
@@ -42,15 +43,21 @@ if (!is_array($d)) { sol_resp(400, ['erro' => 'Pedido inválido.']); }
 $acao = (string)($d['acao'] ?? '');
 $podeEditar = !usuario_so_leitura($u, 'suprimentos');
 $redmine = sol_redmine_vinculado($u);
-if (in_array($acao, ['salvar', 'criar', 'email', 'excluir', 'enviar', 'redmine_projetos', 'redmine_opcoes'], true) && !$podeEditar) {
+if (in_array($acao, ['salvar', 'criar', 'email', 'fixadores_opcoes', 'fixadores_calcular', 'excluir', 'enviar', 'redmine_projetos', 'redmine_opcoes', 'redmine_config', 'redmine_config_salvar'], true) && !$podeEditar) {
     sol_resp(403, ['erro' => 'Seu usuário tem acesso somente para consulta.']);
 }
-if (in_array($acao, ['enviar', 'redmine_projetos', 'redmine_opcoes'], true) && !$redmine) {
+if (in_array($acao, ['enviar', 'redmine_projetos', 'redmine_opcoes', 'redmine_config', 'redmine_config_salvar'], true) && !$redmine) {
     sol_resp(403, ['erro' => 'Só a conta do sistema conectada ao Redmine envia a solicitação. Salve o rascunho e peça a ela para enviar.']);
 }
 
 try {
     sol_garantir();
+    if ($acao === 'fixadores_opcoes') {
+        sol_resp(200, ['ok' => true, 'regras' => array_values(sol_fix_regras())]);
+    }
+    if ($acao === 'fixadores_calcular') {
+        sol_resp(200, ['ok' => true, 'calculo' => sol_fix_calcular($d['bases'] ?? [])]);
+    }
     if ($acao === 'listar') {
         sol_resp(200, ['ok' => true, 'solicitacoes' => sol_listar($obraId), 'pode_editar' => $podeEditar, 'pode_enviar' => $podeEditar && $redmine]);
     }
@@ -78,35 +85,9 @@ try {
     if (session_status() === PHP_SESSION_ACTIVE) {
         session_write_close();   // as chamadas ao Redmine não seguram a sessão
     }
-    if ($acao === 'redmine_projetos') {
-        $r = sol_redmine('/projects.json?limit=100');
-        $p = array_map(static function ($x) {
-            return ['id' => (int)$x['id'], 'nome' => (string)($x['name'] ?? ''), 'pai' => (string)($x['parent']['name'] ?? '')];
-        }, (array)($r['projects'] ?? []));
-        sol_resp(200, ['ok' => true, 'projetos' => $p]);
-    }
-    if ($acao === 'redmine_opcoes') {
-        $pid = filter_var($d['projeto_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-        if (!$pid) {
-            sol_resp(422, ['erro' => 'Escolha o projeto.']);
-        }
-        $proj = sol_redmine('/projects/' . $pid . '.json?include=trackers')['project'] ?? [];
-        $pri = sol_redmine('/enumerations/issue_priorities.json')['issue_priorities'] ?? [];
-        $resp = [];
-        try {
-            foreach ((array)(sol_redmine('/projects/' . $pid . '/memberships.json?limit=100')['memberships'] ?? []) as $m) {
-                $x = $m['user'] ?? null;
-                if (is_array($x) && !empty($x['id'])) {
-                    $resp[(int)$x['id']] = ['id' => (int)$x['id'], 'nome' => (string)($x['name'] ?? '')];
-                }
-            }
-        } catch (Throwable $e) {
-            // sem permissão para ver os membros: envia sem responsável
-        }
-        sol_resp(200, ['ok' => true, 'tipos' => array_map(static fn($t) => ['id' => (int)$t['id'], 'nome' => (string)$t['name']], (array)($proj['trackers'] ?? [])),
-            'prioridades' => array_values(array_map(static fn($t) => ['id' => (int)$t['id'], 'nome' => (string)$t['name'], 'padrao' => !empty($t['is_default'])],
-                array_filter((array)$pri, static fn($t) => $t['active'] ?? true))),
-            'responsaveis' => array_values($resp)]);
+    if (strpos($acao, 'redmine_') === 0) {
+        $config = rme_acao(substr($acao, 8), $d, 'sol_redmine', 'solicitacao', (int)$u['id']);
+        if ($config !== null) sol_resp(200, $config);
     }
     if ($acao === 'email') {
         sol_resp(200, ['ok' => true, 'envio' => sol_email($obraId, $u, $d)]);

@@ -4,6 +4,8 @@
 
 const SOL_COD_PREFIXO = 'ROT-SOL-';
 const SOL_MAX_ITENS = 2000;
+require_once __DIR__ . '/solicitacao_fixadores.php';
+require_once __DIR__ . '/redmine_envio.php';
 
 function sol_driver()
 {
@@ -26,6 +28,17 @@ function sol_garantir()
         criado_por VARCHAR(120) NULL, criado_em VARCHAR(19) NULL, atualizado_por VARCHAR(120) NULL, atualizado_em VARCHAR(19) NULL,
         enviado_por VARCHAR(120) NULL, enviado_em VARCHAR(19) NULL, redmine_id INT NULL, redmine_url VARCHAR(300) NULL,
         redmine_projeto VARCHAR(200) NULL, redmine_situacao VARCHAR(120) NULL)$fim");
+    // Migração aditiva: solicitações existentes continuam sendo de materiais.
+    $colunas = $driver === 'sqlite' ? bd()->query('PRAGMA table_info(sup_solicitacoes)')->fetchAll() : bd()->query('SHOW COLUMNS FROM sup_solicitacoes')->fetchAll();
+    $nomes = array_column($colunas, $driver === 'sqlite' ? 'name' : 'Field');
+    foreach (['tipo' => "VARCHAR(12) NOT NULL DEFAULT 'materiais'", 'regras_fixadores' => $longo . ' NULL'] as $nome => $def) {
+        if (in_array($nome, $nomes, true)) continue;
+        try { bd()->exec('ALTER TABLE sup_solicitacoes ADD COLUMN ' . $nome . ' ' . $def); }
+        catch (PDOException $e) {
+            $agora = $driver === 'sqlite' ? bd()->query('PRAGMA table_info(sup_solicitacoes)')->fetchAll() : bd()->query('SHOW COLUMNS FROM sup_solicitacoes')->fetchAll();
+            if (!in_array($nome, array_column($agora, $driver === 'sqlite' ? 'name' : 'Field'), true)) throw $e;
+        }
+    }
     $pdfLongo = $driver === 'sqlite' ? 'TEXT' : 'LONGTEXT';
     bd()->exec("CREATE TABLE IF NOT EXISTS sup_solicitacao_pdfs (solicitacao_id INT PRIMARY KEY, obra_id INT NOT NULL,
         versao VARCHAR(64) NOT NULL, conteudo $pdfLongo NOT NULL, gerado_em VARCHAR(19) NOT NULL)$fim");
@@ -64,6 +77,8 @@ function sol_formatar(array $r)
         'id' => (int)$r['id'], 'codigo' => (string)$r['codigo'], 'titulo' => (string)($r['titulo'] ?? ''), 'situacao' => (string)$r['situacao'],
         'prazo' => (string)($r['prazo'] ?? ''), 'local_entrega' => (string)($r['local_entrega'] ?? ''), 'obs' => (string)($r['obs'] ?? ''),
         'itens' => is_array($itens) ? $itens : [],
+        'tipo' => ($r['tipo'] ?? 'materiais') === 'fixadores' ? 'fixadores' : 'materiais',
+        'fixadores' => json_decode((string)($r['regras_fixadores'] ?? ''), true) ?: null,
         'criado_por' => (string)($r['criado_por'] ?? ''), 'criado_em' => (string)($r['criado_em'] ?? ''),
         'atualizado_por' => (string)($r['atualizado_por'] ?? ''), 'atualizado_em' => (string)($r['atualizado_em'] ?? ''),
         'enviado_por' => (string)($r['enviado_por'] ?? ''), 'enviado_em' => (string)($r['enviado_em'] ?? ''),
@@ -165,12 +180,33 @@ function sol_itens_validos($lista)
 function sol_salvar($obraId, array $u, array $d)
 {
     $id = (int)($d['id'] ?? 0);
+    $anterior = $id ? sol_obter($obraId, $id) : null;
+    if ($id && !$anterior) throw new RuntimeException('Solicitação não encontrada.', 404);
+    $tipo = (string)($d['tipo'] ?? $anterior['tipo'] ?? 'materiais');
+    if (!in_array($tipo, ['materiais', 'fixadores'], true)) throw new InvalidArgumentException('Tipo de solicitação inválido.');
+    if ($anterior && $tipo !== ($anterior['tipo'] ?? 'materiais')) throw new RuntimeException('Crie outra solicitação para mudar o tipo.', 409);
     $titulo = sol_texto($d['titulo'] ?? '', 200);
     $prazo = (string)($d['prazo'] ?? '');
     if ($prazo !== '' && !data_valida($prazo)) {
         throw new InvalidArgumentException('Data "necessário na obra até" inválida.');
     }
     $itens = sol_itens_validos($d['itens'] ?? []);
+    $fixJson = null;
+    if ($tipo === 'fixadores') {
+        $calc = sol_fix_calcular($d['bases_fixadores'] ?? []);
+        if ($itens && (!is_string($d['fixadores_hash'] ?? null) || !hash_equals($calc['hash'], $d['fixadores_hash']))) throw new RuntimeException('As regras de fixadores mudaram. Recalcule a necessidade antes de salvar.', 409);
+        $porTag = array_column($calc['itens'], null, 'tag'); $usadas = [];
+        foreach ($itens as &$it) {
+            $tag = $it['tag']; $regra = $porTag[$tag] ?? null;
+            if (!$regra || isset($usadas[$tag]) || $it['qtd'] > $regra['necessario']) throw new InvalidArgumentException('Os fixadores precisam corresponder às regras calculadas.');
+            if ($it['qtd'] != floor($it['qtd'])) throw new InvalidArgumentException('A quantidade de fixadores precisa ser inteira.');
+            $usadas[$tag] = true;
+            $it['nome'] = $regra['nome']; $it['peso_unit'] = $regra['peso_unit']; $it['un'] = $regra['un']; $it['origem'] = 'regra';
+            $it['necessario_regra'] = $regra['necessario'];
+        }
+        unset($it);
+        $fixJson = json_encode(['bases' => $calc['bases'], 'hash' => $calc['hash'], 'memoria' => $calc['memoria'], 'composicao' => $calc['itens']], JSON_UNESCAPED_UNICODE);
+    }
     $local = sol_texto($d['local_entrega'] ?? '', 200);
     $obs = sol_texto($d['obs'] ?? '', 4000, true);
     $quem = (string)($u['nome'] ?? $u['login'] ?? '');
@@ -185,8 +221,8 @@ function sol_salvar($obraId, array $u, array $d)
                 throw new RuntimeException('A solicitação já foi enviada ao Redmine ou está em envio e não pode ser alterada.', 409);
             }
             // Qualquer alteração invalida o PDF anterior. Criar novamente confirma a nova versão.
-            q_global("UPDATE sup_solicitacoes SET situacao = 'rascunho', titulo = ?, prazo = ?, local_entrega = ?, obs = ?, itens = ?, atualizado_por = ?, atualizado_em = ?
-                WHERE id = ? AND obra_id = ?", [$titulo, $prazo ?: null, $local, $obs, $json, $quem, $agora, $id, (int)$obraId]);
+            q_global("UPDATE sup_solicitacoes SET situacao = 'rascunho', titulo = ?, prazo = ?, local_entrega = ?, obs = ?, itens = ?, atualizado_por = ?, atualizado_em = ?, tipo = ?, regras_fixadores = ?
+                WHERE id = ? AND obra_id = ?", [$titulo, $prazo ?: null, $local, $obs, $json, $quem, $agora, $tipo, $fixJson, $id, (int)$obraId]);
             q_global('DELETE FROM sup_solicitacao_pdfs WHERE solicitacao_id = ? AND obra_id = ?', [$id, (int)$obraId]);
             bd()->commit();
         } catch (Throwable $e) { if (bd()->inTransaction()) bd()->rollBack(); throw $e; }
@@ -196,8 +232,8 @@ function sol_salvar($obraId, array $u, array $d)
     for ($t = 0; $t < 5; $t++) {
         $codigo = sol_proximo_codigo($obraId, $ano);
         try {
-            q_global("INSERT INTO sup_solicitacoes (obra_id, codigo, titulo, situacao, prazo, local_entrega, obs, itens, criado_por, criado_em, atualizado_por, atualizado_em)
-                VALUES (?, ?, ?, 'rascunho', ?, ?, ?, ?, ?, ?, ?, ?)", [(int)$obraId, $codigo, $titulo, $prazo ?: null, $local, $obs, $json, $quem, $agora, $quem, $agora]);
+            q_global("INSERT INTO sup_solicitacoes (obra_id, codigo, titulo, situacao, prazo, local_entrega, obs, itens, criado_por, criado_em, atualizado_por, atualizado_em, tipo, regras_fixadores)
+                VALUES (?, ?, ?, 'rascunho', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [(int)$obraId, $codigo, $titulo, $prazo ?: null, $local, $obs, $json, $quem, $agora, $quem, $agora, $tipo, $fixJson]);
             $novo = (int)bd()->lastInsertId();
             return sol_formatar(sol_obter($obraId, $novo));
         } catch (PDOException $e) {
@@ -233,6 +269,8 @@ function sol_documento_hash(array $r)
     $campos = ['id', 'obra_id', 'codigo', 'titulo', 'prazo', 'local_entrega', 'obs', 'itens', 'criado_por', 'criado_em', 'atualizado_por', 'atualizado_em'];
     $base = [];
     foreach ($campos as $campo) { $base[$campo] = (string)($r[$campo] ?? ''); }
+    // Preserva o hash dos documentos de materiais já registrados antes desta atualização.
+    if (($r['tipo'] ?? 'materiais') === 'fixadores') { $base['tipo'] = 'fixadores'; $base['regras_fixadores'] = (string)($r['regras_fixadores'] ?? ''); }
     return hash('sha256', json_encode($base, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
 }
 
@@ -305,7 +343,7 @@ function sol_email($obraId, array $u, array $d)
     $doc = sol_pdf_registrado($obraId, (int)($d['id'] ?? 0));
     $s = $doc['solicitacao'];
     $assunto = sol_texto($d['assunto'] ?? '', 180) ?: $s['codigo'] . ' - ' . $s['titulo'];
-    $mensagem = sol_texto($d['mensagem'] ?? '', 4000, true) ?: 'Segue em anexo a solicitação de material.';
+    $mensagem = sol_texto($d['mensagem'] ?? '', 4000, true) ?: 'Segue em anexo a solicitação.';
     $texto = $mensagem . "\n\n" . $s['codigo'] . ' - ' . $s['titulo'] . "\nSolicitante: " . $s['criado_por'];
     $corpo = ['assunto' => $assunto, 'texto' => $texto, 'html' => '<p>' . nl2br(htmlspecialchars($texto, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')) . '</p>'];
     if (!function_exists('rdo_email_enviar')) require_once __DIR__ . '/rdo_email.php';
@@ -329,7 +367,7 @@ function sol_descricao(array $s, array $obra)
         return preg_match('/^(\d{4})-(\d{2})-(\d{2})/', (string)$iso, $m) ? "$m[3]/$m[2]/$m[1]" : (string)$iso;
     };
     $l = [];
-    $l[] = 'Solicitação de material ' . $s['codigo'] . ' — ' . ($obra['nome'] ?? 'Obra');
+    $l[] = 'Solicitação de ' . (($s['tipo'] ?? '') === 'fixadores' ? 'fixadores ' : 'material ') . $s['codigo'] . ' — ' . ($obra['nome'] ?? 'Obra');
     $l[] = 'Registrada no sistema Gestão de Obras por ' . $s['criado_por'] . ' em ' . $data($s['criado_em']) . ' ' . substr($s['criado_em'], 11, 5) . '.';
     if ($s['prazo']) {
         $l[] = 'Necessário na obra até: ' . $data($s['prazo']);
@@ -456,25 +494,17 @@ function sol_enviar($obraId, array $u, array $d)
     if ($s['titulo'] === '') {
         throw new InvalidArgumentException('Dê um título à solicitação antes de enviar.');
     }
-    $projeto = filter_var($d['projeto_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-    if (!$projeto) {
-        throw new InvalidArgumentException('Escolha o projeto do Redmine.');
-    }
-    $issue = ['project_id' => $projeto, 'subject' => mb_substr($s['codigo'] . ' · Solicitação de material · ' . $s['titulo'], 0, 255),
-        'description' => sol_descricao($s, obra_atual() ?: [])];
-    foreach (['tipo_id' => 'tracker_id', 'prioridade_id' => 'priority_id', 'responsavel_id' => 'assigned_to_id'] as $campo => $destino) {
-        if (isset($d[$campo]) && $d[$campo] !== '' && $d[$campo] !== null) {
-            $v = filter_var($d[$campo], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-            if (!$v) {
-                throw new InvalidArgumentException('Valor inválido em ' . str_replace('_id', '', $campo) . '.');
-            }
-            $issue[$destino] = $v;
-        }
-    }
-    if ($s['prazo']) {
-        $issue['due_date'] = $s['prazo'];
-        $issue['start_date'] = min($s['prazo'], substr(sol_agora(), 0, 10));
-    }
+    $cfg = rme_config_envio('sol_redmine', 'solicitacao', (int)$u['id'], $d['config_hash'] ?? null);
+    $projeto = $cfg['projeto_id'];
+    $hoje = new DateTimeImmutable('today', new DateTimeZone('America/Sao_Paulo'));
+    $nomeObra = (string)((obra_atual() ?: [])['nome'] ?? 'Obra');
+    $variaveis = ['{codigo}' => $s['codigo'], '{titulo}' => $s['titulo'], '{tipo}' => ($s['tipo'] ?? '') === 'fixadores' ? 'fixadores' : 'material', '{obra}' => $nomeObra, '{data}' => $hoje->format('d/m/Y')];
+    $descricaoEnvio = rme_texto($cfg['descricao'], $variaveis, 4000);
+    $issue = ['project_id' => $projeto, 'subject' => rme_texto($cfg['assunto'], $variaveis, 255),
+        'description' => mb_substr($descricaoEnvio . "\n\n" . sol_descricao($s, obra_atual() ?: []), 0, 64000),
+        'tracker_id' => $cfg['tracker_id'], 'status_id' => $cfg['status_id'], 'priority_id' => $cfg['priority_id'], 'assigned_to_id' => $cfg['responsavel']];
+    $issue['due_date'] = $s['prazo'] ?: $hoje->modify('+' . $cfg['prazo'] . ' days')->format('Y-m-d');
+    $issue['start_date'] = min($issue['due_date'], $hoje->format('Y-m-d'));
     // Confere a versão e reserva a linha sob lock; nenhuma chamada externa segura a transação.
     bd()->beginTransaction();
     try {
@@ -496,7 +526,7 @@ function sol_enviar($obraId, array $u, array $d)
         $upload = sol_redmine('/uploads.json?filename=' . rawurlencode($nomePdf), 'POST', $pdf, 'application/octet-stream');
         $token = $upload['upload']['token'] ?? '';
         if (!is_string($token) || $token === '') { throw new RuntimeException('O Redmine não confirmou o anexo PDF. Nenhuma tarefa foi criada.', 502); }
-        $issue['uploads'] = [['token' => $token, 'filename' => $nomePdf, 'content_type' => 'application/pdf', 'description' => 'Solicitação de material ' . $s['codigo']]];
+        $issue['uploads'] = [['token' => $token, 'filename' => $nomePdf, 'content_type' => 'application/pdf', 'description' => 'Solicitação de ' . (($s['tipo'] ?? '') === 'fixadores' ? 'fixadores ' : 'material ') . $s['codigo']]];
         $criacaoIniciada = true;
         $t = sol_redmine('/issues.json', 'POST', ['issue' => $issue])['issue'] ?? null;
         if (!is_array($t) || empty($t['id'])) {

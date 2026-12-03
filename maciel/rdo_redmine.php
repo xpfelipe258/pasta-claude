@@ -1,10 +1,12 @@
 <?php
 require __DIR__ . '/inc/nucleo.php';
+require_once __DIR__ . '/inc/redmine_envio.php';
 
 function rdo_redmine_responder(int $status, array $dados): void
 {
     http_response_code($status);
     header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
     echo json_encode($dados, JSON_UNESCAPED_UNICODE);
     exit;
 }
@@ -64,49 +66,29 @@ if (!preg_match('/^[a-zA-Z0-9]+$/D', $chave)) {
 }
 definir_obra_atual($obra);
 $base = 'https://redmine.rotula.com.br';
-$projeto = 'of198-09-montagem';
-$listarResponsaveis = static function () use ($base, $projeto, $chave): array {
-    $usuarios = [];
-    $offset = 0;
-    do {
-        [$status, $dados] = rdo_redmine_requisicao(
-            $base . '/projects/' . $projeto . '/memberships.json?limit=100&offset=' . $offset, $chave
-        );
-        if ($status !== 200 || !is_array($dados['memberships'] ?? null)) {
-            rdo_redmine_responder(502, ['erro' => 'Não foi possível consultar os membros do projeto. Confira as permissões da conta no Redmine.']);
-        }
-        foreach ($dados['memberships'] as $membro) {
-            $id = (int)($membro['user']['id'] ?? 0);
-            if ($id > 0) {
-                $usuarios[$id] = ['id' => $id, 'nome' => (string)($membro['user']['name'] ?? $id)];
-            }
-        }
-        $pagina = count($dados['memberships']);
-        $offset += $pagina;
-    } while ($pagina > 0 && $offset < (int)($dados['total_count'] ?? 0));
-    return $usuarios;
+$apiRedmine = static function ($rota) use ($base, $chave) {
+    [$http, $dados] = rdo_redmine_requisicao($base . $rota, $chave);
+    if ($http < 200 || $http >= 300 || !is_array($dados)) throw new RuntimeException($http === 403 || $http === 404 ? 'Projeto ou opções indisponíveis para a conta conectada.' : 'Não foi possível consultar o Redmine. Confira as permissões da conta.', in_array($http, [403,404], true) ? $http : 502);
+    return $dados;
 };
-if (($_GET['acao'] ?? '') === 'responsaveis') {
-    $usuarios = array_values($listarResponsaveis());
-    usort($usuarios, static fn(array $a, array $b): int => strnatcasecmp($a['nome'], $b['nome']));
-    $opcoes = [];
-    foreach ([
-        'tipos' => ['/projects/' . $projeto . '.json?include=trackers', 'trackers'],
-        'situacoes' => ['/issue_statuses.json', 'issue_statuses'],
-        'prioridades' => ['/enumerations/issue_priorities.json', 'issue_priorities'],
-    ] as $campo => [$rota, $chaveLista]) {
-        [$http, $json] = rdo_redmine_requisicao($base . $rota, $chave);
-        $lista = $campo === 'tipos' ? ($json['project'][$chaveLista] ?? null) : ($json[$chaveLista] ?? null);
-        if ($http !== 200 || !is_array($lista)) {
-            rdo_redmine_responder(502, ['erro' => 'Não foi possível consultar as opções do projeto no Redmine.']);
-        }
-        $opcoes[$campo] = array_values(array_map(static fn(array $item): array =>
-            ['id' => (int)$item['id'], 'nome' => (string)$item['name']],
-            array_filter($lista, static fn(array $item): bool =>
-                !($item['is_closed'] ?? false) && ($item['active'] ?? true))));
+$jsonConfig = stripos((string)($_SERVER['CONTENT_TYPE'] ?? ''), 'application/json') === 0;
+$entradaConfig = $jsonConfig ? file_get_contents('php://input', false, null, 0, 65537) : '';
+if ($jsonConfig && strlen($entradaConfig) > 65536) rdo_redmine_responder(413, ['erro' => 'A configuração excedeu o tamanho permitido.']);
+$dConfig = $jsonConfig ? json_decode($entradaConfig, true) : [];
+if (!is_array($dConfig)) rdo_redmine_responder(400, ['erro' => 'Configuração inválida.']);
+$acaoConfig = (string)($dConfig['acao'] ?? $_GET['acao'] ?? '');
+try {
+    $respostaConfig = rme_acao($acaoConfig, $dConfig, $apiRedmine, 'rdo', (int)$usuario['id']);
+    if ($respostaConfig !== null) rdo_redmine_responder(200, $respostaConfig);
+    if ($acaoConfig === 'responsaveis') {
+        $cfg = rme_config_ler('rdo', (int)$usuario['id']);
+        $pid = (int)($dConfig['projeto_id'] ?? $cfg['projeto_id'] ?? 0);
+        if (!$pid) foreach (rme_projetos($apiRedmine) as $p) if ($p['identificador'] === 'of198-09-montagem') $pid = $p['id'];
+        rdo_redmine_responder(200, rme_opcoes($apiRedmine, $pid));
     }
-    rdo_redmine_responder(200, ['usuarios' => $usuarios] + $opcoes);
-}
+} catch (InvalidArgumentException $e) { rdo_redmine_responder(422, ['erro' => $e->getMessage()]); }
+catch (RuntimeException $e) { rdo_redmine_responder(in_array($e->getCode(), [403,404,409,502], true) ? $e->getCode() : 500, ['erro' => $e->getMessage()]); }
+catch (Throwable $e) { rdo_redmine_responder(500, ['erro' => 'Falha ao ler ou salvar a configuração do Redmine.']); }
 $dia = (string)($_GET['data'] ?? '');
 $limitePdf = 15 * 1024 * 1024;
 $multipart = stripos((string)($_SERVER['CONTENT_TYPE'] ?? ''), 'multipart/form-data') === 0;
@@ -115,11 +97,6 @@ if ($multipart) {
     $pdf = ($arquivoPdf['error'] ?? null) === UPLOAD_ERR_OK && is_uploaded_file($arquivoPdf['tmp_name'])
         ? file_get_contents($arquivoPdf['tmp_name'], false, null, 0, $limitePdf + 1)
         : false;
-    $assuntoInformado = is_string($_POST['assunto'] ?? null) ? trim($_POST['assunto']) : '';
-    $descricao = is_string($_POST['descricao'] ?? null) ? trim($_POST['descricao']) : '';
-    if ($assuntoInformado === '' || mb_strlen($assuntoInformado) > 255 || mb_strlen($descricao) > 4000) {
-        rdo_redmine_responder(400, ['erro' => 'Informe um assunto de até 255 caracteres e uma descrição de até 4000 caracteres.']);
-    }
 } else {
     $pdf = file_get_contents('php://input', false, null, 0, $limitePdf + 1);
 }
@@ -139,22 +116,10 @@ if (ctype_digit((string)$anterior)) {
 if ($anterior === 'pendente') {
     rdo_redmine_responder(409, ['erro' => 'O Redmine não confirmou um envio anterior. Confira o projeto antes de reenviar.']);
 }
-$responsavel = filter_var($_POST['responsavel'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-if (!$responsavel || !isset($listarResponsaveis()[$responsavel])) {
-    rdo_redmine_responder(422, ['erro' => 'Selecione um usuário que pertença ao projeto no Redmine.']);
-}
-$camposTarefa = [];
-foreach (['tracker_id', 'status_id', 'priority_id'] as $campo) {
-    $valor = filter_var($_POST[$campo] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-    if (!$valor) {
-        rdo_redmine_responder(422, ['erro' => 'Configure o tipo, a situação e a prioridade antes de enviar.']);
-    }
-    $camposTarefa[$campo] = $valor;
-}
-$prazo = filter_var($_POST['prazo'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 365]]);
-if ($prazo === false || !isset($descricao) || $descricao === '') {
-    rdo_redmine_responder(422, ['erro' => 'Configure uma descrição e um prazo de 0 a 365 dias.']);
-}
+try { $configEnvio = rme_config_envio($apiRedmine, 'rdo', (int)$usuario['id'], $_POST['config_hash'] ?? null); }
+catch (Throwable $e) { rdo_redmine_responder(in_array($e->getCode(), [403,404,409,502], true) ? $e->getCode() : 422, ['erro' => $e->getMessage()]); }
+$projeto = $configEnvio['projeto_id']; $responsavel = $configEnvio['responsavel']; $prazo = $configEnvio['prazo'];
+$camposTarefa = array_intersect_key($configEnvio, array_flip(['tracker_id','status_id','priority_id']));
 $hoje = new DateTimeImmutable('today', new DateTimeZone('America/Bahia'));
 $camposTarefa['start_date'] = $hoje->format('Y-m-d');
 $camposTarefa['due_date'] = $hoje->modify('+' . $prazo . ' days')->format('Y-m-d');
@@ -165,7 +130,9 @@ if ($status !== 201 || !$token) {
     rdo_redmine_responder(502, ['erro' => 'O Redmine não aceitou o PDF. Confira a chave e as permissões da conta.']);
 }
 $nome = q_global('SELECT nome FROM obras WHERE id = ?', [$obra])->fetchColumn() ?: 'Obra ' . $obra;
-$assunto = $assuntoInformado ?? mb_substr('RDO Gestão · ' . $nome . ' · ' . date('d/m/Y', strtotime($dia)), 0, 255);
+$variaveis = ['{data}' => date('d/m/Y', strtotime($dia)), '{obra}' => $nome];
+$assunto = rme_texto($configEnvio['assunto'], $variaveis, 255);
+$descricao = rme_texto($configEnvio['descricao'], $variaveis, 4000);
 $tarefa = ['project_id' => $projeto, 'assigned_to_id' => $responsavel, 'subject' => $assunto,
     'description' => $descricao ?? 'Relatório Diário de Obra para a gestão. Consulte o PDF anexo.',
     'uploads' => [['token' => $token, 'filename' => $arquivo, 'content_type' => 'application/pdf']]];
@@ -182,5 +149,5 @@ if ($status !== 201 || !$id) {
     rdo_redmine_responder(502, ['erro' => 'O Redmine não confirmou a criação. Confira o projeto para evitar duplicidade.']);
 }
 sistema_gravar($registro, (string)$id);
-registrar_global('rdo_redmine_envio', ['obra' => $obra, 'data' => $dia, 'tarefa' => $id, 'usuario' => $usuario['id']]);
+registrar_global('rdo_redmine_envio', ['obra' => $obra, 'data' => $dia, 'tarefa' => $id, 'usuario' => $usuario['id'], 'projeto' => $projeto]);
 rdo_redmine_responder(201, ['url' => $base . '/issues/' . $id]);

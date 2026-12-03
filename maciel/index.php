@@ -48,6 +48,7 @@ $html = str_replace('src="template_doc.js"', 'src="template_doc.js?v=' . @filemt
 $html = str_replace('src="rel_empresa.js"', 'src="rel_empresa.js?v=' . @filemtime(__DIR__ . '/rel_empresa.js') . '"', $html);
 $html = str_replace('src="sesmt_aba.js"', 'src="sesmt_aba.js?v=' . @filemtime(__DIR__ . '/sesmt_aba.js') . '"', $html);
 $html = str_replace('src="qualidade.js"', 'src="qualidade.js?v=' . @filemtime(__DIR__ . '/qualidade.js') . '"', $html);
+$html = str_replace('<script src="rdo.js"', '<script src="redmine_envio.js?v=' . @filemtime(__DIR__ . '/redmine_envio.js') . '"></script><script src="rdo.js"', $html);
 $html = str_replace('src="rdo.js"', 'src="rdo.js?v=' . @filemtime(__DIR__ . '/rdo.js') . '"', $html);
 $html = str_replace('src="rel_suprimentos.js"', 'src="rel_suprimentos.js?v=' . @filemtime(__DIR__ . '/rel_suprimentos.js') . '"', $html);
 $html = str_replace('src="rel_lanc.js"', 'src="rel_lanc.js?v=' . @filemtime(__DIR__ . '/rel_lanc.js') . '"', $html);

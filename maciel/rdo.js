@@ -540,85 +540,31 @@ async function rdoHtml(dia, modo) {
     meta: gestao ? 'Uso interno: produção, efetivo, máquinas ativas e usadas, financeiro do dia, impactos em aberto e fotos' : 'Produção, efetivo, máquinas, remessas e fotos do dia', corpo, publico: gestao ? 'gestao' : 'cliente' });
 }
 
-const RDO_REDMINE_CONFIG = 'rdo-redmine-of198-09-montagem-v1';
-
+const RDO_REDMINE_CONFIG = 'rdo-redmine-of198-09-montagem-v1'; // apenas para preencher a configuração antiga na primeira abertura
 function rdoLerConfigRedmine() {
-  try { return JSON.parse(localStorage.getItem(RDO_REDMINE_CONFIG)) || {}; }
-  catch { return {}; }
+  try { return JSON.parse(localStorage.getItem(RDO_REDMINE_CONFIG)) || {}; } catch { return {}; }
 }
-
-function rdoEnviarRedmineConfigurado(btn) {
-  const config = rdoLerConfigRedmine();
-  if (!config.responsavel) {
-    rdoConfigurarRedmine();
-    return;
-  }
-  const dia = rdoDia();
-  const dados = new FormData();
-  for (const campo of ['responsavel', 'tracker_id', 'status_id', 'priority_id', 'prazo', 'assunto', 'descricao']) {
-    dados.set(campo, config[campo] || '');
-  }
-  dados.set('assunto', dados.get('assunto').replaceAll('{data}', fdA(dia)).slice(0, 255));
-  dados.set('descricao', dados.get('descricao').replaceAll('{data}', fdA(dia)).slice(0, 4000));
-  rdoEnviarRedmine(btn, dia, dados);
+async function rdoRedmineChamar(acao, dados = {}) {
+  const r = await fetch('rdo_redmine.php', { method:'POST', cache:'no-store', headers:{ 'Content-Type':'application/json', 'X-CSRF-Token':window.CSRF_TOKEN || '' }, body:JSON.stringify({ acao, ...dados }) });
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.erro || 'Não foi possível consultar o Redmine.'); return j;
 }
-
-async function rdoConfigurarRedmine() {
-  const dialogo = document.createElement('dialog');
-  dialogo.className = 'rdo-redmine-dialog';
-  dialogo.innerHTML = `<form method="dialog">
-    <div class="bloco-cab"><h2>Configurar envio ao Redmine</h2></div>
-    <p>Projeto <b>OF198-09 Montagem</b></p>
-    <div class="campos">
-      <label>Tipo <select name="tracker_id" required></select></label>
-      <label>Situação <select name="status_id" required></select></label>
-      <label>Prioridade <select name="priority_id" required></select></label>
-      <label>Responsável <select name="responsavel" required></select></label>
-      <label>Prazo em dias corridos após o envio <input type="number" name="prazo" min="0" max="365" required></label>
-      <label class="largo">Título <input name="assunto" required maxlength="255"></label>
-      <label class="largo">Descrição <textarea name="descricao" rows="4" required maxlength="4000"></textarea></label>
-    </div>
-    <p class="nota">Use {data} para inserir a data do RDO. O PDF será anexado ao apertar Enviar. Preferências salvas neste navegador.</p>
-    <p role="status" data-redmine-status>Carregando opções do Redmine…</p>
-    <div class="acoes"><button class="btn" value="cancelar" formnovalidate>Cancelar</button>
-      <button class="btn primario" value="salvar" disabled>Salvar configuração</button></div>
-  </form>`;
-  const form = dialogo.querySelector('form');
-  const status = form.querySelector('[data-redmine-status]');
-  const salvar = form.querySelector('[value="salvar"]');
-  const config = rdoLerConfigRedmine();
-  form.elements.assunto.value = config.assunto || 'RDO Gestão · {data}';
-  form.elements.descricao.value = config.descricao || 'Relatório Diário de Obra de {data}. Consulte o PDF anexo.';
-  form.elements.prazo.value = config.prazo ?? '';
-  form.addEventListener('submit', ev => {
-    if (ev.submitter !== salvar) return;
-    try { localStorage.setItem(RDO_REDMINE_CONFIG, JSON.stringify(Object.fromEntries(new FormData(form)))); }
-    catch {
-      ev.preventDefault();
-      status.textContent = 'O navegador não permitiu salvar a configuração.';
-    }
-  });
-  dialogo.addEventListener('close', () => dialogo.remove(), { once: true });
-  document.body.appendChild(dialogo);
-  dialogo.showModal();
+async function rdoEnviarRedmineConfigurado(btn) {
+  if (btn.disabled) return; btn.disabled = true;
   try {
-    const resposta = await fetch('rdo_redmine.php?acao=responsaveis', {
-      method: 'POST', headers: { 'X-CSRF-Token': window.CSRF_TOKEN || '' }
-    });
-    const dados = await resposta.json();
-    if (!resposta.ok) throw new Error(dados.erro || 'Falha ao consultar o Redmine.');
-    const listas = { tracker_id: dados.tipos, status_id: dados.situacoes, priority_id: dados.prioridades, responsavel: dados.usuarios };
-    for (const [campo, itens] of Object.entries(listas)) {
-      const seletor = form.elements[campo];
-      seletor.add(new Option('Selecione', ''));
-      for (const item of itens) seletor.add(new Option(item.nome, item.id));
-      seletor.value = config[campo] || '';
-    }
-    salvar.disabled = Object.values(listas).some(itens => !itens.length);
-    status.textContent = salvar.disabled ? 'O Redmine retornou uma lista obrigatória vazia.' : '';
-  } catch (erro) {
-    status.textContent = erro.message + ' Feche e abra a configuração para tentar novamente.';
-  }
+    const cfg = (await rdoRedmineChamar('config')).config;
+    if (!cfg) { await rdoConfigurarRedmine(); return; }
+    const dados = new FormData(); dados.set('config_hash', cfg.hash);
+    await rdoEnviarRedmine(btn, rdoDia(), dados);
+  } catch (e) { toast(e.message, true); }
+  finally { btn.disabled = false; }
+}
+async function rdoConfigurarRedmine() {
+  if (typeof redmineConfiguracao !== 'function') { toast('Atualize o sistema para carregar a configuração do Redmine.', true); return null; }
+  const cfg = await redmineConfiguracao({ chamar:rdoRedmineChamar, titulo:'Configurar envio do RDO ao Redmine', legado:rdoLerConfigRedmine(), padroes: {
+    projeto_identificador:'of198-09-montagem', assunto:'RDO Gestão · {data}', descricao:'Relatório Diário de Obra de {data}. Consulte o PDF anexo.', prazo:1,
+    ajuda:'Use {data} e {obra}. Escolha o projeto e, se necessário, o subprojeto para os próximos RDOs. Tarefas já enviadas mantêm o destino original.',
+  } });
+  if (cfg) toast('Configuração de envio do RDO salva.'); return cfg;
 }
 
 async function rdoEnviarRedmine(btn, dia, formulario) {

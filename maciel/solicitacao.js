@@ -97,8 +97,8 @@ function solCatPorChave() {
   return m;
 }
 
-function solNovaLocal(titulo = '') {
-  return { id: 0, codigo: '', titulo, prazo: '', local_entrega: '', obs: '', itens: [], situacao: 'rascunho' };
+function solNovaLocal(titulo = '', tipo = 'materiais') {
+  return { id: 0, codigo: '', titulo, prazo: '', local_entrega: '', obs: '', itens: [], situacao: 'rascunho', tipo, fixadores: null };
 }
 
 function solMudou(redesenhar = false) {
@@ -117,11 +117,11 @@ async function solSalvar() {
   const v = SOL.ver;
   SOL.salvando = true; solStatusSalvo();
   try {
-    const j = await solApi('salvar', { id: a.id || 0, titulo: a.titulo, prazo: a.prazo, local_entrega: a.local_entrega, obs: a.obs, itens: a.itens });
+    const j = await solApi('salvar', { id: a.id || 0, titulo: a.titulo, prazo: a.prazo, local_entrega: a.local_entrega, obs: a.obs, itens: a.itens, tipo: solTipo(a), bases_fixadores: a.fixadores?.bases || [], fixadores_hash: a.fixadores?.hash || '' });
     const s = j.solicitacao;
     const novo = !a.id;
     a.id = s.id; a.codigo = s.codigo; a.criado_por = s.criado_por; a.criado_em = s.criado_em;
-    a.situacao = s.situacao; a.pdf_disponivel = s.pdf_disponivel;
+    a.situacao = s.situacao; a.pdf_disponivel = s.pdf_disponivel; a.tipo = s.tipo || 'materiais'; a.fixadores = s.fixadores || null;
     if (SOL.ver === v) a.itens = s.itens;   // a lista limpa e somada pelo servidor (quando nada mudou durante a gravação)
     SOL.salvoVer = v; SOL.salvoEm = new Date().toTimeString().slice(0, 5); SOL.erroSalvar = '';
     const i = (SOL.lista || []).findIndex(x => x.id === s.id);
@@ -149,6 +149,7 @@ function solStatusSalvo() {
 async function solAdicionarItens(itens, origemTxt) {
   if (SOL.lista === null) await solCarregar();
   if (!SOL.podeEditar) { toast('Seu usuário só consulta Suprimentos: não pode montar solicitação.', true); return; }
+  if (SOL.atual && solTipo(SOL.atual) === 'fixadores') { await solSalvar(); if (SOL.erroSalvar) return; SOL.atual = null; }
   if (!SOL.atual) {
     SOL.atual = solNovaLocal(origemTxt && /mapeamento/.test(origemTxt) ? `Mapeamento 3D — ${fdA(hoje())}` : '');
     SOL.ver = SOL.salvoVer = 0;
@@ -195,8 +196,8 @@ function renderSolicitacao() {
   if (!subs.includes(SOL.sub)) SOL.sub = subs[0];
   const nReg = SOL.lista.filter(s => s.situacao !== 'rascunho').length, nRasc = SOL.lista.filter(s => s.situacao === 'rascunho').length;
   const rot = { edicao: `Solicitação em edição${nRasc ? ` (${nRasc} rascunho${nRasc > 1 ? 's' : ''})` : ''}`, registradas: `Solicitações registradas (${nReg})` };
-  let h = `<div class="bloco-cab sol-topo"><h2>Solicitação de material</h2>
-    <div class="seg">${subs.map(k => `<button type="button" data-sol-sub="${k}" class="${k === SOL.sub ? 'ativa' : ''}">${rot[k]}</button>`).join('')}</div></div>`;
+  let h = `<div class="bloco-cab sol-topo"><h2>Solicitações de materiais e fixadores</h2>
+    <div class="seg">${subs.map(k => `<button type="button" data-sol-sub="${k}" class="${k === SOL.sub ? 'ativa' : ''}">${rot[k]}</button>`).join('')}</div>${SOL.podeEnviar ? '<button type="button" class="btn" data-sol="redmine-config">Configurar envio ao Redmine</button>' : ''}</div>`;
   if (SOL.erro) h += `<p class="sol-aviso erro">${esc(SOL.erro)}</p>`;
   try {
     h += SOL.sub === 'registradas' ? solRegistradasHtml() : solEdicaoHtml();
@@ -213,17 +214,18 @@ function solEdicaoHtml() {
     return `<div class="bloco"><p class="sol-intro">Monte o pedido de material para a fábrica: escolha itens do <b>cadastro de Materiais e do IFC</b> ou marque uma área no <b>Modelo 3D</b>
       e traga só o que ainda não foi enviado. <b>Criar solicitação</b> registra o PDF e volta à lista com situação <b>Criada</b>.
       Abra o olho na lista para visualizar, baixar ou enviar o PDF por e-mail. Depois do envio ao Redmine, a situação passa a <b>Enviada</b>.</p>
-      ${SOL.podeEditar ? `<div class="sol-acoes"><button type="button" class="btn primario" data-sol="nova">+ Nova solicitação</button>
+      ${SOL.podeEditar ? `<div class="sol-acoes"><button type="button" class="btn primario" data-sol="nova">+ Nova solicitação de material</button>
+        <button type="button" class="btn" data-sol="fixadores-nova">+ Solicitação de fixadores</button>
         <button type="button" class="btn" data-sol="mapear">Adicionar por mapeamento (3D)</button></div>` : '<p class="nota">Seu usuário só consulta Suprimentos.</p>'}
       ${rasc.length ? `<h3 class="sol-h3">Rascunhos em aberto</h3><div class="tabela-rolagem"><table data-sem-ferramentas><thead><tr><th>Código</th><th>Título</th><th>Itens</th><th>Peso</th><th>Atualizado</th><th></th></tr></thead><tbody>
         ${rasc.map(s => `<tr><td><b>${esc(s.codigo)}</b></td><td>${esc(s.titulo || '(sem título)')}</td><td>${s.itens.length}</td><td>${solPesoTxt(s)}</td>
           <td>${esc(s.atualizado_por)} · ${solData(s.atualizado_em)}</td><td><button type="button" class="btn" data-sol="abrir" data-id="${s.id}">Continuar editando</button></td></tr>`).join('')}
         </tbody></table></div>` : ''}</div>`;
   }
-  const ro = !SOL.podeEditar;
+  const ro = !SOL.podeEditar, fixadores = solTipo(a) === 'fixadores';
   const dis = ro ? ' disabled' : '';
   let h = `<div class="bloco sol-cab">
-    <div class="sol-cab-l"><div class="sol-cod">${a.codigo ? esc(a.codigo) : '<span class="nota">código gerado ao salvar</span>'}<span class="sol-selo rasc">RASCUNHO</span></div>
+    <div class="sol-cab-l"><small>${fixadores ? 'SOLICITAÇÃO DE FIXADORES · REGRAS DA OBRA' : 'SOLICITAÇÃO DE MATERIAL'}</small><div class="sol-cod">${a.codigo ? esc(a.codigo) : '<span class="nota">código gerado ao salvar</span>'}<span class="sol-selo rasc">RASCUNHO</span></div>
       <span id="solSalvo" class="sol-salvo"></span></div>
     <div class="sol-campos">
       <label class="sol-tit">Título<input id="solTitulo" maxlength="200" value="${esc(a.titulo)}" placeholder="Ex.: Vigas e terças do eixo 05 ao 08"${dis}></label>
@@ -232,7 +234,7 @@ function solEdicaoHtml() {
       <label class="sol-obs">Observações<textarea id="solObs" rows="2" maxlength="4000"${dis}>${esc(a.obs)}</textarea></label>
     </div>
     <div class="sol-acoes">
-      ${ro ? '' : `<button type="button" class="btn" data-sol="mapear" title="Abre o Modelo 3D para marcar a área">Adicionar por mapeamento (3D)</button>
+      ${ro ? '' : fixadores ? `<button type="button" class="btn" data-sol="fixadores-recalcular">Calcular pelas regras de fixadores</button>` : `<button type="button" class="btn" data-sol="mapear" title="Abre o Modelo 3D para marcar a área">Adicionar por mapeamento (3D)</button>
       <button type="button" class="btn" data-sol="manual">+ Item avulso</button>`}
       ${ro ? '' : `<button type="button" class="btn" data-sol="criar" title="Salva a solicitação, registra o PDF e volta para a lista"${a.itens.length && !SOL.pdfOcupado ? '' : ' disabled'}>Criar solicitação</button>`}
       ${SOL.podeEnviar ? `<button type="button" class="btn primario" data-sol="enviar"${a.itens.length ? '' : ' disabled'}>Enviar ao Redmine</button>`
@@ -252,11 +254,12 @@ function solEdicaoHtml() {
         <td>${ro ? esc(x.obs || '') : `<input class="sol-in" data-sol-campo="obs" value="${esc(x.obs || '')}" maxlength="300">`}</td>
         <td>${ro ? '' : `<button type="button" class="btn sol-x" data-sol="rem" title="Tirar da solicitação">✕</button>`}</td></tr>`).join('')}
       </tbody></table></div>` : '<p class="vazio">Nenhum item ainda. Adicione pelo catálogo abaixo ou por mapeamento no 3D.</p>'}</div>`;
-  if (!ro) h += solCatalogoHtml();
+  if (fixadores) h += `<div class="bloco"><h3>Base das regras de fixadores</h3><p class="nota">${(a.fixadores?.memoria || []).map(x => esc(x.nome) + ': ' + nf(x.quantidade, 3) + ' ' + esc(x.un)).join(' · ') || 'Use o cálculo para selecionar as regras da obra.'}</p><p class="nota">Os itens são calculados pelas regras cadastradas; o saldo disponível é considerado apenas nesta solicitação de fixadores. Este pedido não baixa nem reserva estoque.</p></div>`;
+  if (!ro && !fixadores) h += solCatalogoHtml();
   return h;
 }
 
-const solOrigemTxt = o => ({ cadastro: 'Cadastro', ifc: 'IFC', mapeamento: 'Mapeamento 3D', manual: 'Avulso' }[o] || o || '—');
+const solOrigemTxt = o => ({ regra: 'Regra de fixadores', cadastro: 'Cadastro', ifc: 'IFC', mapeamento: 'Mapeamento 3D', manual: 'Avulso' }[o] || o || '—');
 function solPesoTxt(s) {
   const kg = (s.itens || []).reduce((t, x) => t + (Number(x.peso_unit) || 0) * (Number(x.qtd) || 0), 0);
   return kg ? (kg >= 1000 ? nf(kg / 1000, 2) + ' t' : nf(kg, 1) + ' kg') : '—';
@@ -265,81 +268,163 @@ function solPesoTxt(s) {
 // ---------------------------------------------------------------- documento PDF da solicitação (o mesmo gerador usado no anexo do Redmine)
 const solPdfTexto = v => String(v ?? '').replace(/\r\n/g, '\n').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/[–—]/g, '-').replace(/\u00a0/g, ' ');
 function solPdfNome(documento) { return String(documento.arquivo || (documento.solicitacao.codigo + '.pdf')).replace(/[^a-zA-Z0-9_.-]/g, '_'); }
-function solMontarPdf(documento, opcoes = {}) {
-  const s = documento.solicitacao, itens = s.itens || [];
-  if (!s.codigo || !s.titulo || !itens.length) throw new Error('Salve o título e os itens antes de criar a solicitação.');
-  const Pdf = opcoes.jsPDF || window.jspdf?.jsPDF;
-  if (!Pdf) throw new Error('O gerador de PDF não está disponível.');
-  const pdf = new Pdf({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
-  pdf.setProperties({ title: 'Solicitação de material - ' + s.codigo, subject: s.titulo, author: s.criado_por || documento.emitido_por || '', creator: 'MTEC Engenharia - Gestão de Obras' });
-  const cor = { azul: [10, 44, 87], vermelho: [200, 30, 40], texto: [25, 39, 57], cinza: [93, 107, 123], linha: [219, 225, 232], fundo: [243, 246, 250] };
-  const num = (n, casas = 3) => Number(n || 0).toLocaleString('pt-BR', { maximumFractionDigits: casas });
-  const data = v => /^\d{4}-\d{2}-\d{2}/.test(v || '') ? String(v).slice(0, 10).split('-').reverse().join('/') : (v || 'Não informado');
-  const peso = n => Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 3 });
-  const margem = 14, largura = 182, fim = 277;
-  let y = 0, tabela = false;
-  const txt = (t, x, yy, size = 9, bold = false, color = cor.texto, opts = {}) => { pdf.setFont('helvetica', bold ? 'bold' : 'normal'); pdf.setFontSize(size); pdf.setTextColor(...color); pdf.text(Array.isArray(t) ? t.map(solPdfTexto) : solPdfTexto(t), x, yy, opts); };
-  const quebra = (t, w, size = 9, bold = false) => { pdf.setFont('helvetica', bold ? 'bold' : 'normal'); pdf.setFontSize(size); return pdf.splitTextToSize(solPdfTexto(t || '—'), w); };
-  const cab = continua => {
-    pdf.setFillColor(...cor.azul); pdf.rect(0, 0, 210, continua ? 25 : 43, 'F');
-    pdf.setFillColor(...cor.vermelho); pdf.rect(0, continua ? 25 : 43, 67, 2, 'F');
-    if (opcoes.logo) {
-      try { const p = pdf.getImageProperties(opcoes.logo), w = Math.min(43, 14 * p.width / p.height), h = w * p.height / p.width; pdf.setFillColor(255, 255, 255); pdf.roundedRect(14, 6, 47, 17, 2, 2, 'F'); pdf.addImage(opcoes.logo, 'PNG', 16 + (43 - w) / 2, 7.5 + (14 - h) / 2, w, h); }
-      catch (_) { txt(opcoes.emissor || 'GESTÃO DE OBRAS', 14, 14, 13, true, [255, 255, 255]); }
-    } else txt(opcoes.emissor || 'GESTÃO DE OBRAS', 14, 14, 13, true, [255, 255, 255]);
-    txt(s.codigo, 196, 12, 12, true, [255, 255, 255], { align: 'right' });
-    txt(s.situacao === 'rascunho' ? 'RASCUNHO - EDITÁVEL' : 'SOLICITAÇÃO DE MATERIAL', 196, 19, 8, false, [224, 232, 241], { align: 'right' });
-    if (!continua) txt('Solicitação de material', 14, 36, 19, true, [255, 255, 255]);
-    y = continua ? 34 : 53;
-  };
-  const cols = [12, 24, 60, 20, 12, 25, 29], xs = [margem];
-  cols.forEach(w => xs.push(xs[xs.length - 1] + w));
-  const cabTabela = () => {
-    pdf.setFillColor(...cor.azul); pdf.rect(margem, y, largura, 10, 'F');
-    ['#', 'TAG', 'Descrição / área / observação', 'Quantidade', 'Un.', 'Peso unit. (kg)', 'Peso total (kg)'].forEach((t, i) => txt(t, xs[i] + 2, y + 6, 7.5, true, [255, 255, 255])); y += 10;
-  };
-  const nova = () => { pdf.addPage(); cab(true); if (tabela) cabTabela(); };
-  const precisa = h => { if (y + h > fim) nova(); };
-  cab(false);
-  const titulo = quebra(s.titulo, largura, 12, true); txt(titulo, margem, y, 12, true); y += titulo.length * 5 + 4;
-  const obra = quebra('Obra: ' + (documento.obra?.nome || 'Obra'), largura, 9); txt(obra, margem, y, 9, false, cor.cinza); y += obra.length * 4 + 6;
-  const linhaInfo = (a, av, b, bv) => {
-    const al = quebra(av, 83, 9), bl = quebra(bv, 83, 9), h = 11 + Math.max(al.length, bl.length) * 4.2;
-    precisa(h); pdf.setDrawColor(...cor.linha); pdf.setFillColor(...cor.fundo); pdf.roundedRect(margem, y, largura, h, 1, 1, 'FD');
-    txt(a.toUpperCase(), margem + 3, y + 5, 7, true, cor.cinza); txt(b.toUpperCase(), 108, y + 5, 7, true, cor.cinza);
-    txt(al, margem + 3, y + 10, 9); txt(bl, 108, y + 10, 9); y += h + 2;
-  };
-  linhaInfo('Solicitante', s.criado_por || 'Não informado', 'Criada em', data(s.criado_em) + (s.criado_em ? ' às ' + s.criado_em.slice(11, 16) : ''));
-  linhaInfo('Necessário na obra até', data(s.prazo), 'Local de entrega', s.local_entrega || 'Não informado');
-  const totalPeso = itens.reduce((v, it) => v + Number(it.qtd || 0) * Number(it.peso_unit || 0), 0);
-  precisa(18); txt('ITENS: ' + itens.length, margem, y + 5, 9, true); txt('PESO TOTAL: ' + peso(totalPeso) + ' kg', 196, y + 5, 11, true, cor.azul, { align: 'right' }); y += 12;
-  tabela = true; cabTabela();
-  itens.forEach((it, k) => {
-    const detalhe = [it.nome || '—', [it.area, it.local].filter(Boolean).join(' / '), it.obs ? 'Obs.: ' + it.obs : ''].filter(Boolean).join('\n');
-    const valores = [String(k + 1), it.tag || '—', detalhe, num(it.qtd), it.un || 'un', Number(it.peso_unit) > 0 ? peso(it.peso_unit) : '—', Number(it.peso_unit) > 0 ? peso(Number(it.peso_unit) * Number(it.qtd)) : '—'];
-    const linhas = valores.map((v, i) => quebra(v, cols[i] - 4, 8.2));
-    const h = Math.max(12, Math.max(...linhas.map(l => l.length)) * 3.8 + 6);
-    precisa(h); pdf.setFillColor(...(k % 2 ? [248, 250, 253] : [255, 255, 255])); pdf.rect(margem, y, largura, h, 'F');
-    pdf.setDrawColor(...cor.linha); pdf.setLineWidth(.2); pdf.line(margem, y + h, 196, y + h);
-    linhas.forEach((ls, i) => { const right = i === 3 || i === 5 || i === 6; txt(ls, right ? xs[i + 1] - 2 : xs[i] + 2, y + 5, 8.2, i === 1, cor.texto, right ? { align: 'right', lineHeightFactor: 1.32 } : { lineHeightFactor: 1.32 }); });
-    y += h;
-  });
-  tabela = false; precisa(12); pdf.setFillColor(...cor.fundo); pdf.rect(margem, y, largura, 10, 'F'); txt('TOTAL ESTIMADO DOS ITENS', margem + 3, y + 6, 8.5, true); txt(peso(totalPeso) + ' kg', 193, y + 6, 10, true, cor.azul, { align: 'right' }); y += 17;
-  const secaoTexto = (tituloSecao, texto) => {
-    precisa(16); txt(tituloSecao, margem, y, 10, true, cor.azul); y += 6;
-    const ls = quebra(texto, largura - 6, 9);
-    for (const l of ls) { precisa(5); txt(l, margem + 2, y, 9); y += 4.3; } y += 6;
-  };
-  secaoTexto('OBSERVAÇÕES DA SOLICITAÇÃO', s.obs || 'Nenhuma observação informada.');
-  if (itens.some(it => !(Number(it.peso_unit) > 0))) secaoTexto('CONFERÊNCIA DO PESO', 'Itens sem peso unitário informado não compõem o peso total estimado.');
-  const paginas = pdf.getNumberOfPages();
-  for (let p = 1; p <= paginas; p++) {
-    pdf.setPage(p); pdf.setFillColor(...cor.azul); pdf.rect(0, 287, 210, 10, 'F'); pdf.setFillColor(...cor.vermelho); pdf.rect(0, 287, 67, 10, 'F');
-    txt(s.codigo, 14, 293, 8, true, [255, 255, 255]); txt('Página ' + p + '/' + paginas, 196, 293, 8, false, [255, 255, 255], { align: 'right' });
-    txt((opcoes.previa ? 'PRÉVIA - DADOS DE EXEMPLO | ' : '') + 'Emitido por ' + (documento.emitido_por || s.criado_por || '') + ' em ' + data(documento.emitido_em), 14, 282, 7, false, cor.cinza);
-  }
-  return { blob: new Blob([pdf.output('arraybuffer')], { type: 'application/pdf' }), paginas };
+const solTagRelatorio = v => String(v || '').trim().toUpperCase();
+const solUnRelatorio = v => { const s = String(v || 'un').trim().toLowerCase(); return /^(?:un|und|unid|unidade|unidades|pç|pc|peça|peca)s?\.?$/.test(s) ? 'un' : /^(?:m²|m2)$/.test(s) ? 'm2' : s; };
+const solQtdRelatorio = v => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null;
+
+// A descrição impressa é somente o nome. TAG, quantidade e peso têm colunas próprias.
+function solNomeRelatorio(item, material) {
+  const produto = String(material?.produto || '').trim();
+  let nome = item.origem === 'regra' && item.nome ? String(item.nome) : produto && !/^(?:ESTRUTURA|ESTRUTURAL|FIXADOR|MATERIAL|PEÇA|PECA)$/i.test(produto) ? produto : String(item.nome || material?.material || item.tag || 'Item');
+  nome = nome.split(/\r?\n/)[0]
+    .replace(/\([^)]*(?:\bmm\b|\bkg\b|comprimento|peso|local\s*:)[^)]*\)/gi, '')
+    .replace(/(?:\s*[|;]\s*|\s+[-–—]\s+)(?:local|eixos?|trecho|área|area|comprimento|comp\.?|peso|massa|c\s*=|l\s*=)\b.*$/i, '')
+    .replace(/\b(?:comprimento|comp\.?|peso|massa)\s*[:=]?\s*[\d.,]+\s*(?:mm|kg|m)?/gi, '')
+    .replace(/\b[CL]\s*=\s*[\d.,]+\s*(?:mm|m)\b/gi, '')
+    .replace(/\b[\d.,]+\s*(?:mm|kg)\b/gi, '')
+    .replace(/\b(?:local|eixos?|trecho|área|area)\s*:\s*.*$/i, '')
+    .replace(/(?:\s*[-–—|;,:]\s*)+$/g, '').replace(/\s+/g, ' ').trim();
+  return nome || String(item.tag || 'Item');
 }
+
+/** Normaliza a posição consultada sem inventar zero para TAG sem vínculo ou unidade divergente. */
+function solDadosRelatorio(documento, posicao = documento.posicao || {}) {
+  const s = documento.solicitacao, fixadores = solTipo(s) === 'fixadores', materiais = new Map(), historico = new Map();
+  (posicao.materiais || []).forEach(m => {
+    const k = solTagRelatorio(m.tag); if (!k) return;
+    // A conciliação segue as TAGs de Suprimentos. Duplicidades não são somadas às cegas.
+    if (materiais.has(k)) materiais.set(k, null); else materiais.set(k, m);
+  });
+  (posicao.solicitacoes || []).filter(p => Number(p.id) !== Number(s.id) && ['criada', 'enviada'].includes(p.situacao)).forEach(p => {
+    (p.itens || []).forEach(it => {
+      const tag = solTagRelatorio(it.tag); if (!tag) return;
+      const chave = tag + '|' + solUnRelatorio(it.un);
+      // Linhas diferentes da mesma TAG no pedido ainda representam quantidades distintas.
+      const qtd = solQtdRelatorio(it.qtd); if (qtd === null) return;
+      const anterior = historico.get(chave) || { qtd: 0, pedidos: new Set() };
+      anterior.qtd += qtd; anterior.pedidos.add(p.codigo); historico.set(chave, anterior);
+    });
+  });
+  const linhas = (s.itens || []).map(it => {
+    const material = materiais.get(solTagRelatorio(it.tag));
+    const vinculado = !!material && (!material.un || solUnRelatorio(material.un) === solUnRelatorio(it.un));
+    const plan = vinculado ? solQtdRelatorio(material.plan) : null, recebido = vinculado ? solQtdRelatorio(material.chegou) : null;
+    const saldo = vinculado ? solQtdRelatorio(material.saldo) : null;
+    const necessario = fixadores ? solQtdRelatorio(it.necessario_regra ?? s.fixadores?.composicao?.find(x => solTagRelatorio(x.tag) === solTagRelatorio(it.tag))?.necessario) : null;
+    const falta = fixadores ? necessario !== null && saldo !== null ? Math.max(0, necessario - Math.max(0, saldo)) : null : plan !== null && recebido !== null ? Math.max(0, plan - recebido) : null;
+    const qtd = solQtdRelatorio(it.qtd), anterior = historico.get(solTagRelatorio(it.tag) + '|' + solUnRelatorio(it.un));
+    const peso = solQtdRelatorio(it.peso_unit);
+    return { tag: it.tag || '—', nome: solNomeRelatorio(it, material), un: it.un || 'un', plan, necessario, recebido, saldo, falta,
+      pedido: qtd, anteriores: posicao.solicitacoes ? (anterior?.qtd || 0) : null,
+      apos: falta === null || qtd === null ? null : Math.max(0, falta - qtd),
+      peso: peso > 0 && qtd !== null ? peso * qtd : null, obs: it.obs || '', semVinculo: !vinculado,
+      excesso: falta !== null && qtd > falta + .0005, pedidosAnteriores: [...(anterior?.pedidos || [])] };
+  });
+  return { linhas, fixadores, consultado_em: posicao.consultado_em || documento.emitido_em, aviso: posicao.aviso || '',
+    peso: linhas.reduce((t, l) => t + (l.peso || 0), 0), semVinculo: linhas.filter(l => l.semVinculo).length,
+    semSaldo: linhas.filter(l => l.saldo !== null && l.saldo <= 0).length, semRecebimento: linhas.filter(l => l.recebido === 0).length,
+    comHistorico: linhas.filter(l => l.anteriores > 0).length, excesso: linhas.filter(l => l.excesso).length };
+}
+
+async function solConsultarPosicao(documento) {
+  if (typeof rsItens !== 'function' || typeof API === 'undefined') throw new Error('Atualize o sistema para carregar a biblioteca de Suprimentos.');
+  const ler = async rota => { const r = await fetch(API + rota, { cache: 'no-store' }); const j = await r.json().catch(() => null); if (!r.ok || !j) throw new Error(j?.erro || 'Não foi possível atualizar a posição de materiais.'); return j; };
+  // Não altera a aba, o período nem os dados em edição. Só consulta as mesmas fontes das telas.
+  const [dados, estoque, frentes, pedidos] = await Promise.all([ler('dados'), ler('estoque-planilha'), ler('frentes-montagem'), solApi('listar')]);
+  if (!dados.modelo || !Array.isArray(estoque.materiais) || !Array.isArray(pedidos.solicitacoes)) throw new Error('A posição de materiais está incompleta. Tente atualizar o sistema.');
+  if (dados.obra?.id && Number(dados.obra.id) !== Number(documento.obra.id)) throw new Error('A obra foi alterada durante a consulta. Abra novamente a solicitação.');
+  const anterior = { D, M, T, EP, frentes: window._frentes };
+  try {
+    D = dados; M = dados.modelo; T = M.tabelas || {}; EP = estoque; window._frentes = frentes;
+    const regras = M.estoque_ifc?.regras;
+    if (!regras || !frentes.frentes) throw new Error('As regras de estoque ainda não carregaram. Atualize e tente novamente.');
+    const materiais = rsItens(regras).map(m => ({ tag: m.tag, produto: m.produto, material: m.material, plan: m.plan, chegou: m.chegou, saldo: m.saldo }));
+    // Mantém a unidade do cadastro para não comparar metros ou kg com unidades.
+    const unidades = new Map((T.materiais || []).map(m => [solTagRelatorio(m.codigo), m.unidade || 'un']));
+    materiais.forEach(m => { m.un = unidades.get(solTagRelatorio(m.tag)) || 'un'; });
+    const consulta = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+    return { materiais, solicitacoes: pedidos.solicitacoes, consultado_em: consulta };
+  } finally { D = anterior.D; M = anterior.M; T = anterior.T; EP = anterior.EP; window._frentes = anterior.frentes; }
+}
+
+function solMontarPdf(documento, opcoes = {}) {
+  const s = documento.solicitacao, dados = solDadosRelatorio(documento, opcoes.posicao), fixadores = dados.fixadores;
+  const tipoTitulo = fixadores ? 'Solicitação de fixadores' : 'Solicitação de material';
+  if (!s.codigo || !s.titulo || !dados.linhas.length) throw new Error('Salve o título e os itens antes de criar a solicitação.');
+  const Pdf = opcoes.jsPDF || window.jspdf?.jsPDF;
+  if (!Pdf || typeof relPdfCabecalhoTabela !== 'function' || typeof relPdfRodape !== 'function') throw new Error('Atualize o sistema para carregar a biblioteca de relatórios.');
+  const pdf = new Pdf({ orientation: 'landscape', unit: 'mm', format: 'a4', compress: true });
+  pdf.setProperties({ title: tipoTitulo + ' - ' + s.codigo, subject: s.titulo, author: s.criado_por || '', creator: 'MTEC Engenharia - Biblioteca de relatórios' });
+  const azul = [10, 44, 87], cinza = [92, 106, 122], tinta = [23, 38, 57], borda = [221, 228, 237];
+  const margem = 13, largura = 271, limite = 194;
+  const qtd = v => v === null ? '—' : Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
+  const peso = v => v === null ? '—' : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const data = v => /^\d{4}-\d{2}-\d{2}/.test(v || '') ? String(v).slice(0, 10).split('-').reverse().join('/') : (v || 'Não informado');
+  const texto = (t, x, yy, tam = 8, bold = false, cor = tinta, opt = {}) => { pdf.setFont('helvetica', bold ? 'bold' : 'normal'); pdf.setFontSize(tam); pdf.setTextColor(...cor); pdf.text(Array.isArray(t) ? t.map(solPdfTexto) : solPdfTexto(t), x, yy, opt); };
+  const quebra = (t, w, tam = 8, bold = false) => { pdf.setFont('helvetica', bold ? 'bold' : 'normal'); pdf.setFontSize(tam); return pdf.splitTextToSize(solPdfTexto(t), w); };
+  let y, emTabela = false;
+  const cab = continua => { y = relPdfCabecalhoTabela(pdf, { titulo: tipoTitulo, codigo: s.codigo, emissor: opcoes.emissor, logo: opcoes.logo, cores: opcoes.cores, continuacao: continua }) + 5; };
+  const colunas = [
+    ['tag', 'TAG', 18], ['nome', 'Descrição do item', fixadores ? 64 : 76], ['un', 'Un.', 9], [fixadores ? 'necessario' : 'plan', fixadores ? 'Necessário\npela regra' : 'Planejado', 20], ['recebido', 'Na obra\n(recebido)', 20],
+    ...(fixadores ? [['saldo', 'Saldo\ndisponível', 22]] : []), ['falta', fixadores ? 'Falta para\nexecutar' : 'Falta\nchegar', 22], ['pedido', 'Este\npedido', fixadores ? 22 : 27], ['anteriores', 'Já solicitado\n(anterior)', 22], ['apos', 'Falta após\neste pedido', fixadores ? 24 : 29], ['peso', 'Peso deste\npedido (kg)', 28],
+  ];
+  const widths = colunas.map(c => c[2]), pedidoCol = colunas.findIndex(c => c[0] === 'pedido'), saldoCol = colunas.findIndex(c => c[0] === 'saldo'), xs = [margem]; widths.forEach(w => xs.push(xs.at(-1) + w));
+  const cabTabela = () => {
+    pdf.setFillColor(...azul); pdf.rect(margem, y, largura, 10, 'F');
+    const labels = colunas.map(c => c[1]);
+    labels.forEach((l, i) => texto(l.split('\n'), xs[i] + 1.6, y + 3.6, 7, true, [255, 255, 255], { lineHeightFactor: 1.2 })); y += 10;
+  };
+  const nova = () => { pdf.addPage(); cab(true); if (emTabela) cabTabela(); };
+  const precisa = h => { if (y + h > limite) nova(); };
+  cab(false);
+  const titulo = quebra(s.titulo, largura, 10, true); texto(titulo, margem, y, 10, true); y += titulo.length * 4 + 3;
+  const info = [
+    ['Obra', documento.obra?.nome || 'Obra', 92], ['Solicitante', s.criado_por || 'Não informado', 74],
+    ['Necessário até', data(s.prazo), 42], ['Situação', s.situacao === 'rascunho' ? 'Rascunho' : s.situacao === 'enviada' ? 'Enviada' : 'Criada', 63],
+  ];
+  let xx = margem; const alturas = info.map(([k, v, w]) => quebra(v, w - 5, 8)); const hi = 8 + Math.max(...alturas.map(l => l.length)) * 3.4;
+  pdf.setFillColor(243, 246, 250); pdf.rect(margem, y, largura, hi, 'F');
+  info.forEach(([k, v, w], i) => { texto(k.toUpperCase(), xx + 2, y + 4, 6, true, cinza); texto(alturas[i], xx + 2, y + 8, 8, false); xx += w; }); y += hi + 3;
+  const cards = [
+    ['Itens neste pedido', String(dados.linhas.length), 'TAGs / linhas solicitadas'],
+    ['Peso deste pedido', peso(dados.peso) + ' kg', 'estimativa com pesos cadastrados'],
+    fixadores ? ['Itens sem saldo', String(dados.semSaldo), 'posição disponível igual a zero ou negativa'] : ['Sem recebimento', String(dados.semRecebimento), 'itens deste pedido ainda não recebidos'],
+    ['Com pedido anterior', String(dados.comHistorico), 'conferir o histórico antes de repetir'],
+  ];
+  cards.forEach(([k, v, sub], i) => { const x = margem + i * 68.5; pdf.setFillColor(246, 248, 252); pdf.rect(x, y, 65.5, 15, 'F'); pdf.setFillColor(...(i === 2 && (fixadores ? dados.semSaldo : dados.semRecebimento) ? [200, 30, 40] : azul)); pdf.rect(x, y, 1, 15, 'F'); texto(k.toUpperCase(), x + 3, y + 4, 6.2, true, cinza); texto(v, x + 3, y + 9, 11, true, azul); texto(sub, x + 3, y + 12.8, 5.7, false, cinza); }); y += 19;
+  emTabela = true; cabTabela();
+  dados.linhas.forEach((l, k) => {
+    const vals = colunas.map(([campo]) => campo === 'peso' ? peso(l.peso) : ['tag', 'nome', 'un'].includes(campo) ? l[campo] : qtd(l[campo]));
+    const ls = vals.map((v, i) => quebra(v, widths[i] - 3.2, 7.6, i === 0 || i === pedidoCol));
+    const h = Math.max(6.2, Math.max(...ls.map(x => x.length)) * 3 + 2.6);
+    precisa(h); pdf.setFillColor(...(k % 2 ? [247, 249, 252] : [255, 255, 255])); pdf.rect(margem, y, largura, h, 'F');
+    pdf.setFillColor(232, 240, 252); pdf.rect(xs[pedidoCol], y, widths[pedidoCol], h, 'F');
+    pdf.setDrawColor(...borda); pdf.setLineWidth(.15); pdf.line(margem, y + h, 284, y + h);
+    ls.forEach((v, i) => { const direita = i >= 3, cor = i === saldoCol && l.saldo < 0 || i === pedidoCol && l.excesso ? [182, 36, 36] : i === pedidoCol ? azul : tinta; texto(v, direita ? xs[i + 1] - 1.6 : xs[i] + 1.6, y + 3.9, 7.6, i === 0 || i === pedidoCol, cor, { ...(direita ? { align: 'right' } : {}), lineHeightFactor: 1.12 }); }); y += h;
+  });
+  emTabela = false; precisa(9); pdf.setFillColor(235, 240, 248); pdf.rect(margem, y, largura, 7, 'F'); texto('PESO TOTAL ESTIMADO DESTE PEDIDO', margem + 2, y + 4.6, 7.5, true); texto(peso(dados.peso) + ' kg', 282, y + 4.6, 9, true, azul, { align: 'right' }); y += 11;
+  const secao = (rotulo, conteudo) => {
+    if (!conteudo) return; precisa(11); texto(rotulo.toUpperCase(), margem, y, 8, true, azul); y += 4;
+    for (const l of quebra(conteudo, largura, 7)) { precisa(4); texto(l, margem, y, 7); y += 3.2; } y += 1.5;
+  };
+  secao('Leitura das quantidades', fixadores ? 'Na obra = recebido acumulado. Saldo disponível = recebido menos montado/consumido, conforme Suprimentos. Necessário = composição das regras selecionadas. Falta para executar = necessário menos o saldo positivo disponível. Falta após este pedido = falta para executar menos este pedido, se ele for entregue.' : 'Na obra = recebido acumulado. Falta chegar = planejado menos recebido (mínimo zero). Falta após este pedido = falta chegar menos este pedido, se ele for entregue.');
+  if (fixadores && s.fixadores?.composicao?.length) secao('Memória de cálculo dos fixadores', s.fixadores.composicao.map(it => it.tag + ': ' + (it.composicao || []).map(c => qtd(c.quantidade) + ' x ' + qtd(c.por_unidade)).join(' + ') + ' = ' + qtd(it.necessario) + ' ' + (it.un || 'un')).join(' | '));
+  if (fixadores) secao('Regras aplicadas', (s.fixadores?.memoria || []).map(r => r.nome + ': ' + qtd(r.quantidade) + ' ' + r.un + (r.estimado ? ' (coeficiente estimado cadastrado)' : '')).join(' | '));
+  secao('Histórico de solicitações', 'Já solicitado (anterior) soma outras solicitações Criadas e Enviadas da mesma TAG e unidade; exclui este pedido e rascunhos. É histórico, pode conter material já recebido e não foi abatido da ' + (fixadores ? 'falta para executar.' : 'falta chegar.'));
+  if (s.local_entrega) secao('Entrega', s.local_entrega);
+  secao('Observações', s.obs || 'Nenhuma observação informada.');
+  const obsItens = dados.linhas.filter(l => l.obs).map(l => l.tag + ': ' + l.obs).join(' | '); if (obsItens) secao('Observações dos itens', obsItens);
+  const avisos = [dados.semVinculo ? dados.semVinculo + ' item(ns) sem conciliação de estoque: campos indicados por traço, sem presumir zero.' : '', dados.excesso ? dados.excesso + ' item(ns) com quantidade pedida acima da necessidade atual: conferir antes do envio.' : '', dados.linhas.some(l => l.peso === null) ? 'Itens sem peso cadastrado não compõem o peso total.' : '', dados.aviso].filter(Boolean).join(' ');
+  if (avisos) secao('Conferência', avisos);
+  secao('Posição consultada', String(dados.consultado_em || '') + '. Quantidades de estoque e histórico registradas na geração deste PDF.');
+  const paginas = pdf.getNumberOfPages();
+  for (let i = 1; i <= paginas; i++) {
+    pdf.setPage(i); relPdfRodape(pdf, 297, 210, s.codigo, i, paginas, (documento.obra?.nome || 'OBRA') + ' | ' + (opcoes.emissor || 'GESTÃO'));
+    if (opcoes.previa) texto('PRÉVIA - DADOS DE EXEMPLO', margem, 198, 6.5, true, cinza);
+  }
+  return { blob: new Blob([pdf.output('arraybuffer')], { type: 'application/pdf' }), paginas, dados };
+}
+
 async function solPdfMarca() {
   const emissor = typeof tplEmissor === 'function' ? tplEmissor() : null;
   if (!emissor?.marca) return { emissor: emissor?.nome || 'GESTÃO DE OBRAS' };
@@ -371,8 +456,9 @@ async function solDocumentoAtual(id) {
 async function solGerarPdf(documento) {
   if (typeof relPdfLibs !== 'function') throw new Error('Atualize o sistema para carregar o gerador de PDF.');
   await relPdfLibs();
-  const marcas = await solPdfMarca();
-  return solMontarPdf(documento, marcas);
+  const [marcas, posicao] = await Promise.all([solPdfMarca(), solConsultarPosicao(documento)]);
+  const identidade = typeof tplIdentidade === 'function' ? tplIdentidade() : null;
+  return solMontarPdf(documento, { ...marcas, posicao, cores: { cor: identidade?.cor, cor2: identidade?.cor2 } });
 }
 async function solCriarSolicitacaoPdf(botao, voltar = true) {
   if (SOL.pdfOcupado || !SOL.podeEditar) return;
@@ -426,7 +512,7 @@ async function solVerPdf(botao, id) {
       <form data-sol-email-form hidden style="margin:12px 0;border:1px solid #ddd;padding:12px;border-radius:6px">
         <label>Destinatários (separe por vírgula ou ponto e vírgula)<input name="destinatarios" required maxlength="2500" placeholder="nome@empresa.com.br"></label>
         <label>Assunto<input name="assunto" maxlength="180" value="${esc(j.arquivo.replace(/\.pdf$/i, ''))}"></label>
-        <label>Mensagem<textarea name="mensagem" maxlength="4000" rows="2">Segue em anexo a solicitação de material.</textarea></label>
+        <label>Mensagem<textarea name="mensagem" maxlength="4000" rows="2">Segue em anexo a solicitação.</textarea></label>
         <p class="nota">O PDF registrado vai em anexo. O envio por e-mail mantém a situação atual da solicitação.</p>
         <button class="btn primario" type="submit">Enviar e-mail com PDF</button><p data-sol-email-retorno role="status"></p>
       </form>
@@ -494,7 +580,7 @@ function solRegistradasHtml() {
   const env = lista.filter(s => s.situacao === 'enviada'), criadas = lista.filter(s => s.situacao === 'criada'), pendentes = lista.filter(s => s.situacao === 'enviando'), rasc = lista.filter(s => s.situacao === 'rascunho');
   const linha = s => {
     const enviada = s.situacao === 'enviada', criada = s.situacao === 'criada', editavel = ['rascunho', 'criada'].includes(s.situacao);
-    return `<tr class="${s.situacao === 'rascunho' ? 'sol-l-rasc' : ''}"><td><b>${esc(s.codigo)}</b></td><td>${esc(s.titulo || '(sem título)')}</td>
+    return `<tr class="${s.situacao === 'rascunho' ? 'sol-l-rasc' : ''}"><td><b>${esc(s.codigo)}</b></td><td>${esc(s.titulo || '(sem título)')}<br><small>${solTipo(s) === 'fixadores' ? 'Fixadores por regras' : 'Material'}</small></td>
       <td><span class="sol-selo ${enviada || criada ? 'env' : 'rasc'}"${criada ? ' style="background:#e5efff;color:#174786"' : ''}>${enviada ? 'ENVIADA' : criada ? 'CRIADA' : s.situacao === 'enviando' ? 'EM CONFERÊNCIA' : 'RASCUNHO'}</span></td>
       <td class="num">${s.itens.length}</td><td class="num">${solPesoTxt(s)}</td><td>${s.prazo ? fdA(s.prazo) : '—'}</td>
       <td>${esc(s.criado_por)}<br><small>${solData(s.criado_em)}</small></td>
@@ -527,7 +613,7 @@ function solLigar(box) {
     if (!b || b.disabled) return;
     const ac = b.dataset.sol, a = SOL.atual;
     if (ac !== 'excluir') SOL.confExcluir = false;
-    if (ac === 'nova') { SOL.atual = solNovaLocal(); SOL.ver = 1; SOL.salvoVer = 0; renderSolicitacao(); document.getElementById('solTitulo')?.focus(); }
+    if (ac === 'nova') { if (a && SOL.ver !== SOL.salvoVer) { await solSalvar(); if (SOL.erroSalvar) return; } SOL.atual = solNovaLocal(); SOL.ver = 1; SOL.salvoVer = 0; renderSolicitacao(); document.getElementById('solTitulo')?.focus(); }
     else if (ac === 'abrir') {
       const s = SOL.lista.find(x => x.id === +b.dataset.id);
       if (s && ['rascunho', 'criada'].includes(s.situacao)) { SOL.atual = JSON.parse(JSON.stringify(s)); SOL.ver = SOL.salvoVer = 0; SOL.salvoEm = ''; SOL.sub = 'edicao'; renderSolicitacao(); }
@@ -565,8 +651,11 @@ function solLigar(box) {
       SOL.confExcluir = false;
       try { await solApi('excluir', { id: a.id }); SOL.lista = SOL.lista.filter(x => x.id !== a.id); SOL.atual = null; solContador(); toast('Rascunho excluído.'); renderSolicitacao(); }
       catch (e) { toast(e.message, true); }
-    } else if (ac === 'criar') solCriarSolicitacaoPdf(b);
+    } else if (ac === 'fixadores-nova') solFixAbrir(true);
+    else if (ac === 'fixadores-recalcular') solFixAbrir(false);
+    else if (ac === 'criar') solCriarSolicitacaoPdf(b);
     else if (ac === 'ver-pdf') solVerPdf(b, +b.dataset.id);
+    else if (ac === 'redmine-config') solConfigurarRedmine();
     else if (ac === 'enviar') solEnvioAbrir();
   });
   box.addEventListener('input', ev => {
@@ -627,71 +716,127 @@ function solAddDoCatalogo(pares) {
   solAdicionarItens(itens, pares.length > 1 ? 'catálogo' : '');
 }
 
-// ---------------------------------------------------------------- envio ao Redmine
+// ---------------------------------------------------------------- configuração e envio ao Redmine
+function solRedmineChamar(acao, dados = {}) { return solApi('redmine_' + acao, dados); }
+async function solConfigurarRedmine() {
+  if (!SOL.podeEnviar) return null;
+  if (typeof redmineConfiguracao !== 'function') { toast('Atualize o sistema para carregar a configuração do Redmine.', true); return null; }
+  const c = await redmineConfiguracao({ chamar: solRedmineChamar, titulo: 'Configurar envio das solicitações ao Redmine', padroes: {
+    assunto: '{codigo} · Solicitação de {tipo} · {titulo}', descricao: 'Solicitação da obra {obra}. Consulte os itens e o PDF anexo.', prazo: 7,
+    ajuda: 'Use {codigo}, {titulo}, {tipo}, {obra} e {data}. A data necessária da solicitação prevalece sobre o prazo padrão. Os itens serão incluídos na descrição. Esta configuração vale para materiais e fixadores, separada do RDO. Tarefas já enviadas não mudam de destino.',
+  } });
+  if (c) toast('Configuração de envio das solicitações salva.'); return c;
+}
+
 async function solEnvioAbrir() {
-  const a = SOL.atual;
-  if (!a) return;
+  const a = SOL.atual; if (!a || !SOL.podeEnviar) return;
   if (!a.titulo.trim()) { toast('Dê um título à solicitação antes de enviar.', true); document.getElementById('solTitulo')?.focus(); return; }
   if (a.itens.some(x => !(Number(x.qtd) > 0))) { toast('Há item com quantidade zerada ou inválida.', true); return; }
-  await solSalvar();
-  if (!a.id || SOL.erroSalvar) return;
-  if (a.situacao !== 'criada' || !a.pdf_disponivel) {
-    if (!await solCriarSolicitacaoPdf(null, false)) return;
-  }
+  let cfg;
+  try { cfg = (await solRedmineChamar('config')).config; }
+  catch (e) { toast(e.message, true); return; }
+  if (!cfg) { await solConfigurarRedmine(); return; }
+  if (SOL.atual !== a) return;
+  await solSalvar(); if (!a.id || SOL.erroSalvar) return;
+  if (a.situacao !== 'criada' || !a.pdf_disponivel) { if (!await solCriarSolicitacaoPdf(null, false)) return; }
   let dlg = document.getElementById('solDlg');
   if (!dlg) { dlg = document.createElement('dialog'); dlg.id = 'solDlg'; dlg.className = 'sol-dlg'; document.body.appendChild(dlg); }
-  const kg = a.itens.reduce((s, x) => s + (Number(x.peso_unit) || 0) * (Number(x.qtd) || 0), 0);
-  dlg.innerHTML = `<form method="dialog" class="sol-dlg-f"><h3>Enviar ${esc(a.codigo)} ao Redmine</h3>
-    <p class="nota">Cria uma tarefa no Redmine com a lista dos ${a.itens.length} item(ns) (${kg >= 1000 ? nf(kg / 1000, 2) + ' t' : nf(kg, 1) + ' kg'}).
-      O PDF registrado com os itens, quantidades, pesos, prazo, solicitante e observações será <b>anexado à tarefa</b>. Depois do envio a solicitação fica <b>travada</b> e vai para "Solicitações registradas" com o número da tarefa.</p>
-    <label>Projeto no Redmine<select id="solProj" required><option value="">Carregando projetos…</option></select></label>
-    <div class="sol-dlg-g"><label>Tipo<select id="solTipoR"><option value="">padrão do projeto</option></select></label>
-      <label>Prioridade<select id="solPri"><option value="">padrão</option></select></label>
-      <label>Responsável<select id="solResp"><option value="">ninguém</option></select></label></div>
-    <p class="sol-dlg-prev"><b>Título da tarefa:</b> ${esc(a.codigo + ' · Solicitação de material · ' + a.titulo)}${a.prazo ? `<br><b>Data prevista:</b> ${fdA(a.prazo)}` : ''}</p>
-    <p id="solDlgErro" class="sol-aviso erro" hidden></p>
-    <div class="sol-acoes"><button type="button" class="btn primario" id="solEnviarOk" disabled>Enviar e registrar</button><button type="button" class="btn" id="solEnviarCanc">Cancelar</button></div></form>`;
-  dlg.showModal();
-  const $d = id => dlg.querySelector('#' + id), erro = m => { const e = $d('solDlgErro'); e.hidden = !m; e.textContent = m || ''; };
-  $d('solEnviarCanc').onclick = () => dlg.close();
-  const opcoes = async pid => {
-    $d('solEnviarOk').disabled = true;
-    ['solTipoR', 'solPri', 'solResp'].forEach(id => { $d(id).length = 1; });
-    if (!pid) return;
-    try {
-      const o = await solApi('redmine_opcoes', { projeto_id: pid });
-      o.tipos.forEach(t => $d('solTipoR').add(new Option(t.nome, t.id)));
-      o.prioridades.forEach(t => { const op = new Option(t.nome, t.id); if (t.padrao) op.selected = true; $d('solPri').add(op); });
-      o.responsaveis.forEach(t => $d('solResp').add(new Option(t.nome, t.id)));
-      const ult = (() => { try { return JSON.parse(localStorage.getItem('solRedmineUlt') || '{}'); } catch (e) { return {}; } })();
-      if (ult.projeto == pid) { if (ult.tipo) $d('solTipoR').value = ult.tipo; if (ult.resp) $d('solResp').value = ult.resp; }
-      $d('solEnviarOk').disabled = false; erro('');
-    } catch (e) { erro(e.message); }
-  };
-  $d('solProj').onchange = () => opcoes($d('solProj').value);
-  try {
-    const p = await solApi('redmine_projetos');
-    const sel = $d('solProj');
-    sel.length = 0; sel.add(new Option('Escolha o projeto…', ''));
-    p.projetos.forEach(x => sel.add(new Option((x.pai ? x.pai + ' › ' : '') + x.nome, x.id)));
-    const ult = (() => { try { return JSON.parse(localStorage.getItem('solRedmineUlt') || '{}'); } catch (e) { return {}; } })();
-    if (ult.projeto && p.projetos.some(x => x.id == ult.projeto)) { sel.value = ult.projeto; opcoes(ult.projeto); }
-  } catch (e) { erro(e.message); }
-  $d('solEnviarOk').onclick = async () => {
-    const btn = $d('solEnviarOk');
-    btn.disabled = true; btn.textContent = 'Enviando…'; erro('');
-    const dados = { id: a.id, projeto_id: $d('solProj').value, tipo_id: $d('solTipoR').value, prioridade_id: $d('solPri').value, responsavel_id: $d('solResp').value };
+  const valores = { codigo:a.codigo, titulo:a.titulo, tipo:solRotuloTipo(a), obra:typeof D !== 'undefined' ? D?.obra?.nome || '' : '', data:fdA(hoje()) };
+  const assunto = redmineAplicarModelo(cfg.assunto, valores);
+  dlg.innerHTML = `<div class="sol-dlg-f"><h3>Enviar ${esc(a.codigo)} ao Redmine</h3>
+    <p><b>Destino:</b> ${esc(cfg.projeto_caminho || cfg.projeto_nome)}</p>
+    <p><b>Responsável:</b> ${esc(cfg.responsavel_nome)}<br><b>Tipo:</b> ${esc(cfg.tracker_id_nome)} · <b>Situação:</b> ${esc(cfg.status_id_nome)} · <b>Prioridade:</b> ${esc(cfg.priority_id_nome)}</p>
+    <p><b>Título:</b> ${esc(assunto)}<br><b>Prazo:</b> ${a.prazo ? esc(fdA(a.prazo)) : esc(String(cfg.prazo)) + ' dia(s) após o envio'}</p>
+    <p class="nota">Cria uma tarefa com a descrição configurada, a lista de itens e o PDF registrado em anexo. Depois da confirmação a solicitação fica Enviada e travada.</p>
+    <p id="solDlgErro" class="sol-aviso erro" hidden></p><div class="sol-acoes">
+      <button type="button" class="btn primario" id="solEnviarOk">Enviar ao Redmine</button>
+      <button type="button" class="btn" id="solEnviarConfig">Alterar configuração</button><button type="button" class="btn" id="solEnviarCanc">Cancelar</button></div></div>`;
+  dlg.showModal(); const $ = id => dlg.querySelector('#' + id);
+  let enviando = false;
+  dlg.oncancel = ev => { if (enviando) ev.preventDefault(); };
+  $('solEnviarCanc').onclick = () => { if (!enviando) dlg.close(); };
+  $('solEnviarConfig').onclick = async () => { dlg.close(); if (await solConfigurarRedmine()) solEnvioAbrir(); };
+  $('solEnviarOk').onclick = async () => {
+    const btn = $('solEnviarOk'); if (btn.disabled) return;
+    enviando = true; btn.disabled = true; btn.textContent = 'Anexando PDF e enviando…'; $('solEnviarConfig').disabled = true; $('solEnviarCanc').disabled = true;
+    const erro = $('solDlgErro'); erro.hidden = true;
     try {
       const documento = await solDocumentoAtual(a.id);
-      btn.textContent = 'Anexando PDF registrado e enviando…';
-      const j = await solEnviarComPdf(dados, documento);
-      try { localStorage.setItem('solRedmineUlt', JSON.stringify({ projeto: dados.projeto_id, tipo: dados.tipo_id, resp: dados.responsavel_id })); } catch (e) {}
-      dlg.close();
-      const s = j.solicitacao;
-      SOL.lista = SOL.lista.map(x => x.id === s.id ? s : x);
-      SOL.atual = null; SOL.sub = 'registradas'; solContador();
-      toast(`Solicitação ${s.codigo} registrada no Redmine · tarefa #${s.redmine_id}.`);
-      renderSolicitacao();
-    } catch (e) { erro(e.message); btn.disabled = false; btn.textContent = 'Enviar e registrar'; }
+      const j = await solEnviarComPdf({ id:a.id, config_hash:cfg.hash }, documento);
+      dlg.close(); const s = j.solicitacao; SOL.lista = SOL.lista.map(x => x.id === s.id ? s : x); SOL.atual = null; SOL.sub = 'registradas'; solContador();
+      toast(`Solicitação ${s.codigo} enviada ao Redmine · tarefa #${s.redmine_id}.`); renderSolicitacao();
+    } catch (e) { erro.hidden = false; erro.textContent = e.message; btn.disabled = false; btn.textContent = 'Enviar ao Redmine'; $('solEnviarConfig').disabled = false; $('solEnviarCanc').disabled = false; enviando = false; }
   };
 }
+
+function solTipo(s) { return s?.tipo === 'fixadores' ? 'fixadores' : 'materiais'; }
+function solRotuloTipo(s) { return solTipo(s) === 'fixadores' ? 'fixadores' : 'material'; }
+
+function solFixPreparar(calculo, posicao, descontar = true) {
+  const estoque = new Map();
+  (posicao.materiais || []).forEach(m => { const k = solTagRelatorio(m.tag); estoque.set(k, estoque.has(k) ? null : m); });
+  return calculo.itens.map(it => {
+    const m = estoque.get(solTagRelatorio(it.tag));
+    const saldo = m && solUnRelatorio(m.un) === solUnRelatorio(it.un) ? solQtdRelatorio(m.saldo) : null;
+    const necessario = Number(it.necessario), pedir = descontar && saldo === null ? null : Math.max(0, Math.ceil(necessario - (descontar ? Math.max(0, saldo) : 0) - .0000001));
+    return { ...it, saldo, pedido: pedir };
+  });
+}
+
+async function solFixAbrir(nova = false) {
+  if (!SOL.podeEditar) return;
+  if (SOL.atual && SOL.ver !== SOL.salvoVer) { await solSalvar(); if (SOL.erroSalvar) return; }
+  const origem = SOL.atual;
+  const bases = !nova && solTipo(origem) === 'fixadores' ? structuredClone(origem.fixadores?.bases || []) : [];
+  const dlg = document.createElement('dialog'); dlg.className = 'sol-dlg'; dlg.style.cssText = 'width:min(1060px,95vw);max-width:95vw';
+  dlg.innerHTML = `<div class="sol-dlg-f"><h3>Solicitação de fixadores por regras</h3>
+    <p class="nota">Escolha as atividades ou peças que serão montadas e suas quantidades. A composição vem das regras da obra e não altera o estoque.</p>
+    <div data-fix-bases></div><div class="sol-acoes"><button class="btn" type="button" data-fix-add>+ Adicionar regra</button>
+    <label><input type="checkbox" data-fix-descontar checked> Descontar saldo disponível</label>
+    <button class="btn" type="button" data-fix-calcular>Calcular fixadores</button></div>
+    <p data-fix-erro role="alert"></p><div data-fix-previa></div>
+    <div class="sol-acoes"><button class="btn primario" type="button" data-fix-confirmar disabled>Usar na solicitação</button><button class="btn" type="button" data-fix-cancelar>Cancelar</button></div></div>`;
+  document.body.appendChild(dlg); dlg.addEventListener('close', () => dlg.remove(), { once: true }); dlg.showModal();
+  const $ = q => dlg.querySelector(q); let regras = [], resultado = null, linhas = [], posicao = null, ocupado = false, revisao = 0;
+  const erro = m => { $('[data-fix-erro]').textContent = m || ''; };
+  const invalidar = () => { revisao++; resultado = null; $('[data-fix-confirmar]').disabled = true; $('[data-fix-previa]').innerHTML = ''; };
+  const desenhar = () => {
+    $('[data-fix-bases]').innerHTML = bases.map((b, i) => `<div data-fix-base="${i}" style="display:grid;grid-template-columns:1fr 140px 38px;gap:8px;margin:8px 0">
+      <label>Regra da obra<select data-fix-regra><option value="">Escolha a regra…</option>${regras.map(r => `<option value="${r.id}"${r.id === b.regra ? ' selected' : ''}>${esc(r.nome)} (${esc(r.un)})${r.estimado ? ' - estimativa cadastrada' : ''}</option>`).join('')}</select></label>
+      <label>Quantidade base<input data-fix-quantidade inputmode="decimal" value="${esc(b.quantidade || '')}" placeholder="Ex.: 12"></label><button class="btn" type="button" data-fix-rem="${i}" aria-label="Remover regra">×</button></div>`).join('');
+  };
+  const mostrar = () => {
+    linhas = solFixPreparar(resultado, posicao, $('[data-fix-descontar]').checked);
+    const semSaldo = linhas.some(l => l.pedido === null);
+    $('[data-fix-previa]').innerHTML = `<div class="tabela-rolagem"><table><thead><tr><th>TAG</th><th>Fixador</th><th>Necessário pela regra</th><th>Saldo disponível</th><th>A solicitar</th></tr></thead><tbody>${linhas.map(l => `<tr><td><b>${esc(l.tag)}</b></td><td>${esc(solNomeRelatorio(l))}</td><td>${nf(l.necessario, 3)}</td><td>${l.saldo === null ? 'Não conciliado' : nf(l.saldo, 3)}</td><td><b>${l.pedido === null ? 'Conferir saldo' : nf(l.pedido, 3)}</b></td></tr>`).join('')}</tbody></table></div>
+      <p class="nota">Necessidade = soma dos coeficientes das regras × quantidades base, arredondada para peças inteiras após somar. ${$('[data-fix-descontar]').checked ? 'A solicitar = necessário menos o saldo positivo disponível. Saldo negativo não aumenta o pedido.' : 'Pedido pela necessidade bruta, sem desconto do saldo.'} Pedidos anteriores são histórico e não são abatidos automaticamente.</p>`;
+    $('[data-fix-confirmar]').disabled = semSaldo || !linhas.some(l => l.pedido > 0);
+    erro(semSaldo ? 'Há fixadores sem saldo conciliado. Confira o cadastro ou desmarque o desconto para solicitar pela necessidade bruta.' : !linhas.some(l => l.pedido > 0) ? 'O saldo atende à necessidade calculada. Nenhum fixador precisa ser solicitado.' : '');
+  };
+  $('[data-fix-cancelar]').onclick = () => dlg.close();
+  $('[data-fix-add]').onclick = () => { bases.push({ regra: '', quantidade: '' }); invalidar(); desenhar(); };
+  $('[data-fix-bases]').addEventListener('click', ev => { const b = ev.target.closest('[data-fix-rem]'); if (b) { bases.splice(+b.dataset.fixRem, 1); invalidar(); desenhar(); } });
+  $('[data-fix-bases]').addEventListener('input', ev => { const el = ev.target, row = el.closest('[data-fix-base]'); if (!row) return; const b = bases[+row.dataset.fixBase]; if (el.matches('[data-fix-regra]')) b.regra = el.value; if (el.matches('[data-fix-quantidade]')) b.quantidade = solNum(el.value); invalidar(); });
+  $('[data-fix-descontar]').onchange = () => { if (resultado) mostrar(); };
+  $('[data-fix-calcular]').onclick = async () => {
+    if (ocupado) return; ocupado = true; const versao = revisao; erro(''); $('[data-fix-confirmar]').disabled = true; $('[data-fix-calcular]').disabled = true;
+    try {
+      if (!bases.length || bases.some(b => !b.regra || !(Number(b.quantidade) > 0))) throw new Error('Escolha as regras e informe suas quantidades base.');
+      const [c, p] = await Promise.all([solApi('fixadores_calcular', { bases }), solConsultarPosicao({ obra: { id: typeof D !== 'undefined' ? D?.obra?.id : 0 } })]);
+      if (versao !== revisao || !dlg.open) return;
+      resultado = c.calculo; posicao = p; mostrar();
+    } catch (e) { erro(e.message); } finally { ocupado = false; if (dlg.isConnected) $('[data-fix-calcular]').disabled = false; }
+  };
+  $('[data-fix-confirmar]').onclick = async () => {
+    if (!resultado || !linhas.some(l => l.pedido > 0) || linhas.some(l => l.pedido === null)) return;
+    if (SOL.atual !== origem) { erro('A solicitação aberta mudou. Feche e abra novamente o cálculo.'); return; }
+    const a = !nova && solTipo(origem) === 'fixadores' ? origem : solNovaLocal('Fixadores para montagem', 'fixadores');
+    a.fixadores = { bases: resultado.bases, hash: resultado.hash, memoria: resultado.memoria, composicao: resultado.itens };
+    a.itens = linhas.filter(l => l.pedido > 0).map(l => ({ tag: l.tag, nome: l.nome, qtd: l.pedido, necessario_regra: l.necessario, peso_unit: l.peso_unit, un: l.un, origem: 'regra', area: '', local: '', obs: '' }));
+    SOL.atual = a; SOL.sub = 'edicao'; if (a !== origem) { SOL.ver = 0; SOL.salvoVer = -1; } solMudou();
+    dlg.close(); renderSolicitacao(); await solSalvar();
+  };
+  try { const r = await solApi('fixadores_opcoes'); if (!dlg.open) return; regras = r.regras || []; if (!bases.length) bases.push({ regra: '', quantidade: '' }); desenhar(); if (!regras.length) erro('A obra não tem regras de fixadores cadastradas. Configure-as em Suprimentos antes de calcular.'); }
+  catch (e) { erro(e.message); }
+}
+
