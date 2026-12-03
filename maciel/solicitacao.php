@@ -29,6 +29,21 @@ if (!$obraId || !usuario_pode_obra($u, $obraId)) {
     sol_resp(409, ['erro' => 'Selecione uma obra na Central de Obras.']);
 }
 definir_obra_atual($obraId);
+// RDO da gestão (Produção): lista só o resumo das solicitações enviadas ao Redmine no dia, sem exigir Suprimentos.
+if (($_GET['rdo'] ?? '') === '1') {
+    if (!usuario_pode_modulo($u, 'producao') && !usuario_pode_modulo($u, 'suprimentos')) {
+        sol_resp(403, ['erro' => 'Sem acesso ao RDO.']);
+    }
+    $e = json_decode((string)file_get_contents('php://input', false, null, 0, 4096), true);
+    try {
+        sol_garantir();
+        sol_resp(200, ['ok' => true, 'solicitacoes' => sol_enviadas_dia($obraId, (string)($e['dia'] ?? ''))]);
+    } catch (InvalidArgumentException $x) {
+        sol_resp(422, ['erro' => $x->getMessage()]);
+    } catch (Throwable $x) {
+        sol_resp(500, ['erro' => 'Falha ao ler as solicitações do dia.']);
+    }
+}
 if (!usuario_pode_modulo($u, 'suprimentos')) {
     sol_resp(403, ['erro' => 'Seu usuário não tem acesso a Suprimentos.']);
 }

@@ -438,6 +438,26 @@ async function rdoMapasHtml(dia) {
     ${notas}${figs.join('')}`;
 }
 
+/** Solicitações de material/fixadores ENVIADAS ao Redmine no dia (só para o RDO da gestão). */
+async function rdoSolicitacoesEnviadas(dia) {
+  try {
+    const r = await fetch('solicitacao.php?rdo=1', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window.CSRF_TOKEN || '' }, body: JSON.stringify({ acao: 'rdo', dia }) });
+    const j = await r.json().catch(() => null);
+    if (!r.ok || !j) return { erro: j?.erro || 'não foi possível ler as solicitações do dia' };
+    return { lista: j.solicitacoes || [] };
+  } catch (e) { return { erro: 'não foi possível ler as solicitações do dia' }; }
+}
+function rdoSolicitacoesHtml(r) {
+  const tit = '<h2>Solicitações enviadas ao Redmine</h2>';
+  if (r.erro) return tit + `<p class="rdo-sem">Solicitações não consultadas: ${esc(r.erro)}.</p>`;
+  if (!r.lista.length) return tit + '<p class="rdo-sem">Nenhuma solicitação de material ou de fixadores foi enviada ao Redmine neste dia.</p>';
+  const hora = v => /\d{2}:\d{2}/.test(v || '') ? String(v).slice(11, 16) : '—';
+  const linhas = r.lista.map(s => `<tr><td><b>${esc(s.codigo)}</b></td><td>${esc(s.titulo || '—')}<br><small>${s.tipo === 'fixadores' ? 'Fixadores' : 'Material'} · ${nf(s.itens, 0)} item(ns) · ${nf(s.qtd, 0)} un${s.peso > 0 ? ' · ' + nf(s.peso, 2) + ' kg' : ''}${s.prazo ? ' · necessário até ' + esc(fdA(s.prazo)) : ''}</small></td>
+    <td>${s.redmine_id ? (s.redmine_url ? `<a href="${esc(s.redmine_url)}">Tarefa #${s.redmine_id}</a>` : `Tarefa #${s.redmine_id}`) : '—'}${s.redmine_projeto ? `<br><small>${esc(s.redmine_projeto)}</small>` : ''}</td>
+    <td>${esc(s.redmine_situacao || '—')}</td><td>${esc(s.enviado_por || '—')}<br><small>às ${hora(s.enviado_em)}</small></td></tr>`).join('');
+  return tit + `<table><thead><tr><th>Código</th><th>Solicitação</th><th>Tarefa no Redmine</th><th>Situação no Redmine</th><th>Enviada por</th></tr></thead><tbody>${linhas}</tbody></table>
+    <p class="nota">Solicitações de Suprimentos com situação ENVIADA neste dia. A situação no Redmine é a do momento do envio.</p>`;
+}
 async function rdoHtml(dia, modo) {
   await tplLogosCarregar();
   try { const j = await fetch(API + 'estoque-planilha', { cache: 'no-store' }).then(r => r.ok ? r.json() : null); if (j) EP = j; } catch (e) { /* segue com o que já está na tela */ }   // remessa lançada agora há pouco entra no relatório
@@ -499,6 +519,7 @@ async function rdoHtml(dia, modo) {
 
   // gestão: impactos em aberto (só a informação)
   const imp = gestao ? rdoImpactosAbertos(dia) : [];
+  const sols = gestao ? await rdoSolicitacoesEnviadas(dia) : null;
   const tImp = imp.map(i => `<tr><td>${esc(i.data ? fdA(i.data) : '—')}</td><td>${esc(i.servico || '—')}</td><td>${esc(i.empresas || '—')}</td><td>${esc(i.setor || '—')}</td><td>${esc(i.motivo || '—')}${i.paralisacao ? `<br><span class="nota">${esc(i.paralisacao)}</span>` : ''}</td><td>${esc(i.tempo || '—')}${i.quando ? ` · ${esc(i.quando)}` : ''}</td></tr>`).join('');
 
   const corpo = `${RDO_CSS}<section class="emp-sec"><div class="pag">
@@ -531,13 +552,14 @@ async function rdoHtml(dia, modo) {
     <p class="nota">Equipamento de cobrança MENSAL conta sempre como em uso; só os de cobrança diária ou por hora aparecem como parados. A perfiladeira conta como em uso quando a perfilagem de telhas teve avanço no dia e como parada quando não teve.${gestao ? ' A locação mensal não é rateada por dia: só entram os usos e abastecimentos lançados no dia.' : ''}</p>
     <h2>Chegada de material</h2>
     ${rem.length ? `<p>Remessa(s) que chegaram na obra neste dia: <b>${rem.map(esc).join('</b>, <b>')}</b>.</p>` : '<p class="rdo-sem">Nenhuma remessa chegou na obra neste dia.</p>'}
+    ${gestao ? rdoSolicitacoesHtml(sols) : ''}
     ${gestao ? `<h2>Impactos em aberto</h2>
     <table><thead><tr><th>Data</th><th>Serviço</th><th>Empresa(s)</th><th>Setor</th><th>Motivo</th><th>Tempo</th></tr></thead><tbody>${tImp || vazio(6, 'Nenhum impacto em aberto.')}</tbody></table>` : ''}
     <h2>Registro fotográfico</h2>
     ${fotos.length ? `<div class="rdo-fotos">${tFotos}</div>` : '<p class="rdo-sem">Sem fotos neste dia.</p>'}
   </div></section>`;
   return tplDocumento({ titulo: gestao ? 'RDO — Gestão' : 'Relatório Diário de Obra (RDO)', subtitulo: `${(D.obra && D.obra.nome) || ''} — ${rdoDiaTxt(dia)}`,
-    meta: gestao ? 'Uso interno: produção, efetivo, máquinas ativas e usadas, financeiro do dia, impactos em aberto e fotos' : 'Produção, efetivo, máquinas, remessas e fotos do dia', corpo, publico: gestao ? 'gestao' : 'cliente' });
+    meta: gestao ? 'Uso interno: produção, efetivo, máquinas ativas e usadas, financeiro do dia, solicitações enviadas, impactos em aberto e fotos' : 'Produção, efetivo, máquinas, remessas e fotos do dia', corpo, publico: gestao ? 'gestao' : 'cliente' });
 }
 
 const RDO_REDMINE_CONFIG = 'rdo-redmine-of198-09-montagem-v1'; // apenas para preencher a configuração antiga na primeira abertura

@@ -217,6 +217,7 @@ const TUT_TOPICOS = [
       { t: 'Anote clima e observações. Há campos separados para o cliente e para a gestão; gravam ao sair do campo.' },
       { t: 'Envie as fotos do dia e escreva um comentário em cada uma. A tela reduz a foto antes de enviar.' },
       { t: '"RDO para o cliente" mostra produção, efetivo, máquinas, mapas de montagem e fotos, sem valores. "RDO para a gestão" soma o financeiro e os impactos em aberto. Ambos saem em PDF.' },
+      { t: 'O "PDF da gestão" do RDO tem também a seção "Solicitações enviadas ao Redmine": cada solicitação de material ou de fixadores que ficou ENVIADA naquele dia aparece com o código (ROT-SOL-…), o título, a quantidade, o peso, a tarefa do Redmine (#número, com link), o projeto, quem enviou e a hora. O RDO do cliente não mostra essa seção.', alvo: '#btnRdoGestao', novo: '2026-12-03' },
       { t: 'O administrador clica em "Validar RDO": o dia fica travado (ninguém altera clima, observações nem fotos). "Retirar validação" libera de novo.' },
       { t: 'Em "Envio ao cliente" o administrador cadastra os e-mails do cliente; o RDO validado é enviado em PDF automaticamente.' },
       { t: 'Para o RDO chegar ao cliente (e não ser barrado pelo servidor de e-mail da empresa), o envio precisa sair de uma caixa de e-mail real do domínio. Crie a caixa (ex.: rdo@mtecengenharia.net) no painel da Hostinger e informe o e-mail e a senha dela em Painel administrativo › Configurações › "E-mail de envio do sistema". Use "Enviar e-mail de teste" para conferir.', aba: 'rdo', novo: '2026-11-28' },

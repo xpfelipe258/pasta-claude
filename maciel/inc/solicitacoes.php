@@ -92,6 +92,25 @@ function sol_listar($obraId)
     return array_map('sol_formatar', $rs);
 }
 
+/** Solicitações ENVIADAS ao Redmine num dia (RDO da gestão): só o resumo, sem o PDF nem os itens. */
+function sol_enviadas_dia($obraId, $dia)
+{
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$dia)) {
+        throw new InvalidArgumentException('Dia inválido.');
+    }
+    $rs = q_global("SELECT * FROM sup_solicitacoes WHERE obra_id = ? AND situacao = 'enviada' AND enviado_em LIKE ? ORDER BY enviado_em, id", [(int)$obraId, $dia . '%'])->fetchAll();
+    return array_map(static function ($r) {
+        $f = sol_formatar($r + ['pdf_versao' => '']);
+        $qtd = 0.0; $kg = 0.0;
+        foreach ($f['itens'] as $it) {
+            $q = (float)($it['qtd'] ?? 0); $qtd += $q; $kg += $q * (float)($it['peso_unit'] ?? 0);
+        }
+        return ['codigo' => $f['codigo'], 'titulo' => $f['titulo'], 'tipo' => $f['tipo'], 'prazo' => $f['prazo'], 'itens' => count($f['itens']),
+            'qtd' => round($qtd, 3), 'peso' => round($kg, 2), 'enviado_por' => $f['enviado_por'], 'enviado_em' => $f['enviado_em'],
+            'redmine_id' => $f['redmine_id'], 'redmine_url' => $f['redmine_url'], 'redmine_projeto' => $f['redmine_projeto'], 'redmine_situacao' => $f['redmine_situacao']];
+    }, $rs);
+}
+
 function sol_obter($obraId, $id)
 {
     $r = q_global('SELECT s.*, p.versao AS pdf_versao FROM sup_solicitacoes s LEFT JOIN sup_solicitacao_pdfs p ON p.solicitacao_id = s.id AND p.obra_id = s.obra_id WHERE s.obra_id = ? AND s.id = ?', [(int)$obraId, (int)$id])->fetch();
