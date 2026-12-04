@@ -1,8 +1,8 @@
 'use strict';
 // ------------------------------------------------------------------------------------------------
 // FINANCEIRO › CONTAS A PAGAR (por obra)
-//   • Imposto  — percentual (informado no cadastro) sobre o VALOR A FATURAR do mês na Medição (BM): soma, das empresas, dos BMs cujo MÊS DE REFERÊNCIA é o mês
-//                (medido − descontos, a mesma conta do Boletim). O BM pertence ao mês em que COMEÇA (aberto em outubro e fechado em novembro = outubro, uma vez só).
+//   • Imposto  — percentual (informado no cadastro) sobre o VALOR A FATURAR do mês na Medição (BM): soma, das empresas, dos BMs FECHADOS cuja competência
+//                (mês de referência escolhido ao fechar) é o mês (medido − descontos, a mesma conta do Boletim). Registros antigos sem competência: mês da data de fechamento.
 //   • Folha    — custo mensal de todos os colaboradores cadastrados em Gestão › Pessoal (salário + encargos + provisões + benefícios),
 //                calculado no servidor (os salários não vão no modelo geral da obra). Ver parâmetros em "Parâmetros da folha".
 //   • Outros   — valor fixo mensal ou único (aluguel, seguro, contabilidade, fornecedor…).
@@ -49,28 +49,31 @@ async function cpAcao(corpo) {
   return j;
 }
 
-// ----- valor a faturar do mês (Medição): BMs cujo mês de referência é o mês, de uma empresa ou de todas
+// Competência pelo mês em que o fechamento foi registrado na Medição.
+function cpMesmaEmpresa(a, b) {
+  if (ganNorm(a) === ganNorm(b)) return true;
+  const empresas = window.EMPRESAS_RELATORIO || {};
+  const id = empresas[String(a).trim().toUpperCase()]?.organizacao_id;
+  return !!id && id === empresas[String(b).trim().toUpperCase()]?.organizacao_id;
+}
+
 function cpFaturarMes(ym, empresa) {
-  const chave = ym + '|' + (empresa || '') + '|' + ref;
+  const restrita = window.USUARIO_RESTRITO || '';
+  const chave = [ym, empresa || '', restrita, ref].join('|');
   if (CP.cacheBm.has(chave)) return CP.cacheBm.get(chave);
   const det = [];
-  let total = 0, parcial = false;
-  const alvo = empresa ? ganNorm(empresa) : '';
-  bmEmpresas().filter(e => !alvo || ganNorm(e) === alvo).forEach(emp => {
-    bmPeriodos(emp).forEach(p => {
-      // O BM pertence ao seu MÊS DE REFERÊNCIA (fechado: o escolhido no fechamento; aberto: o mês com mais dias no período,
-      // ex.: BM de 06/11 a 05/12 = novembro). Sem mês calculado, vale o mês em que o BM começa.
-      const iniBm = p.ini === '0000-01-01' ? (typeof bmPrimeiraData === 'function' ? bmPrimeiraData(emp) : '') : p.ini;
-      const mesBm = (p.fechado && p.fech && p.fech.competencia) || p.refMes || (iniBm ? cpMesDe(iniBm) : '');
-      if (!mesBm || mesBm !== ym) return;
+  let total = 0;
+  for (const emp of bmEmpresas()) {
+    if ((restrita && !cpMesmaEmpresa(emp, restrita)) || (empresa && !cpMesmaEmpresa(emp, empresa))) continue;
+    for (const p of bmPeriodos(emp)) {
+      if (!p.fechado || (p.fech?.competencia || p.fech?.desc_mes || cpMesDe(p.fech?.fechado_em || '')) !== ym) continue;
       const r = bmCalc(emp, p);
-      const v = Math.max(0, r.faturar[CP_R] || 0);
-      det.push({ emp, n: p.n, fechado: !!p.fechado, parcial: !p.cortado, medido: r.tot[CP_R].per, descontos: r.ded.total[CP_R], faturar: v });
-      if (!p.cortado) parcial = true;
+      const v = Number((r.faturar[CP_R] || 0).toFixed(2));
+      det.push({ emp, n: p.n, faturar: v });
       total += v;
-    });
-  });
-  const out = { total: Math.round(total * 100) / 100, det, parcial };
+    }
+  }
+  const out = { total: Math.round(total * 100) / 100, det };
   CP.cacheBm.set(chave, out);
   return out;
 }
@@ -90,7 +93,8 @@ function cpFolhaDaConta(c, ym) {
 function cpPrevisto(c, ym) {
   if (c.tipo === 'IMPOSTO') {
     const f = cpFaturarMes(ym, c.empresa);
-    return { valor: Math.round(f.total * c.percentual) / 100, base: f.total, det: f.det, parcial: f.parcial, semBase: !f.det.length };
+    const base = Math.max(0, f.total);
+    return { valor: Math.round(base * c.percentual) / 100, base, det: f.det, semBase: !f.det.length };
   }
   if (c.tipo === 'FOLHA') {
     const f = cpFolhaDaConta(c, ym);
@@ -108,7 +112,12 @@ function cpVencimento(c, ym) {
 function cpBaixaDe(c, ym) { return (CP.dados.baixas || []).find(b => b.conta_id === c.id && b.competencia === ym); }
 
 function cpLinhasMes(ym) {
-  return (CP.dados.contas || []).filter(c => cpAtiva(c, ym)).map(c => {
+  const restrita = window.USUARIO_RESTRITO || '';
+  const empresas = window.EMPRESAS_RELATORIO || {};
+  const org = restrita && empresas[restrita.trim().toUpperCase()]?.organizacao_id;
+  const obraDaEmpresa = !!org && org === empresas.__OBRA__?.organizacao_id;
+  return (CP.dados.contas || []).filter(c => cpAtiva(c, ym)
+    && (!restrita || (c.empresa ? cpMesmaEmpresa(c.empresa, restrita) : obraDaEmpresa))).map(c => {
     const p = cpPrevisto(c, ym), baixa = cpBaixaDe(c, ym), venc = cpVencimento(c, ym), hoje = CP.dados.hoje;
     const situ = baixa ? 'PAGA' : venc < hoje ? 'VENCIDA' : 'ABERTA';
     return { c, p, baixa, venc, situ, valor: baixa ? baixa.valor_pago : p.valor };
@@ -127,6 +136,12 @@ function cpTotais(linhas) {
   return t;
 }
 
+function cpPrevisaoMes(ym) {
+  const anterior = cpMesSomar(ym, -1);
+  const contas = cpLinhasMes(anterior);
+  return { valor: cpTotais(contas).total, base: anterior };
+}
+
 function cpAlertas(ym, linhas) {
   const a = [];
   const f = (CP.dados.folha || {})[ym];
@@ -134,8 +149,7 @@ function cpAlertas(ym, linhas) {
   if (f && f.sem_salario > 0) a.push(['vermelho', `${f.sem_salario} colaborador(es) ativo(s) sem salário informado — a folha está subestimada. Complete em Gestão › Pessoal › Colaboradores: ${(f.sem_salario_nomes || []).slice(0, 5).join(', ')}${f.sem_salario > 5 ? '…' : ''}.`]);
   if (f && f.n === 0 && temFolha) a.push(['amarelo', 'Nenhum colaborador ativo cadastrado neste mês: a folha está zerada. Cadastre em Gestão › Pessoal › Colaboradores.']);
   if (!temFolha && f && f.n > 0) a.push(['amarelo', `Há ${f.n} colaborador(es) cadastrado(s), mas nenhuma conta de Folha salarial: use “+ Nova conta a pagar” › Folha salarial.`]);
-  linhas.filter(l => l.c.tipo === 'IMPOSTO' && l.p.semBase).forEach(l => a.push(['amarelo', `${l.c.descricao}: nenhum BM começa em ${cpMesRot(ym)} — o imposto do mês ficou zerado (o BM pertence ao mês em que começa).`]));
-  linhas.filter(l => l.c.tipo === 'IMPOSTO' && l.p.parcial).forEach(l => a.push(['azul', `${l.c.descricao}: usa o BM em aberto (parcial). O valor muda até o corte do BM.`]));
+  linhas.filter(l => l.c.tipo === 'IMPOSTO' && l.p.semBase).forEach(l => a.push(['amarelo', `${l.c.descricao}: nenhum BM foi fechado em ${cpMesRot(ym)} — o imposto do mês ficou zerado.`]));
   const venc = linhas.filter(l => l.situ === 'VENCIDA');
   if (venc.length) a.push(['vermelho', `${venc.length} conta(s) vencida(s) somando ${rs2(venc.reduce((s, l) => s + l.p.valor, 0))}.`]);
   // conferência com o efetivo lançado no DP
@@ -171,11 +185,12 @@ function cpDesenhar() {
   CP.cacheBm.clear();
   const linhas = cpLinhasMes(ym), t = cpTotais(linhas), alertas = cpAlertas(ym, linhas);
   const fat = cpFaturarMes(ym, '');
+  const previsao = cpPrevisaoMes(ym);
   const meses = [-2, -1, 0, 1, 2, 3, 4, 5].map(n => cpMesSomar(ym, n));
   const resumo = meses.map(m => ({ m, t: cpTotais(cpLinhasMes(m)) }));
   const maxTot = Math.max(1, ...resumo.map(r => r.t.total));
   const tile = (rot, val, sub, cor) => `<div class="tile" style="--c:${cor}"><div class="rot"><span>${rot}</span></div><div class="val">${val}</div><div class="sub">${sub}</div></div>`;
-  const pctFat = fat.total > 0 ? ` · ${nf(t.total / fat.total * 100, 1)}% do valor a faturar` : '';
+  const pctFat = fat.total > 0 ? ` · ${nf(previsao.valor / fat.total * 100, 1)}% do valor a faturar` : '';
   box.innerHTML = `
     <div class="barra-acoes cp-barra">
       <div class="cp-mes"><button class="btn" data-cp-mes="-1" aria-label="Mês anterior">‹</button>
@@ -187,11 +202,11 @@ function cpDesenhar() {
       ${editar ? '<button class="btn primario" data-cp-nova>+ Nova conta a pagar</button>' : ''}
     </div>
     <div class="tiles cp-tiles">
-      ${tile('Previsto no mês', rs2(t.total), `${linhas.length} conta(s)${pctFat}`, 'var(--fg)')}
+      ${tile('Previsto no mês', rs2(previsao.valor), `${previsao.base ? 'Base: contas lançadas em ' + esc(cpMesRot(previsao.base)) : linhas.length + ' conta(s) no mês'}${pctFat}`, 'var(--fg)')}
       ${tile('Pago', rs2(t.pago), `${linhas.filter(l => l.situ === 'PAGA').length} conta(s) paga(s)`, 'var(--verde)')}
       ${tile('Em aberto', rs2(t.aberto), 'ainda a pagar', 'var(--amarelo)')}
       ${tile('Vencido', rs2(t.vencido), t.vencido > 0 ? 'precisa de atenção' : 'nada vencido', t.vencido > 0 ? 'var(--vermelho)' : 'var(--verde)')}
-      ${tile('Valor a faturar (Medição)', rs2(fat.total), fat.det.length ? fat.det.map(d => `${esc(d.emp)} BM${d.n}${d.parcial ? ' (em aberto)' : ''}`).join(' · ') : 'nenhum BM começa neste mês', 'var(--acento)')}
+      ${tile('Valor a faturar (Medição)', rs2(fat.total), fat.det.length ? fat.det.map(d => `${esc(d.emp)} BM${d.n}`).join(' · ') : 'nenhum BM fechado nesta competência', 'var(--acento)')}
     </div>
     ${alertas.length ? `<div class="bloco cp-alertas"><div class="bloco-cab"><h2>Pontos de atenção</h2></div><ul>${alertas.map(([cor, txt]) => `<li class="cp-al cp-al-${cor}">${esc(txt)}</li>`).join('')}</ul></div>` : ''}
     <div class="bloco">
@@ -215,8 +230,8 @@ function cpLinhaHtml(l, editar) {
   const c = l.c, p = l.p;
   let como = '';
   if (c.tipo === 'IMPOSTO') {
-    como = p.semBase ? '<span class="nota">nenhum BM começa neste mês</span>'
-      : `${cpPerc(c.percentual)} × ${rs2(p.base)}<br><span class="nota">valor a faturar${c.empresa ? ' da ' + esc(c.empresa) : ''}: ${p.det.map(d => `${esc(d.emp)} BM${d.n}${d.parcial ? ' (em aberto)' : ''}`).join(' + ')}</span>`;
+    como = p.semBase ? '<span class="nota">nenhum BM foi fechado neste mês</span>'
+      : `${cpPerc(c.percentual)} × ${rs2(p.base)}<br><span class="nota">valor a faturar${c.empresa ? ' da ' + esc(c.empresa) : ''}: ${p.det.map(d => `${esc(d.emp)} BM${d.n}`).join(' + ')}</span>`;
   } else if (c.tipo === 'FOLHA') {
     como = `${nf(p.n)} colaborador(es)${c.empresa ? ' da ' + esc(c.empresa) : ''}<br><span class="nota">${c.base_folha === 'caixa' ? 'só o que sai do caixa (sem provisões)' : 'custo total: salário + encargos + provisões + benefícios'}</span>`;
   } else {
@@ -280,7 +295,7 @@ function cpAbrirConta(id) {
     const unica = por() === 'OUTROS' && f.recorrencia.value === 'UNICA';
     f.querySelector('[data-cp-mensal]').hidden = unica;
     const n = f.querySelector('#cpNotaImp');
-    if (n) n.textContent = 'O imposto é mensal e incide sobre o valor a faturar da Medição (medição − descontos) dos BMs cujo mês de referência é o mês (o escolhido ao fechar o BM; BM aberto = mês com mais dias no período). Os percentuais dos modelos são de referência: confirme com o seu contador.';
+    if (n) n.textContent = 'O imposto é mensal e incide sobre o valor a faturar da Medição (medição − descontos) dos BMs fechados na competência. Os percentuais dos modelos são de referência: confirme com o seu contador.';
   };
   f.tipo.addEventListener('change', ajustar); f.recorrencia.addEventListener('change', ajustar);
   f.modelo.addEventListener('change', () => { const m = CP_IMPOSTOS[f.modelo.value]; if (!m) return; f.descricao.value = m[0].split(' — ')[0]; if (m[2]) f.percentual.value = String(m[2]).replace('.', ','); f.querySelector('#cpNotaImp').textContent = m[3] + ' Confirme com o seu contador.'; });
