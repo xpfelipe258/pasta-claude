@@ -31,7 +31,7 @@ function sol_garantir()
     // Migração aditiva: solicitações existentes continuam sendo de materiais.
     $colunas = $driver === 'sqlite' ? bd()->query('PRAGMA table_info(sup_solicitacoes)')->fetchAll() : bd()->query('SHOW COLUMNS FROM sup_solicitacoes')->fetchAll();
     $nomes = array_column($colunas, $driver === 'sqlite' ? 'name' : 'Field');
-    foreach (['tipo' => "VARCHAR(12) NOT NULL DEFAULT 'materiais'", 'regras_fixadores' => $longo . ' NULL', 'mapas' => $longo . ' NULL', 'redmine_envio' => $longo . ' NULL', 'cancelamento' => $longo . ' NULL'] as $nome => $def) {
+    foreach (['tipo' => "VARCHAR(12) NOT NULL DEFAULT 'materiais'", 'regras_fixadores' => $longo . ' NULL', 'mapas' => $longo . ' NULL', 'redmine_envio' => $longo . ' NULL', 'cancelamento' => $longo . ' NULL', 'finalizada_por' => 'VARCHAR(120) NULL'] as $nome => $def) {
         if (in_array($nome, $nomes, true)) continue;
         try { bd()->exec('ALTER TABLE sup_solicitacoes ADD COLUMN ' . $nome . ' ' . $def); }
         catch (PDOException $e) {
@@ -109,6 +109,7 @@ function sol_formatar(array $r)
         'redmine_projeto' => (string)($r['redmine_projeto'] ?? ''), 'redmine_situacao' => (string)($r['redmine_situacao'] ?? ''),
         'cancelamento' => json_decode((string)($r['cancelamento'] ?? ''), true) ?: null,
         'finalizada_em' => (string)($r['finalizada_em'] ?? ''),
+        'finalizada_por' => (string)($r['finalizada_por'] ?? ''),
     ];
 }
 
@@ -467,7 +468,8 @@ function sol_criar($obraId, array $u, array $d, $pdf)
         if (!$s['itens'] || !$s['titulo']) throw new InvalidArgumentException('Informe o título e ao menos um item.');
         q_global('DELETE FROM sup_solicitacao_pdfs WHERE solicitacao_id = ? AND obra_id = ?', [$id, (int)$obraId]);
         q_global('INSERT INTO sup_solicitacao_pdfs (solicitacao_id, obra_id, versao, conteudo, gerado_em) VALUES (?, ?, ?, ?, ?)', [$id, (int)$obraId, $d['documento_hash'], base64_encode($pdf), sol_agora()]);
-        q_global("UPDATE sup_solicitacoes SET situacao = 'criada', finalizada_em = ? WHERE id = ? AND obra_id = ?", [sol_agora(), $id, (int)$obraId]);
+        // Qualquer usuário com edição em Suprimentos finaliza, não só quem criou; fica registrado quem finalizou.
+        q_global("UPDATE sup_solicitacoes SET situacao = 'criada', finalizada_em = ?, finalizada_por = ? WHERE id = ? AND obra_id = ?", [sol_agora(), mb_substr((string)($u['nome'] ?? ''), 0, 120), $id, (int)$obraId]);
         bd()->commit();
     } catch (Throwable $e) { if (bd()->inTransaction()) bd()->rollBack(); throw $e; }
     return sol_formatar(sol_obter($obraId, $id));

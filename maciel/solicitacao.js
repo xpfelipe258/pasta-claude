@@ -247,7 +247,7 @@ function renderSolicitacao() {
     h += SOL.sub === 'registradas' ? solRegistradasHtml() : solEdicaoHtml();
   } catch (e) { h += `<div class="bloco"><p class="vazio">Erro ao montar a tela: ${esc(e.message)}</p></div>`; }
   box.innerHTML = h;
-  solStatusSalvo();
+  solStatusSalvo(); solErroFinalizar();
   if (!box._sol) { box._sol = true; solLigar(box); }
 }
 
@@ -546,7 +546,8 @@ async function solPdfMarca() {
 async function solDocumentoAtual(id) {
   if (!id) {
     const a = SOL.atual;
-    if (!a || !a.titulo?.trim() || !a.itens?.length) throw new Error('Informe o título e ao menos um item para criar a solicitação.');
+    if (!a || !a.itens?.length) throw new Error('Inclua ao menos um item antes de finalizar.');
+    if (!a.titulo?.trim()) { solFaltaTitulo(); throw new Error('Falta o título: digite o título no campo em destaque e finalize de novo.'); }
     if (SOL.podeEditar) await solSalvar();
     if (!a.id || SOL.erroSalvar || (SOL.podeEditar && SOL.ver !== SOL.salvoVer)) throw new Error('Aguarde a gravação das alterações antes de criar o PDF.');
     id = a.id;
@@ -589,14 +590,30 @@ async function solCriarSolicitacaoPdf(botao, voltar = true) {
       // Alterações feitas enquanto o arquivo era gravado serão salvas como novo rascunho.
       throw new Error('A versão criada foi registrada, mas há alterações posteriores. Salve e crie novamente para atualizar o PDF.');
     }
+    SOL.erroFinalizar = '';
     toast('Solicitação FINALIZADA. Use "Enviar Redmine" na lista para enviar, ou o olho para ver o PDF.');
     return s;
-  } catch (e) { toast(e.message || 'Não foi possível finalizar a solicitação.', true); return null; }
+  } catch (e) { SOL.erroFinalizar = e.message || 'Não foi possível finalizar a solicitação.'; toast(SOL.erroFinalizar, true); solErroFinalizar(); return null; }
   finally {
     SOL.pdfOcupado = false;
     if (botao?.isConnected) { botao.textContent = rotulo; botao.disabled = false; }
     document.querySelectorAll('[data-sol="criar"]').forEach(b => { b.disabled = !SOL.atual?.itens?.length; });
   }
+}
+
+function solFaltaTitulo() {
+  const t = document.getElementById('solTitulo');
+  if (t) { t.classList.add('sol-inval'); t.focus(); t.addEventListener('input', () => t.classList.remove('sol-inval'), { once: true }); }
+  toast('Falta o título: digite o título da solicitação e aperte Finalizar de novo.', true);
+}
+/** Mostra na tela (não só no aviso que some) por que a finalização falhou, para quem usar contar o motivo exato. */
+function solErroFinalizar() {
+  const cab = document.querySelector('#aba-estsol .sol-cab');
+  if (!cab) return;
+  let el = document.getElementById('solErroFin');
+  if (!SOL.erroFinalizar) { el?.remove(); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'solErroFin'; el.className = 'sol-aviso erro'; cab.appendChild(el); }
+  el.textContent = 'Não foi possível finalizar: ' + SOL.erroFinalizar;
 }
 
 async function solVerPdf(botao, id) {
@@ -686,7 +703,7 @@ function solRegistradasHtml() {
     const enviada = ['enviada', 'cancelando', 'cancelada'].includes(s.situacao) && s.enviado_em, editavel = ['rascunho', 'criada'].includes(s.situacao), cn = s.cancelamento;
     const podeEnv = solEnviavel(s), podeCanc = ['rascunho', 'criada', 'enviada'].includes(s.situacao);
     return `<tr class="${s.situacao === 'rascunho' ? 'sol-l-rasc' : s.situacao === 'cancelada' ? 'sol-l-canc' : ''}"><td><b>${esc(s.codigo)}</b></td><td>${esc(s.titulo || '(sem título)')}<br><small>${solTipo(s) === 'fixadores' ? 'Fixadores' : 'Material'}</small></td>
-      <td>${solSitSelo(s.situacao)}${s.situacao === 'criada' && s.finalizada_em ? `<br><small>em ${solData(s.finalizada_em)}</small>` : ''}${cn ? `<br><small title="${esc(cn.motivo || '')}">por ${esc(cn.por || '')} · ${solData(cn.em)}</small>` : ''}</td>
+      <td>${solSitSelo(s.situacao)}${s.situacao === 'criada' && s.finalizada_em ? `<br><small>${s.finalizada_por ? 'por ' + esc(s.finalizada_por) + ' · ' : ''}em ${solData(s.finalizada_em)}</small>` : ''}${cn ? `<br><small title="${esc(cn.motivo || '')}">por ${esc(cn.por || '')} · ${solData(cn.em)}</small>` : ''}</td>
       <td class="num">${s.itens.length}</td><td class="num">${solPesoTxt(s)}</td><td>${s.prazo ? fdA(s.prazo) : '—'}</td>
       <td>${esc(s.criado_por)}<br><small>${solData(s.criado_em)}</small></td>
       <td>${enviada ? `${esc(s.enviado_por)}<br><small>${solData(s.enviado_em)}</small>` : '—'}</td>
@@ -694,6 +711,7 @@ function solRegistradasHtml() {
         ${cn && cn.redmine_id ? `<br><a class="sol-tarefa canc" href="${esc(cn.redmine_url)}" target="_blank" rel="noopener" title="Tarefa que pede o cancelamento do pedido">Cancelamento #${cn.redmine_id}</a>` : ''}</td>
       <td style="white-space:nowrap">
         ${editavel && SOL.podeEditar ? `<button type="button" class="btn" data-sol="abrir" data-id="${s.id}">Editar</button>` : ''}
+        ${s.situacao === 'rascunho' && SOL.podeEditar ? `<button type="button" class="btn" data-sol="finalizar-lista" data-id="${s.id}" title="Gera o PDF e marca como FINALIZADA (qualquer usuário com edição em Suprimentos pode finalizar, não só quem criou)"${s.itens.length ? '' : ' disabled'}>Finalizar</button>` : ''}
         <button type="button" class="btn" data-sol="ver-pdf" data-id="${s.id}" title="${s.pdf_disponivel ? 'Visualizar PDF, baixar ou enviar por e-mail' : 'Crie a solicitação para registrar o PDF'}" aria-label="Visualizar PDF de ${esc(s.codigo)}"${s.pdf_disponivel ? '' : ' disabled'} style="padding:5px 9px;vertical-align:middle">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true" style="display:block"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
         </button>
@@ -723,10 +741,18 @@ function solLigar(box) {
     const ac = b.dataset.sol, a = SOL.atual;
     if (ac !== 'excluir') SOL.confExcluir = false;
     if (ac === 'nova') { if (a && SOL.ver !== SOL.salvoVer) { await solSalvar(); if (SOL.erroSalvar) return; } SOL.atual = solNovaLocal(); SOL.ver = 1; SOL.salvoVer = 0; renderSolicitacao(); document.getElementById('solTitulo')?.focus(); }
-    else if (ac === 'abrir') {
+    else if (ac === 'abrir' || ac === 'finalizar-lista') {
+      if (a && a.id !== +b.dataset.id && SOL.ver !== SOL.salvoVer) { await solSalvar(); if (SOL.erroSalvar) return; }
+      SOL.atual = null; SOL.erroFinalizar = '';
+      await solCarregar();   // versão atual do servidor: pode ter sido criada ou alterada por outro usuário
       const s = SOL.lista.find(x => x.id === +b.dataset.id);
-      if (s && ['rascunho', 'criada'].includes(s.situacao)) { SOL.atual = JSON.parse(JSON.stringify(s)); SOL.ver = SOL.salvoVer = 0; SOL.salvoEm = ''; SOL.sub = 'edicao'; if (solTipo(s) === 'fixadores') await solFixAtualizarPosicao(); renderSolicitacao(); }
-    } else if (ac === 'fechar') { if (a && (a.id || a.itens.length || a.titulo.trim())) await solSalvar(); SOL.atual = null; renderSolicitacao(); }
+      if (!s || !['rascunho', 'criada'].includes(s.situacao)) { toast('Esta solicitação mudou de situação. Confira a lista.', true); renderSolicitacao(); return; }
+      SOL.atual = JSON.parse(JSON.stringify(s)); SOL.ver = SOL.salvoVer = 0; SOL.salvoEm = ''; SOL.sub = 'edicao'; if (solTipo(s) === 'fixadores') await solFixAtualizarPosicao(); renderSolicitacao();
+      if (ac === 'finalizar-lista') {
+        if (!SOL.atual.titulo?.trim()) { solFaltaTitulo(); return; }
+        solCriarSolicitacaoPdf(document.querySelector('#aba-estsol [data-sol="criar"]'));
+      }
+    } else if (ac === 'fechar') { if (a && (a.id || a.itens.length || a.titulo.trim())) await solSalvar(); SOL.atual = null; SOL.erroFinalizar = ''; renderSolicitacao(); }
     else if (ac === 'recarregar') { await solCarregar(); renderSolicitacao(); }
     else if (ac === 'mapear') {
       if (a && (a.id || a.itens.length || a.titulo.trim())) await solSalvar();
