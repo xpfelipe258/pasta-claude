@@ -2063,8 +2063,15 @@ function acao_bm_fechar(array $corpo)
     garantir_coluna_bm_alim();
     $alim = mb_strtoupper(trim($emp), 'UTF-8');
     $alim = strpos($alim, 'GLOBO') === 0 ? 0 : round(numero($corpo['alim'] ?? 0) ?: 0, 2);   // GLOBO AÇOS não tem desconto de alimentação
-    q('INSERT INTO bm_fechamentos (empresa, bm, fechado_em, competencia, equip, comb, litros, alim) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-        [$emp, $n, $corpo['fechado_em'], $competencia, round(numero($corpo['equip'] ?? 0) ?: 0, 2), round(numero($corpo['comb'] ?? 0) ?: 0, 2), numero($corpo['litros'] ?? 0) ?: 0, max(0, $alim)]);
+    // mês dos descontos de equipamento, combustível e alimentação (só o mês de referência; o corte pode passar do mês)
+    $descMes = $corpo['desc_mes'] ?? '';
+    if (!is_string($descMes) || !preg_match('/^[1-9][0-9]{3}-(0[1-9]|1[0-2])$/D', $descMes)) {
+        $descMes = null;
+    } elseif (q('SELECT 1 FROM bm_fechamentos WHERE empresa = ? AND desc_mes = ?', [$emp, $descMes])->fetchColumn()) {
+        throw new ErroValidacao('Outro BM desta empresa já usa ' . $descMes . ' como mês de referência dos descontos: escolha outro mês para não descontar duas vezes.');
+    }
+    q('INSERT INTO bm_fechamentos (empresa, bm, fechado_em, competencia, equip, comb, litros, alim, desc_mes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [$emp, $n, $corpo['fechado_em'], $competencia, round(numero($corpo['equip'] ?? 0) ?: 0, 2), round(numero($corpo['comb'] ?? 0) ?: 0, 2), numero($corpo['litros'] ?? 0) ?: 0, max(0, $alim), $descMes]);
     foreach ($ativs as $a) {
         q('INSERT INTO bm_fech_atividades (empresa, bm, codigo, item, realizado, qtd, peso, valor_qpc, valor_rotula) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
             [$emp, $n, $a['codigo'], $a['item'] ?? null, numero($a['realizado'] ?? 0) ?: 0, numero($a['qtd'] ?? null), numero($a['peso'] ?? null),

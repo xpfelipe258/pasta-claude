@@ -1,7 +1,7 @@
 'use strict';
 // ------------------------------------------------------------------------------------------------
 // FINANCEIRO › CONTAS A PAGAR (por obra)
-//   • Imposto  — percentual (informado no cadastro) sobre o VALOR A FATURAR do mês na Medição (BM): soma, das empresas, dos BMs que COMEÇAM no mês
+//   • Imposto  — percentual (informado no cadastro) sobre o VALOR A FATURAR do mês na Medição (BM): soma, das empresas, dos BMs cujo MÊS DE REFERÊNCIA é o mês
 //                (medido − descontos, a mesma conta do Boletim). O BM pertence ao mês em que COMEÇA (aberto em outubro e fechado em novembro = outubro, uma vez só).
 //   • Folha    — custo mensal de todos os colaboradores cadastrados em Gestão › Pessoal (salário + encargos + provisões + benefícios),
 //                calculado no servidor (os salários não vão no modelo geral da obra). Ver parâmetros em "Parâmetros da folha".
@@ -49,7 +49,7 @@ async function cpAcao(corpo) {
   return j;
 }
 
-// ----- valor a faturar do mês (Medição): BMs que COMEÇAM no mês, de uma empresa ou de todas
+// ----- valor a faturar do mês (Medição): BMs cujo mês de referência é o mês, de uma empresa ou de todas
 function cpFaturarMes(ym, empresa) {
   const chave = ym + '|' + (empresa || '') + '|' + ref;
   if (CP.cacheBm.has(chave)) return CP.cacheBm.get(chave);
@@ -58,9 +58,11 @@ function cpFaturarMes(ym, empresa) {
   const alvo = empresa ? ganNorm(empresa) : '';
   bmEmpresas().filter(e => !alvo || ganNorm(e) === alvo).forEach(emp => {
     bmPeriodos(emp).forEach(p => {
-      // O BM pertence ao mês em que COMEÇA (BM aberto em 03/10 e fechado em 03/11 = outubro, uma vez só; novembro é do BM seguinte)
+      // O BM pertence ao seu MÊS DE REFERÊNCIA (fechado: o escolhido no fechamento; aberto: o mês com mais dias no período,
+      // ex.: BM de 06/11 a 05/12 = novembro). Sem mês calculado, vale o mês em que o BM começa.
       const iniBm = p.ini === '0000-01-01' ? (typeof bmPrimeiraData === 'function' ? bmPrimeiraData(emp) : '') : p.ini;
-      if (!iniBm || cpMesDe(iniBm) !== ym) return;
+      const mesBm = (p.fechado && p.fech && p.fech.competencia) || p.refMes || (iniBm ? cpMesDe(iniBm) : '');
+      if (!mesBm || mesBm !== ym) return;
       const r = bmCalc(emp, p);
       const v = Math.max(0, r.faturar[CP_R] || 0);
       det.push({ emp, n: p.n, fechado: !!p.fechado, parcial: !p.cortado, medido: r.tot[CP_R].per, descontos: r.ded.total[CP_R], faturar: v });
@@ -278,7 +280,7 @@ function cpAbrirConta(id) {
     const unica = por() === 'OUTROS' && f.recorrencia.value === 'UNICA';
     f.querySelector('[data-cp-mensal]').hidden = unica;
     const n = f.querySelector('#cpNotaImp');
-    if (n) n.textContent = 'O imposto é mensal e incide sobre o valor a faturar da Medição (medição − descontos) dos BMs que começam no mês. Os percentuais dos modelos são de referência: confirme com o seu contador.';
+    if (n) n.textContent = 'O imposto é mensal e incide sobre o valor a faturar da Medição (medição − descontos) dos BMs cujo mês de referência é o mês (o escolhido ao fechar o BM; BM aberto = mês com mais dias no período). Os percentuais dos modelos são de referência: confirme com o seu contador.';
   };
   f.tipo.addEventListener('change', ajustar); f.recorrencia.addEventListener('change', ajustar);
   f.modelo.addEventListener('change', () => { const m = CP_IMPOSTOS[f.modelo.value]; if (!m) return; f.descricao.value = m[0].split(' — ')[0]; if (m[2]) f.percentual.value = String(m[2]).replace('.', ','); f.querySelector('#cpNotaImp').textContent = m[3] + ' Confirme com o seu contador.'; });

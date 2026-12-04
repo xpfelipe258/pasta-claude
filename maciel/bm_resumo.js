@@ -24,11 +24,16 @@ function bmEhPlataforma(nome) {
   return /PLATAFORMA|\bPTA\b|SKYJACK|GENIE|\bJLG\b|TESOURA|ELEVATORIA|MANITOU|HAULOTTE/.test(t);
 }
 // Máquinas do período da empresa, com o mesmo critério do desconto do BM (locação mensal × meses; uso lançado do locado e abastecimento da SANY não somam de novo)
+// Janela dos descontos do BM: só o mês de referência (p.dIni a p.dFim, bmJanelasDescontos em app.js); BM fechado na regra antiga = início a corte.
+function bmJanelaDesc(emp, p) {
+  const i0 = p.dIni || p.ini, ini = i0 === '0000-01-01' ? bmPrimeiraData(emp) : i0, fim = p.dFim || p.fim;
+  return { ini, fim, vazio: !!p.dVazio };
+}
 function bmEquipMaquinas(emp, p, dd) {
-  const ini = p.ini === '0000-01-01' ? bmPrimeiraData(emp) : p.ini, fim = p.fim;
-  const dados = relEquipDados(emp, ini, fim, 'todos');
-  const locados = new Set((dd.eqMensList || []).map(e => ganNorm(e.equipamento)));
-  const meses = bmMesesCobrados(p.ini, p.fim);
+  const J = bmJanelaDesc(emp, p), ini = J.ini, fim = J.fim;
+  const dados = J.vazio ? { linhas: [], equipamentos: [] } : relEquipDados(emp, ini, fim, 'todos');
+  const locados = new Set((typeof bmEquipamentosLocados === 'function' ? bmEquipamentosLocados(emp) : (dd.eqMensList || [])).map(e => ganNorm(e.equipamento)));
+  const meses = dd.mesesLoc != null ? dd.mesesLoc : bmMesesCobrados(p.ini, p.fim);
   const maq = new Map();
   const pega = (nome, resp) => { if (!maq.has(nome)) maq.set(nome, { nome, resp: resp || '—', cobranca: '', valorCad: 0, linhas: [], dias: new Set(), diasCusto: new Set(), custo: 0, litros: 0, comb: 0, mensal: 0, mesesMensal: 0, valorMes: 0 }); const m = maq.get(nome); if (resp && m.resp === '—') m.resp = resp; return m; };
   dados.linhas.forEach(l => {
@@ -95,7 +100,7 @@ function bmEquipDetalheHtml(emp, p, dd) {
   const dif = Math.abs(E.gTot - (dd.equip + dd.comb)) > 1
     ? `<p class="nota">${p.fechado ? 'BM fechado: o desconto do boletim usa os valores congelados no fechamento (' + rs2(dd.equip + dd.comb) + '); esta tabela mostra o uso lançado hoje no período.' : 'Atenção: o total listado difere do desconto do boletim (' + rs2(dd.equip + dd.comb) + ').'}</p>` : '';
   return `<h2>Equipamentos e combustível do período — ${esc(emp)}</h2>
-    <p class="nota">Uso de equipamento e combustível por máquina, lançados para ${esc(emp)} de ${p.ini === '0000-01-01' ? 'início da obra' : fdA(p.ini)} a ${fdA(p.fim)}. Locação mensal entra como desconto do mês; uso lançado do equipamento locado e abastecimento da SANY não somam de novo.</p>
+    <p class="nota">Uso de equipamento e combustível por máquina, lançados para ${esc(emp)} — ${esc(typeof bmJanelaTxt === 'function' && p.dIni ? bmJanelaTxt(p) : (p.ini === '0000-01-01' ? 'início da obra' : fdA(p.ini)) + ' a ' + fdA(p.fim))}. Só o mês de referência entra nos descontos (a produção pode passar do mês). Locação mensal entra como desconto do mês; uso lançado do equipamento locado e abastecimento da SANY não somam de novo.</p>
     <table><thead><tr><th>Máquina / equipamento</th><th>Responsável</th><th>Cobrança</th><th class="n">Dias de uso</th><th class="n">Equipamento (R$)</th><th class="n">Litros</th><th class="n">Combustível (R$)</th><th class="n">Total descontado (R$)</th></tr></thead><tbody>${resumo}</tbody>
       <tfoot><tr><th colspan="4">Total de equipamentos + combustível</th><th class="n">${rs2(E.gEq)}</th><th class="n">${nf(E.gLt, 1)}</th><th class="n">${rs2(E.gCb)}</th><th class="n">${rs2(E.gTot)}</th></tr></tfoot></table>${dif}
     <h2>Detalhe por máquina — ${esc(emp)}</h2>
@@ -104,21 +109,21 @@ function bmEquipDetalheHtml(emp, p, dd) {
 
 // ---------------------------------------------------------------- resumo do período: o que foi gasto e o ganho produtivo
 function bmResumoPeriodoHtml(emp, p, r, tot, cc) {
-  const dd = r.ded, ini = p.ini === '0000-01-01' ? bmPrimeiraData(emp) : p.ini, fim = p.fim;
+  const dd = r.ded, ini = p.ini === '0000-01-01' ? bmPrimeiraData(emp) : p.ini, fim = p.fim, J = bmJanelaDesc(emp, p);
   const ganho = Math.round((tot.per || 0) * 100) / 100, equip = dd.equip, comb = dd.comb, gasto = equip + comb, resultado = ganho - gasto;
   const du = Math.max(1, contarDiasUteis(add(ini, -1), fim));
   const pctGasto = ganho >= 0.01 ? gasto / ganho * 100 : null;
   const card = (rot, val, sub, cls) => `<div class="tile" style="--c:${cls}"><div class="rot"><span>${rot}</span></div><div class="val">${val}</div><div class="sub">${sub}</div></div>`;
-  const dados = relEquipDados(emp, ini, fim, 'todos');
-  const locados = new Set((dd.eqMensList || []).map(e => ganNorm(e.equipamento)));
+  const dados = J.vazio ? { linhas: [], equipamentos: [] } : relEquipDados(emp, J.ini, J.fim, 'todos');   // gasto = mês de referência dos descontos
+  const locados = new Set((typeof bmEquipamentosLocados === 'function' ? bmEquipamentosLocados(emp) : (dd.eqMensList || [])).map(e => ganNorm(e.equipamento)));
   const eqs = dados.equipamentos.filter(q => q.emps.has(emp)).map(q => locados.has(ganNorm(q.equipamento)) ? { ...q, custo: 0 } : q);   // a locação mensal (linha abaixo) já cobre o equipamento
   const linhasEq = eqs.map(q => `<tr><td>${esc(q.equipamento)}</td><td>${esc(q.resp)}</td><td class="n">${q.dias.size}</td><td class="n">${rs(q.custo)}</td><td class="n">${nf(q.litros, 0)}</td><td class="n">${rs(q.comb)}</td><td class="n"><b>${rs(q.custo + q.comb)}</b></td></tr>`);
-  (dd.eqMensList || []).forEach(e => linhasEq.push(`<tr><td>${esc(e.equipamento)} <span class="nota">locação mensal</span></td><td>${esc(e.responsavel || '')}</td><td class="n">—</td><td class="n">${rs(e.valor * bmMesesCobrados(p.ini, p.fim))}</td><td class="n">—</td><td class="n">—</td><td class="n"><b>${rs(e.valor * bmMesesCobrados(p.ini, p.fim))}</b></td></tr>`));
+  (dd.eqMensList || []).forEach(e => linhasEq.push(`<tr><td>${esc(e.equipamento)} <span class="nota">locação mensal</span></td><td>${esc(e.responsavel || '')}</td><td class="n">—</td><td class="n">${rs(e.valor * (dd.mesesLoc != null ? dd.mesesLoc : 1))}</td><td class="n">—</td><td class="n">—</td><td class="n"><b>${rs(e.valor * (dd.mesesLoc != null ? dd.mesesLoc : 1))}</b></td></tr>`));
   const linhasIt = r.itens.filter(it => Math.abs(it.pctPer) > 1e-9).map(it => `<tr><td><b>${esc(it.item)}</b> ${esc(cap(it.desc || ''))}</td><td class="n">${nf(it.pctPer * 100, 1)}%</td><td class="n"><b>${rs(it.pctPer * it.valor[BM_R])}</b></td><td class="n">${nf(it.pct * 100, 1)}%</td></tr>`);
   return `<div class="bloco" id="bmResumoPer"><div class="bloco-cab"><h2>Resumo do período — gasto × ganho produtivo</h2><span class="nota">BM${p.n} · ${fdA(ini)} a ${fdA(fim)} · ${du} dias úteis${p.fechado ? ' · valores congelados no fechamento' : ''}</span></div>
     <div class="tiles">
       ${card('Ganho produtivo', rs(ganho), `medição do período · ${nf(tot.pctPer * 100, 1)}% do contrato · ${rs(ganho / du)} por dia útil`, 'var(--verde)')}
-      ${card('Gasto no período', rs(gasto), `equipamentos ${rs(equip)} + combustível ${rs(comb)} (${nf(dd.litros, 0)} L)`, 'var(--vermelho)')}
+      ${card('Gasto no período', rs(gasto), `equipamentos ${rs(equip)} + combustível ${rs(comb)} (${nf(dd.litros, 0)} L) · ${esc(typeof bmJanelaTxt === 'function' && p.dIni ? bmJanelaTxt(p) : '')}`, 'var(--vermelho)')}
       ${card('Resultado do período', rs(resultado), 'ganho produtivo − gasto com equipamentos e combustível', resultado < 0 ? 'var(--vermelho)' : 'var(--acento)')}
       ${card('Gasto por R$ ganho', pctGasto == null ? '—' : nf(pctGasto, 1) + '%', pctGasto == null ? 'sem medição no período' : `a cada R$ 100,00 medidos, ${rs2(pctGasto)} foram para equipamento e combustível`, 'var(--fg3)')}
       ${card('Valor a faturar', rs(r.faturar[BM_R]), `medição − descontos (${rs(dd.total[BM_R])})`, 'var(--fg)')}

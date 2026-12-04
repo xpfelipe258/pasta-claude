@@ -118,7 +118,7 @@ function tabelas_spec()
         'bm_deducoes' => ['empresa' => 'txt', 'bm' => 'num', 'data' => 'data', 'tipo' => 'txt', 'descricao' => 'txt',
             'valor' => 'num', 'contrato' => 'txt', 'percentual' => 'num'],
         'bm_fechamentos' => ['empresa' => 'txt', 'bm' => 'num', 'fechado_em' => 'data', 'competencia' => 'txt', 'equip' => 'num', 'comb' => 'num',
-            'litros' => 'num', 'obs' => 'txt', 'alim' => 'num'],   // alim: alimentação do efetivo congelada no fechamento (criada por garantir_coluna_bm_alim)
+            'litros' => 'num', 'obs' => 'txt', 'alim' => 'num', 'desc_mes' => 'txt'],   // alim: alimentação do efetivo congelada no fechamento; desc_mes: mês (AAAA-MM) dos descontos de equipamento/alimentação (ambas criadas por garantir_coluna_bm_alim)
         'bm_fech_atividades' => ['empresa' => 'txt', 'bm' => 'num', 'codigo' => 'txt', 'item' => 'txt', 'realizado' => 'num',
             'qtd' => 'num', 'peso' => 'num', 'valor_qpc' => 'num', 'valor_rotula' => 'num'],
         'estoque_eventos' => ['data' => 'data', 'tipo' => 'txt', 'empresa' => 'txt', 'eixo' => 'txt',
@@ -641,6 +641,9 @@ function garantir_coluna_bm_alim($pdo = null, $driver = null)
     $cols = colunas_tabela($pdo, $driver, 'bm_fechamentos');
     if ($cols && !in_array('alim', $cols, true)) {
         $pdo->exec('ALTER TABLE bm_fechamentos ADD COLUMN alim DOUBLE NULL');
+    }
+    if ($cols && !in_array('desc_mes', $cols, true)) {   // mês de referência dos descontos do BM (regra de 2026-12-04); vazio = fechado na regra antiga
+        $pdo->exec('ALTER TABLE bm_fechamentos ADD COLUMN desc_mes VARCHAR(7) NULL');
     }
     $ok = true;
 }

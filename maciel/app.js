@@ -6262,15 +6262,65 @@ function bmPeriodos(emp) {
       rot: `BM${n} · corte ${fdA(p.corte)}${fech ? ' · fechado' + (fech.competencia ? ' · ref. ' + fech.competencia : '') : ''}` });
     ant = p.corte;
   });
+  bmJanelasDescontos(lista);
   if (!ant || ref > ant) {
     const n = lista.length ? lista[lista.length - 1].n + 1 : 1;
     const iniA = ant ? add(ant, 1) : '0000-01-01', ldA = sinalDoBm(n, iniA, ref);
     if (ldA) sinal = Number(ldA.percentual);
     lista.push({ chave: 'aberto', n, ini: iniA, fim: ref, cortado: false, fechado: false, sinalPerc: sinal, sinalPropria: !!ldA, sinalLinha: ldA ? ldA.linha : null,
       rot: `BM${n} em aberto · até ${fdA(ref)}` });
+    bmJanelasDescontos(lista);
   }
   return lista;
 }
+
+// ---------------------------------------------------------------- MÊS DE REFERÊNCIA DOS DESCONTOS (regra de 2026-12-04)
+// Equipamentos, combustível, locação mensal, alimentação e descontos lançados sem nº de BM contam só no MÊS DE REFERÊNCIA do BM
+// (01 ao último dia do mês), mesmo que o corte do BM passe para o mês seguinte; só a produção (lançamentos) passa do mês.
+// Mês de referência = o mês com mais dias no período do BM (BM de 06/11 a 05/12 = novembro); no fechamento a pessoa confirma ou troca.
+// Cada dia só é descontado uma vez: a janela começa depois do fim da janela do BM anterior.
+// BM fechado antes desta regra (sem desc_mes no fechamento) continua com a janela antiga (início a corte), que é a dos valores congelados.
+const bmMesFim = ym => { const [a, m] = ym.split('-').map(Number); return ym + '-' + String(new Date(a, m, 0).getDate()).padStart(2, '0'); };
+const bmMesNome = ym => { if (!ym) return ''; const [a, m] = ym.split('-').map(Number); return ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'][m - 1] + '/' + a; };
+function bmMesDominante(ini, fim) {
+  if (!ehISO(fim)) return (ref || hoje()).slice(0, 7);
+  if (!ehISO(ini) || ini === '0000-01-01' || ini > fim) ini = add(fim, -29);   // 1º BM (começa no início da obra): olha os 30 dias até o corte
+  const cont = new Map();
+  for (let d = ini; d <= fim; d = add(d, 1)) cont.set(d.slice(0, 7), (cont.get(d.slice(0, 7)) || 0) + 1);
+  let melhor = '', n = -1;
+  cont.forEach((q, m) => { if (q > n) { n = q; melhor = m; } });   // empate: o mês mais antigo
+  return melhor;
+}
+// Janela dos descontos de um BM no mês ym, sem repetir dias do BM anterior (prevDFim) nem cobrar de novo a locação do mesmo mês (prevLocMes).
+function bmJanelaMes(p, ym, prevDFim, prevLocMes) {
+  const mIni = ym + '-01', mFim = bmMesFim(ym);
+  let dIni = prevDFim && prevDFim >= mIni ? add(prevDFim, 1) : mIni;
+  let dFim = mFim;
+  if (!p.cortado && ref < dFim) dFim = ref;   // BM em aberto: só até a data de referência
+  const vazio = dIni > dFim;
+  const locMes = !vazio && (!prevLocMes || ym > prevLocMes) && (p.cortado || mIni <= ref) ? ym : null;
+  return { refMes: ym, dIni, dFim, dVazio: vazio, locMes, prevDFim, prevLocMes, regraMes: true };
+}
+function bmJanelasDescontos(lista) {
+  let prevDFim = null, prevLocMes = null;
+  lista.forEach(p => {
+    if (p.dIni && p._janPrev === prevDFim) { prevDFim = p.dVazio ? prevDFim : p.dFim; prevLocMes = p.locMes || prevLocMes; return; }
+    let j;
+    if (p.fechado && p.fech && !p.fech.desc_mes) {
+      // fechado na regra antiga: descontos foram congelados de início a corte; locação = mês em que o BM começou até o último mês completo
+      const ultCompleto = p.fim === bmMesFim(p.fim.slice(0, 7)) ? p.fim.slice(0, 7) : (() => { const [a, m] = p.fim.split('-').map(Number); return m === 1 ? (a - 1) + '-12' : a + '-' + String(m - 1).padStart(2, '0'); })();
+      j = { refMes: p.fech.competencia || '', dIni: p.ini, dFim: p.fim, dVazio: false, locMes: ultCompleto, prevDFim, prevLocMes, regraMes: false };
+    } else {
+      const ym = p.fechado && p.fech ? p.fech.desc_mes : bmMesDominante(p.ini, p.fim);
+      j = bmJanelaMes(p, ym, prevDFim, prevLocMes);
+    }
+    Object.assign(p, j, { _janPrev: prevDFim });
+    if (!j.dVazio) prevDFim = j.dFim;
+    if (j.locMes && (!prevLocMes || j.locMes > prevLocMes)) prevLocMes = j.locMes;
+  });
+}
+const bmJanelaTxt = p => !p.regraMes ? `${p.dIni === '0000-01-01' ? 'início da obra' : fdA(p.dIni)} a ${fdA(p.dFim)} (regra anterior, valores do fechamento)`
+  : p.dVazio ? `mês de referência ${bmMesNome(p.refMes)} já descontado no BM anterior` : `mês de referência ${bmMesNome(p.refMes)}: ${fdA(p.dIni)} a ${fdA(p.dFim)}`;
 
 // % de sinal de contrato do BM n: vira (ou atualiza/apaga) a linha "SINAL DE CONTRATO" da lista de descontos daquele BM.
 async function bmSinalSalvar(emp, n, perc) {
@@ -6340,13 +6390,15 @@ function alimentacaoEmpresa(emp, ini, fim) {
 }
 
 function bmDeducoes(emp, p, medido = 0) {
-  let equip, comb, litros, usos = null, mensalEquip = 0, eqMensList = [], usosIgnoradosAbast = 0, usosIgnoradosLocacao = 0, alim = 0, alimPessoas = null;
+  let equip, comb, litros, usos = null, mensalEquip = 0, mesesLoc = 0, eqMensList = [], usosIgnoradosAbast = 0, usosIgnoradosLocacao = 0, alim = 0, alimPessoas = null;
   if (p.fechado && p.fech) {
     equip = p.fech.equip || 0; comb = p.fech.comb || 0; litros = p.fech.litros || 0; alim = p.fech.alim || 0;   // BM fechado antes da regra de alimentação: 0
   } else {
-    const al = alimentacaoEmpresa(emp, p.ini, p.fim);
+    // descontos só no mês de referência do BM (p.dIni a p.dFim, ver bmJanelasDescontos); a produção é que vai de p.ini a p.fim
+    const dIni = p.dIni || p.ini, dFim = p.dFim || p.fim, vazio = !!p.dVazio;
+    const al = vazio ? { valor: 0, pessoasDia: 0 } : alimentacaoEmpresa(emp, dIni, dFim);
     alim = al.valor; alimPessoas = al.pessoasDia;
-    const rt0 = ratear(bmTab('usos').filter(u => u.data && u.data >= p.ini && u.data <= p.fim)).filter(r => r.empAjust === emp);
+    const rt0 = vazio ? [] : ratear(bmTab('usos').filter(u => u.data && u.data >= dIni && u.data <= dFim)).filter(r => r.empAjust === emp);
     usosIgnoradosAbast = rt0.filter(bmDesconsideraAbastecimentoMedicao).length;
     const locados = new Set(bmEquipamentosLocados(emp).map(e => ganNorm(e.equipamento)));
     const rt = rt0.map(r => {
@@ -6356,14 +6408,17 @@ function bmDeducoes(emp, p, medido = 0) {
     });
     equip = soma0(rt, r => r.custoR); comb = soma0(rt, r => r.combR); litros = soma0(rt, r => r.litrosR); usos = rt.length;
     // Equipamentos mensais com empresa responsável — deduzidos automaticamente
-    const meses = bmMesesCobrados(p.ini, p.fim);
-    eqMensList = bmTab('equipamentos').filter(e =>
+    const meses = p.regraMes === undefined ? bmMesesCobrados(p.ini, p.fim) : (p.regraMes && p.locMes ? 1 : 0);   // locação: 1× o mês de referência
+    mesesLoc = meses;
+    if (meses) eqMensList = bmTab('equipamentos').filter(e =>
       e.cobranca === 'MENSAL' && (e.responsavel || '').toUpperCase() === emp.toUpperCase() &&
       e.valor && e.situacao !== 'DESMOBILIZADO');
     mensalEquip = soma0(eqMensList, e => (e.valor || 0) * meses);
     equip += mensalEquip;
   }
-  const manuaisLancados = bmTab('bm_deducoes').filter(d => d.empresa === emp && (d.bm != null ? d.bm === p.n : (d.data && d.data >= p.ini && d.data <= p.fim)));
+  // desconto lançado com o nº do BM vale nele; sem o nº, vale no BM cujo mês de referência contém a data
+  const dmIni = p.dIni || p.ini, dmFim = p.dFim || p.fim;
+  const manuaisLancados = bmTab('bm_deducoes').filter(d => d.empresa === emp && (d.bm != null && d.bm !== '' ? Number(d.bm) === p.n : (!p.dVazio && d.data && d.data >= dmIni && d.data <= dmFim)));
   const manuais = manuaisLancados.filter(d => ganNorm(d.tipo) !== 'SINAL DE CONTRATO' && ganNorm(d.tipo) !== 'ADITIVO');   // aditivo/transferência é só registro: não desconta do BM
   const sinalManualIgnorado = manuaisLancados.filter(d => ganNorm(d.tipo) === 'SINAL DE CONTRATO' && (d.percentual == null || d.percentual === '')).length;   // sinal com valor fixo (sem %) não vale: o sistema desconta o % × medido
   const sinalPerc = p.sinalPerc != null && isFinite(Number(p.sinalPerc)) ? Number(p.sinalPerc) : BM_SINAL_PERCENTUAL;   // vem de Períodos e deduções
@@ -6374,7 +6429,8 @@ function bmDeducoes(emp, p, medido = 0) {
     total[c] = descontoSinal + (c === BM_DESCONTA_EQUIP ? equip + comb + alim : 0) + soma0(manuais.filter(d => d.contrato === c || d.contrato === 'AMBOS'), d => bmValorDeducao(d, medido));
   });
   const almocoManual = manuais.filter(d => /ALMO|ALIMENT|REFEI|CAFE/.test(ganNorm((d.tipo || '') + ' ' + (d.descricao || '')))).length;   // aviso: alimentação já é automática
-  return { equip, comb, litros, alim, alimPessoas, almocoManual, manuais: manuais.filter(d => d.contrato !== 'QPC'), total, usos, mensalEquip, eqMensList, sinalAuto, sinalPercentual: sinalPerc, sinalManualIgnorado, usosIgnoradosAbast, usosIgnoradosLocacao };
+  if (p.fechado && p.fech) mesesLoc = p.regraMes === false ? bmMesesCobrados(p.ini, p.fim) : (p.locMes ? 1 : 0);
+  return { equip, comb, litros, alim, alimPessoas, almocoManual, mesesLoc, janela: { ini: dmIni, fim: dmFim, vazio: !!p.dVazio, refMes: p.refMes || '', txt: p.dIni ? bmJanelaTxt(p) : '' }, manuais: manuais.filter(d => d.contrato !== 'QPC'), total, usos, mensalEquip, eqMensList, sinalAuto, sinalPercentual: sinalPerc, sinalManualIgnorado, usosIgnoradosAbast, usosIgnoradosLocacao };
 }
 
 // BM fechado: valores congelados. BM aberto: dados vivos; o que foi corrigido em datas de períodos já fechados
@@ -6471,9 +6527,9 @@ function bmImprimir(r, emp, p) {
   if (_eqDesc) linhasDesc += _eqDesc;   // uma linha por máquina (equipamento + abastecimento) e o total
   else {
     if (_dailyEquip + dd.comb > 0) linhasDesc += `<tr><td>(−) Equipamentos${dd.comb ? ' + Combustível' : ''}</td><td class="n">${rs(-(_dailyEquip + dd.comb))}</td></tr>`;
-    if (dd.mensalEquip) { const _m = bmMesesCobrados(p.ini, p.fim); dd.eqMensList.forEach(e => { linhasDesc += `<tr><td>(−) ${esc(e.equipamento)} — locação mensal (${_m}×)</td><td class="n">${rs(-(e.valor * _m))}</td></tr>`; }); }
+    if (dd.mensalEquip) { const _m = dd.mesesLoc; dd.eqMensList.forEach(e => { linhasDesc += `<tr><td>(−) ${esc(e.equipamento)} — locação mensal (${_m}×)</td><td class="n">${rs(-(e.valor * _m))}</td></tr>`; }); }
   }
-  if (dd.alim) linhasDesc += `<tr class="bm-desc-tot"><td><b>(−) Alimentação</b> <span class="sub">${dd.alimPessoas != null ? nf(dd.alimPessoas, 0) + ' pessoas·dia do efetivo · ' : 'valor do fechamento · '}seg a qui e sáb R$ 22,50 · sex R$ 28,40 por pessoa</span></td><td class="n"><b>${rs(-dd.alim)}</b></td></tr>`;
+  if (dd.alim) linhasDesc += `<tr class="bm-desc-tot"><td><b>(−) Alimentação</b> <span class="sub">${dd.alimPessoas != null ? nf(dd.alimPessoas, 0) + ' pessoas·dia do efetivo · ' + esc(bmJanelaTxt(p)) + ' · ' : 'valor do fechamento · '}seg a qui e sáb R$ 22,50 · sex R$ 28,40 por pessoa</span></td><td class="n"><b>${rs(-dd.alim)}</b></td></tr>`;
   dd.manuais.forEach(d => {
     const v = bmValorDeducao(d, tot.per), pct = d.percentual != null && d.percentual !== '';
     linhasDesc += `<tr><td>(−) ${esc(cap(d.tipo || 'Outros'))}${d.descricao ? ': ' + esc(d.descricao.replace(/^\[planilha\]\s*/, '')) : ''}${pct ? ' (' + nf(d.percentual, 1) + '% do medido)' : ''}</td><td class="n">${rs(-v)}</td></tr>`;
@@ -6587,7 +6643,7 @@ function renderBMBoletim(box) {
 
   let h = `<div class="barra-acoes"><label class="rot-sel">Medição <select id="selBmPer">${ps.map(x => `<option value="${x.chave}" ${x.chave === bmPerSel ? 'selected' : ''}>${esc(x.rot)}</option>`).join('')}</select></label>
     <span class="status-bm">${p.fechado ? `<span class="farol f-verde">FECHADO em ${fdA(p.fech.fechado_em)}</span>` : `<span class="farol f-amarelo">EM ABERTO</span>`}</span>
-    <span class="nota">Período de ${p.ini === '0000-01-01' ? 'início da obra' : fdA(p.ini)} a ${fdA(p.fim)}. ${p.fechado ? 'Valores congelados no fechamento (já medido e pago).' : bmManual() ? '<b>BM manual</b>: abra o item e digite o acumulado de cada atividade (a produção lançada não entra na medição).' : 'Acumulado da produção lançada, menos o que já foi medido nos BMs anteriores.'}</span>
+    <span class="nota">Período de ${p.ini === '0000-01-01' ? 'início da obra' : fdA(p.ini)} a ${fdA(p.fim)}. ${p.fechado ? 'Valores congelados no fechamento (já medido e pago).' : bmManual() ? '<b>BM manual</b>: abra o item e digite o acumulado de cada atividade (a produção lançada não entra na medição).' : 'Acumulado da produção lançada, menos o que já foi medido nos BMs anteriores.'} Descontos (equipamentos, combustível, alimentação): <b>${esc(bmJanelaTxt(p))}</b>.</span>
     <span class="acoes">${!p.cortado ? `<button class="btn" data-novo="bm_periodos" data-preset='${esc(JSON.stringify({ empresa: emp, bm: p.n, corte: p.fim }))}'>Definir corte do BM${p.n}</button>` : ''}${p.cortado && !p.fechado ? `<label class="edit-corte-inline">Corte <input type="date" value="${p.fim}" data-edit-corte="${parseInt(p.chave.slice(1))}" title="Editar data de corte do BM${p.n}"></label>` : ''}${podeFechar ? `<button class="btn primario" data-bm-fechar>Fechar BM${p.n}</button>` : ''}${p.fechado && D?.usuario?.perfil !== "leitura" && (D?.usuario?.papel !== "editor_sistema" || D.usuario.modulos_edicao?.includes("financeiro")) ? `<button class="btn" data-bm-competencia>Editar mês de referência</button>` : ""}${podeReabrir ? `<button class="btn" data-bm-reabrir>Reabrir BM${p.n}</button>` : ''}<button class="btn" data-bm-imprimir>⤓ Baixar BM${p.n}</button>${typeof reRedmineBotoes === 'function' ? reRedmineBotoes('rel_bm') : ''}</span></div>`;
   h += bmResumoPeriodoHtml(emp, p, r, tot, cc) + '<details class="bloco bm-contrato"><summary><b>Contrato, acumulado e descontos do BM</b></summary><div class="tiles">' +
     bmTile('Contrato RÓTULA', rs(tot.contrato), `${esc(emp)} · medição só no contrato RÓTULA`, cc) +
@@ -6607,6 +6663,17 @@ function renderBMBoletim(box) {
     alertas.push(`A produção lançada até o corte do ${r.prev ? 'BM' + r.prev.n : 'BM anterior'} (${r.prev ? fdA(r.prev.fim) : ''}) difere do que foi medido nele em ${rs(tot.ajuste)} (itens ${its}). Essa diferença entra neste BM, porque a medição é o acumulado menos o que já foi medido.`);
   }
   if (p.cortado && !p.fechado && !podeFechar) alertas.push(`Para fechar o BM${p.n}, feche antes os BMs anteriores.`);
+  if (!p.fechado && p.regraMes) {
+    // uso de equipamento e efetivo do período do BM que não cai na janela de descontos de NENHUM BM (mês sem BM de referência)
+    const jan = ps.filter(x => x.dIni && !x.dVazio).map(x => [x.dIni, x.dFim]);
+    const fora = d => d && d >= p.ini && d <= p.fim && !jan.some(([a, z]) => d >= a && d <= z);
+    const usoFora = ratear(bmTab('usos').filter(u => fora(u.data))).filter(x => x.empAjust === emp);
+    const vFora = soma0(usoFora, x => (x.custoR || 0) + (x.combR || 0)), aFora = (T.dp_efetivo || []).filter(x => fora(x.data) && normEmp(x.empresa) === normEmp(emp)).length;
+    if (vFora > 0.005 || aFora) {
+      const meses = [...new Set([...usoFora.map(x => x.data), ...(T.dp_efetivo || []).filter(x => fora(x.data) && normEmp(x.empresa) === normEmp(emp)).map(x => x.data)].map(d => d.slice(0, 7)))].sort().map(bmMesNome);
+      alertas.push(`O período do BM${p.n} passa por mais de um mês, mas só ${bmMesNome(p.refMes)} entra nos descontos. ${meses.join(', ')} ainda não é mês de referência de nenhum BM (${rs2(vFora)} de equipamento/combustível${aFora ? ' e ' + aFora + ' dia(s) de efetivo' : ''} sem desconto). Cadastre um corte por mês em Períodos e deduções para cada mês ter o seu BM.`);
+    }
+  }
   if (alertas.length) h += `<div class="bloco"><div class="bloco-cab"><h2>Pontos de atenção</h2></div><ul class="alertas">${alertas.map(a => `<li><span class="farol f-amarelo">Atenção</span><span>${esc(a)}</span></li>`).join('')}</ul></div>`;
 
   h += `<div class="bloco"><div class="bloco-cab"><h2>Evolução da medição acumulada (RÓTULA)</h2></div><div class="grafico"><canvas id="gBM"></canvas></div></div>`;
@@ -6639,16 +6706,16 @@ function renderBMBoletim(box) {
   };
   h += `<div class="bloco"><div class="bloco-cab"><h2>Descontos e valor a faturar — BM${p.n}</h2>
       <div class="acoes"><button class="btn primario" data-novo="bm_deducoes" data-preset='${esc(JSON.stringify({ empresa: emp, bm: p.n, data: p.fim, contrato: R }))}'>+ Desconto</button></div></div>
-    <p class="nota">O sinal de contrato entra automaticamente como ${nf(dd.sinalPercentual, 1)}% do valor medido neste BM; o % é editável na própria linha de sinal (e em Períodos e deduções) e fica registrado na lista de descontos do BM. Equipamento emprestado da Rótula, faturamento direto, diesel e medição antecipada podem continuar sendo lançados como descontos manuais. Lançamentos de "Uso de equipamentos" no período e a alimentação do efetivo (exceto GLOBO AÇOS) também entram sozinhos.</p>
+    <p class="nota">O sinal de contrato entra automaticamente como ${nf(dd.sinalPercentual, 1)}% do valor medido neste BM; o % é editável na própria linha de sinal (e em Períodos e deduções) e fica registrado na lista de descontos do BM. Equipamento emprestado da Rótula, faturamento direto, diesel e medição antecipada podem continuar sendo lançados como descontos manuais. Lançamentos de "Uso de equipamentos", a locação mensal e a alimentação do efetivo (exceto GLOBO AÇOS) também entram sozinhos, <b>só do mês de referência do BM</b> (${esc(bmJanelaTxt(p))}): a produção pode passar do mês, os descontos não; o BM seguinte desconta o mês dele.</p>
     <div class="tabela-rolagem"><table><thead><tr><th>Descrição</th><th class="n">RÓTULA</th></tr></thead><tbody>
     <tr><td>Acumulado da produção${p.fechado ? '' : ' (até ' + fdA(p.fim) + ')'}</td><td class="n">${rs(tot.acum)}</td></tr>
     <tr><td>(−) Já medido em BMs anteriores${anteriores.length ? ' <span class="nota">' + anteriores.map(x => 'BM' + x.n).join(' + ') + '</span>' : ''}</td><td class="n">${rs(tot.ant)}</td></tr>
     <tr class="linha-total"><td><b>Medição do BM${p.n}</b></td><td class="n"><b>${rs(med)}</b></td></tr>` +
     (dd.sinalAuto || !p.fechado ? `<tr><td>(−) Sinal de contrato ${p.fechado ? `<b>${nf(dd.sinalPercentual, 1)}%</b>` : `<input type="number" class="sinal-cel" step="0.1" min="0" max="100" style="width:72px;text-align:right" value="${esc(String(dd.sinalPercentual))}" data-edit-sinal-bm="${p.n}" title="% de sinal de contrato deste BM: digite e saia da célula para gravar (vazio volta a repetir o do BM anterior)"${document.body.classList.contains('somente-leitura') ? ' disabled' : ''}> %`} <span class="nota">do valor medido no BM${p.sinalPropria ? '' : ' · repetido do BM anterior (padrão 10%)'}${p.fechado ? '' : ' · edite aqui ou em Períodos e deduções'}</span></td><td class="n">${rs(-dd.sinalAuto)}</td></tr>` : '') +
-    (dd.equip - dd.mensalEquip > 0 ? `<tr><td>(−) Equipamentos <span class="nota">${dd.usos == null ? 'valor do fechamento' : dd.usos + ' lançamento(s) em Equipamentos, de ' + (p.ini === '0000-01-01' ? 'início da obra' : fdA(p.ini)) + ' a ' + fdA(p.fim)}</span></td><td class="n">${rs(-(dd.equip - dd.mensalEquip))}</td></tr>` : '') +
-    (dd.mensalEquip ? dd.eqMensList.map(e => `<tr><td>(−) ${esc(e.equipamento)} — locação mensal <span class="nota" title="Cada mês de locação é cobrado uma só vez, no BM em que o mês começa">${bmMesesCobrados(p.ini, p.fim)}× ${rs2(e.valor)} · responsável ${esc(e.responsavel)}</span></td><td class="n">${rs(-(e.valor * bmMesesCobrados(p.ini, p.fim)))}</td></tr>`).join('') : '') +
+    (dd.equip - dd.mensalEquip > 0 ? `<tr><td>(−) Equipamentos <span class="nota">${dd.usos == null ? 'valor do fechamento' : dd.usos + ' lançamento(s) em Equipamentos, ' + bmJanelaTxt(p)}</span></td><td class="n">${rs(-(dd.equip - dd.mensalEquip))}</td></tr>` : '') +
+    (dd.mensalEquip ? dd.eqMensList.map(e => `<tr><td>(−) ${esc(e.equipamento)} — locação mensal <span class="nota" title="Cada mês de locação é cobrado uma só vez, no BM que tem aquele mês como referência">${dd.mesesLoc}× ${rs2(e.valor)} · ${esc(bmMesNome(p.refMes))} · responsável ${esc(e.responsavel)}</span></td><td class="n">${rs(-(e.valor * dd.mesesLoc))}</td></tr>`).join('') : '') +
     (dd.comb ? `<tr><td>(−) Combustível <span class="nota">${nf(dd.litros, 1)} L</span></td><td class="n">${rs(-dd.comb)}</td></tr>` : '') +
-    (dd.alim ? `<tr><td>(−) Alimentação <span class="nota">${dd.alimPessoas != null ? nf(dd.alimPessoas, 0) + ' pessoas·dia lançadas no efetivo (Gestão › Pessoal), de ' + (p.ini === '0000-01-01' ? 'início da obra' : fdA(p.ini)) + ' a ' + fdA(p.fim) : 'valor do fechamento'} · seg a qui e sáb R$ 15,85 + R$ 6,65 · sex R$ 21,75 + R$ 6,65 por pessoa</span></td><td class="n">${rs(-dd.alim)}</td></tr>` : '') +
+    (dd.alim ? `<tr><td>(−) Alimentação <span class="nota">${dd.alimPessoas != null ? nf(dd.alimPessoas, 0) + ' pessoas·dia lançadas no efetivo (Gestão › Pessoal), ' + bmJanelaTxt(p) : 'valor do fechamento'} · seg a qui e sáb R$ 15,85 + R$ 6,65 · sex R$ 21,75 + R$ 6,65 por pessoa</span></td><td class="n">${rs(-dd.alim)}</td></tr>` : '') +
     (dd.almocoManual && dd.alim ? `<tr><td class="nota">Atenção: ${dd.almocoManual} desconto(s) manual(is) de almoço/alimentação neste BM <span class="nota">a alimentação já é descontada automaticamente pelo efetivo; exclua o lançamento manual para não descontar duas vezes</span></td><td class="n">—</td></tr>` : '') +
     (dd.usosIgnoradosLocacao ? `<tr><td class="nota">Uso de equipamento locado desconsiderado <span class="nota">${dd.usosIgnoradosLocacao} lançamento(s) de equipamento com locação mensal já descontada — só o uso diário dos demais equipamentos soma</span></td><td class="n">—</td></tr>` : '') +
     (dd.usosIgnoradosAbast ? `<tr><td class="nota">Abastecimento de SANY desconsiderado na medição <span class="nota">mantida apenas a diária/custo do equipamento</span></td><td class="n">—</td></tr>` : '') +
@@ -6686,10 +6753,10 @@ function renderBMPeriodos(box) {
   const ds = bmTab('bm_deducoes').filter(d => d.empresa === emp).sort((a, b) => String(b.data).localeCompare(String(a.data)));
   box.innerHTML = `<div class="grade-2">
     <div class="bloco"><div class="bloco-cab"><h2>Períodos de medição (BM)</h2><span class="acoes">${D?.usuario?.perfil === 'admin' || D?.usuario?.admin_obra ? `<button class="btn" data-bm-zerar>Recomeçar no BM1</button>` : ''}<button class="btn primario" data-novo="bm_periodos">+ Período</button></span></div>
-      <p class="nota">O período de cada BM vai do dia seguinte ao corte anterior até a data de corte. O que for lançado depois do último corte fica no BM em aberto. <b>% sinal de contrato:</b> digite na coluna de cada BM (ou direto na linha de sinal do Boletim); o Boletim desconta esse % do valor medido automaticamente e a linha "Sinal de contrato" aparece em Descontos dos BMs. Célula vazia repete o % do BM anterior (padrão 10%); BM fechado trava o %.</p>
-      <div class="tabela-rolagem"><table><thead><tr><th>BM</th><th>Data de corte</th><th class="n" title="Desconto de sinal de contrato = este % × valor medido no BM. Vazio = repete o do BM anterior (padrão 10%).">% sinal de contrato</th><th>Situação</th><th>Observação</th><th></th></tr></thead><tbody>` +
-    (ps.length ? ps.map(p => { const pp = bmPeriodos(emp).find(x => x.linha === p.linha); const f = bmFech(emp, pp ? pp.n : p.bm); const own = p.sinal_perc != null && p.sinal_perc !== ''; return `<tr><td><b>BM${pp ? pp.n : (p.bm ?? '')}</b></td><td>${fdA(p.corte)}</td><td class="n">${f ? `${nf(pp ? pp.sinalPerc : 10, 1)}%` : `<input type="number" class="sinal-cel" step="0.1" min="0" max="100" style="width:76px;text-align:right" value="${pp && pp.sinalPropria ? esc(String(pp.sinalPerc)) : ''}" placeholder="${nf(pp ? pp.sinalPerc : 10, 1)}" data-edit-sinal-bm="${pp ? pp.n : p.bm}"> %`}</td><td>${f ? `<span class="farol f-verde">Fechado ${fdA(f.fechado_em)}</span>` : '<span class="farol f-amarelo">Em aberto</span>'}</td><td class="sub">${esc(p.obs || '')}</td><td>${f ? '<span class="nota">reabra para editar</span>' : `<button class="link" data-editar-reg="bm_periodos" data-linha="${p.linha}">Editar</button>`}</td></tr>`; }).join('')
-      : '<tr><td colspan="6" class="vazio">Nenhum corte cadastrado. Ex.: BM1 da EJ em 03/09/2026.</td></tr>') +
+      <p class="nota">O período de cada BM vai do dia seguinte ao corte anterior até a data de corte. O que for lançado depois do último corte fica no BM em aberto. <b>Mês de referência:</b> equipamentos, combustível, locação mensal, alimentação e descontos sem nº de BM contam só do dia 01 ao último dia do mês de referência do BM (ex.: BM de 06/11 a 05/12 = novembro), mesmo que o corte passe para o mês seguinte. <b>% sinal de contrato:</b> digite na coluna de cada BM (ou direto na linha de sinal do Boletim); o Boletim desconta esse % do valor medido automaticamente e a linha "Sinal de contrato" aparece em Descontos dos BMs. Célula vazia repete o % do BM anterior (padrão 10%); BM fechado trava o %.</p>
+      <div class="tabela-rolagem"><table><thead><tr><th>BM</th><th>Data de corte</th><th class="n" title="Desconto de sinal de contrato = este % × valor medido no BM. Vazio = repete o do BM anterior (padrão 10%).">% sinal de contrato</th><th>Situação</th><th title="Mês cujos dias 01 a último dia entram nos descontos de equipamentos, combustível e alimentação deste BM">Mês de referência dos descontos</th><th>Observação</th><th></th></tr></thead><tbody>` +
+    (ps.length ? ps.map(p => { const pp = bmPeriodos(emp).find(x => x.linha === p.linha); const f = bmFech(emp, pp ? pp.n : p.bm); const own = p.sinal_perc != null && p.sinal_perc !== ''; return `<tr><td><b>BM${pp ? pp.n : (p.bm ?? '')}</b></td><td>${fdA(p.corte)}</td><td class="n">${f ? `${nf(pp ? pp.sinalPerc : 10, 1)}%` : `<input type="number" class="sinal-cel" step="0.1" min="0" max="100" style="width:76px;text-align:right" value="${pp && pp.sinalPropria ? esc(String(pp.sinalPerc)) : ''}" placeholder="${nf(pp ? pp.sinalPerc : 10, 1)}" data-edit-sinal-bm="${pp ? pp.n : p.bm}"> %`}</td><td>${f ? `<span class="farol f-verde">Fechado ${fdA(f.fechado_em)}</span>` : '<span class="farol f-amarelo">Em aberto</span>'}</td><td class="sub">${pp ? esc(bmJanelaTxt(pp)) : '—'}</td><td class="sub">${esc(p.obs || '')}</td><td>${f ? '<span class="nota">reabra para editar</span>' : `<button class="link" data-editar-reg="bm_periodos" data-linha="${p.linha}">Editar</button>`}</td></tr>`; }).join('')
+      : '<tr><td colspan="7" class="vazio">Nenhum corte cadastrado. Ex.: BM1 da EJ em 03/09/2026.</td></tr>') +
     `</tbody></table></div></div>
     <div class="bloco"><div class="bloco-cab"><h2>Descontos e aditivos</h2><span class="acoes">${D?.usuario?.perfil === 'admin' || D?.usuario?.admin_obra ? `<button class="btn" data-bm-transf>Transferir saldo para outra empresa</button>` : ''}<button class="btn primario" data-novo="bm_deducoes">+ Desconto</button></span></div>
       <p class="nota">Equipamento emprestado, faturamento direto, diesel, sinal de contrato (% do medido), medição antecipada, almoço... Valor negativo é crédito. Equipamentos lançados em Equipamentos entram sozinhos. <b>Aditivo</b> (transferência de saldo) é só registro: não desconta do BM; clique na linha para ver o que foi passado e os valores.</p>
@@ -6859,8 +6926,8 @@ function bmEscolherCompetencia(p) {
   const dialogo = document.createElement('dialog');
   dialogo.innerHTML = `<form method="dialog">
     <h2>${p.fechado ? "Editar mês de referência do" : "Fechar"} BM${p.n}</h2>
-    <label>Mês de competência <input type="month" name="competencia" value="${esc(p.fech?.competencia || (p.fech?.fechado_em || p.fim).slice(0, 7))}" required></label>
-    <p class="nota">Contas a pagar usará este mês como referência.</p>
+    <label>Mês de referência <input type="month" name="competencia" value="${esc(p.fech?.competencia || p.refMes || p.fim.slice(0, 7))}" required></label>
+    <p class="nota">${p.fechado ? 'Contas a pagar usará este mês. Os descontos já congelados no fechamento não mudam: para recalcular equipamentos, combustível e alimentação com outro mês, reabra e feche o BM de novo.' : `Equipamentos, combustível, locação mensal e alimentação são descontados só do dia 01 ao último dia deste mês (a produção vai até o corte, ${fdA(p.fim)}). O BM seguinte começa em ${fdA(add(p.fim, 1))} e desconta o mês dele. Contas a pagar também usa este mês.`}</p>
     <div class="acoes">
       <button type="button" class="btn" data-cancelar>Cancelar</button>
       <button type="submit" class="btn primario" value="salvar">${p.fechado ? "Salvar referência" : "Fechar BM"}</button>
@@ -6883,10 +6950,13 @@ async function fecharBM() {
   if (!p || !p.cortado || p.fechado) return;
   const competencia = await bmEscolherCompetencia(p);
   if (!competencia) return;
-  const its = bmItens(emp, p.fim), d = bmDeducoes(emp, p);
+  const outro = bmPeriodos(emp).find(x => x.fechado && x.n !== p.n && x.fech && x.fech.desc_mes === competencia);
+  if (outro) { toast(`O BM${outro.n} já usa ${bmMesNome(competencia)} como mês de referência dos descontos: escolha outro mês para não descontar duas vezes.`, true, 9000); return; }
+  const pj = competencia === p.refMes ? p : { ...p, ...bmJanelaMes(p, competencia, p.prevDFim, p.prevLocMes) };   // descontos do mês escolhido
+  const its = bmItens(emp, p.fim), d = bmDeducoes(emp, pj);
   const atividades = its.flatMap(it => it.ats.map(x => ({ codigo: x.a.codigo, item: it.item, realizado: x.real, qtd: x.a.qtd, peso: x.a.peso, valor_qpc: it.valor['QPC'], valor_rotula: it.valor['RÓTULA'] })));
   try {
-    await postar(API + 'bm/fechar', { empresa: emp, bm: p.n, fechado_em: hoje(), competencia, equip: d.equip, comb: d.comb, litros: d.litros, alim: d.alim, atividades });
+    await postar(API + 'bm/fechar', { empresa: emp, bm: p.n, fechado_em: hoje(), competencia, desc_mes: competencia, equip: d.equip, comb: d.comb, litros: d.litros, alim: d.alim, atividades });
     await carregar();
     toast(`BM${p.n} fechado: valores congelados`);
   } catch (err) { toast(err.message, true); renderBM(); }
