@@ -17,11 +17,12 @@ const TUT_MODULOS = [
 
 // alvo = seletor CSS do elemento a destacar; aba (no passo) = tela onde o alvo está, se for diferente da do tópico.
 const TUT_TOPICOS = [
-  { id: 'inicio', mod: 'ini', aba: 'tutorial', titulo: 'Primeiro acesso: por onde começar', novo: '2026-11-17',
+  { id: 'inicio', mod: 'ini', aba: 'tutorial', titulo: 'Primeiro acesso: por onde começar', novo: '2026-12-04',
     resumo: 'Se você nunca usou o sistema, leia este tópico primeiro. Ele mostra o caminho mais curto para cada tipo de trabalho.',
     passos: [
       { t: 'Entre com o login e a senha que o administrador enviou. Na primeira vez, troque a senha em Geral › Configurações.' },
       { t: 'Escolha a obra na Central de obras. A faixa escura no topo sempre mostra em qual obra você está; "← Central de obras" volta para a lista.' },
+      { t: 'Use o botão ← Voltar no início do menu para retornar à tela anterior dentro da obra. Se abriu uma subaba, ele retorna à aba de onde você veio. Exemplo: Tarefas › Redmine › Voltar retorna a Tarefas. Para sair para a lista de obras, use Central de obras na faixa escura do topo.', alvo: '[data-obra-voltar]', novo: '2026-12-04' },
       { t: '"Meu dashboard" (no menu e ao lado do seu nome) mostra o resumo de material da obra: quanto chegou e quanto foi consumido. Ele tem o mesmo menu e o mesmo tamanho de texto das outras telas; para voltar, clique em qualquer item do menu.', alvo: '#menuDashboardGeral', novo: '2026-11-30' },
       { t: 'Encarregado / campo: use Lançamentos (produção do dia), Apontar montagem (peças montadas), Relatório diário (RDO) e Modelo 3D.' },
       { t: 'Planejamento: use Painel, Cronograma (Gantt), Planejamento 5W2H e Dashboard cliente.' },
@@ -35,6 +36,7 @@ const TUT_TOPICOS = [
   { id: 'glossario', mod: 'ini', aba: 'tutorial', titulo: 'Palavras usadas no sistema (glossário)', novo: '2026-11-17',
     resumo: 'O significado, em linguagem simples, das palavras que aparecem nas telas.',
     termos: [
+      ['Voltar (tela anterior)', 'Botão no início do menu da obra que refaz o caminho de abas e subabas em sentido contrário. Mantém o caminho ao atualizar a página; não desfaz lançamentos, alterações nem salvamentos. Central de obras continua na faixa escura do topo.'],
       ['Envio automático (Redmine)', 'Destino salvo numa aba (Medição, Equipamentos, Impactos, Pessoal, Inspeção de frentes): o botão "Enviar ao Redmine" manda o relatório direto, com um clique. Na engrenagem ⚙ dá para alterar, desligar ou definir o envio só daquela vez.'],
       ['Solicitação FINALIZADA', 'Solicitação de material ou fixadores com o PDF registrado ("Finalizar solicitação"). Só ela pode ser enviada ao Redmine. Antes disso ela é CRIADA (em edição). Qualquer usuário com edição em Suprimentos finaliza, não só quem criou.'],
       ['Solicitação CANCELADA', 'Pedido cancelado com motivo. Se já tinha sido enviado, o sistema abre uma nova tarefa no Redmine, no mesmo destino, pedindo o cancelamento.'],

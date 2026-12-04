@@ -66,7 +66,7 @@ function menu_paginas_html(array $eu, array $ocultos, $atual = '', $sesmt = '')
     if ($sesmt !== '') {
         $html = preg_replace('~<div class="sidebar-grupo">\s*<div class="sidebar-titulo aberto" data-grupo="sesmt" id="sesmtTitulo">.*?</script>~s', $sesmt, $html, 1);
     }
-    $voltar = '<div class="sidebar-grupo sidebar-dashboard"><div class="sidebar-itens aberto"><button type="button" onclick="location.href=\'obras.php?lista=1&amp;todas=1\'">← Central de obras</button></div></div>';
+    $voltar = '<div class="sidebar-grupo sidebar-dashboard"><div class="sidebar-itens aberto"><button type="button" id="obraVoltarTela" data-obra-voltar data-obra-id="' . (int)obra_atual_id() . '" disabled title="Voltar à tela anterior">← Voltar</button></div></div>';
     return $voltar . $html;
 }
 
@@ -90,7 +90,7 @@ function cabecalho_sistema_html(array $eu, array $obra, $ativo = '')
 /** Script do menu: lateral (abre/fecha o grupo) ou barra superior (uma lista de cada vez) — o mesmo comportamento do sistema. */
 function menu_paginas_script()
 {
-    return <<<'JS'
+    $script = <<<'JS'
 <script>
 document.getElementById('sidebarToggle').onclick=()=>document.getElementById('sidebar').classList.toggle('aberta');
 (function(){
@@ -106,4 +106,5 @@ document.getElementById('sidebarToggle').onclick=()=>document.getElementById('si
 })();
 </script>
 JS;
+    return $script . '<script src="navegacao.js?v=' . @filemtime(dirname(__DIR__) . '/navegacao.js') . '"></script>';
 }

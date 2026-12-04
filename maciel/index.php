@@ -32,8 +32,8 @@ foreach (ui_catalogo() as $areaCat) {
         $html = preg_replace($padrao, '<div class="sidebar-grupo" hidden>$1', $html, 1);
     }
 }
-// Retorno fixo, independente das áreas ou abas liberadas para o usuário.
-$html = str_replace('<nav class="sidebar-nav" id="abas">', '<nav class="sidebar-nav" id="abas"><div class="sidebar-grupo sidebar-dashboard"><div class="sidebar-itens aberto"><button type="button" onclick="location.href=\'obras.php?lista=1&amp;todas=1\'">← Central de obras</button></div></div>', $html);
+// Volta pelo caminho de abas e sub-abas, sem depender das áreas liberadas.
+$html = str_replace('<nav class="sidebar-nav" id="abas">', '<nav class="sidebar-nav" id="abas"><div class="sidebar-grupo sidebar-dashboard"><div class="sidebar-itens aberto"><button type="button" id="obraVoltarTela" data-obra-voltar data-obra-id="' . (int)$obra['id'] . '" disabled title="Voltar à tela anterior">← Voltar</button></div></div>', $html);
 $prefs = preferencias_usuario((int)$u['id']);
 $html = str_replace('<html lang="pt-BR">', '<html lang="' . h($prefs['idioma']) . '"' . tema_attr() . menu_attr() . ($prefs['tam_texto'] !== 'normal' ? ' data-texto="' . h($prefs['tam_texto']) . '"' : '') . '>', $html);
 $html = str_replace('<!--ICONES-->', icones_html(), $html);
@@ -165,7 +165,7 @@ $atualizarObra = <<<'HTML'
 })();
 </script>
 HTML;
-$html = str_replace('</body>', $atualizarObra . '</body>', $html);
+$html = str_replace('</body>', '<script src="navegacao.js?v=' . @filemtime(__DIR__ . '/navegacao.js') . '"></script>' . $atualizarObra . '</body>', $html);
 header('Content-Type: text/html; charset=utf-8');
 header('Cache-Control: no-store');
 echo $html;
