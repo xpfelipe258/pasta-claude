@@ -279,6 +279,7 @@ function solEdicaoHtml() {
     </div>
     <div class="sol-acoes">
       ${ro ? '' : `${fixadores ? '' : '<button type="button" class="btn" data-sol="mapear" title="Abre o Modelo 3D para marcar a área">Adicionar por mapeamento (3D)</button>'}<button type="button" class="btn" data-sol="manual">+ Item avulso</button>`}
+      ${a.situacao === 'rascunho' && a.itens.length ? `<button type="button" class="btn" data-sol="previa-pdf" title="Mostra como o PDF vai ficar, com o alerta de pendente de finalização (não registra nem envia)">Ver prévia do PDF</button>` : ''}
       ${ro ? '' : `<button type="button" class="btn" data-sol="criar" title="Salva a solicitação, registra o PDF, marca como FINALIZADA e volta para a lista"${a.itens.length && !SOL.pdfOcupado ? '' : ' disabled'}>Finalizar solicitação</button>`}
       ${SOL.podeEnviar ? `<button type="button" class="btn primario" data-sol="enviar"${solEnviavel(a) ? ' title="Envia a solicitação FINALIZADA ao Redmine"' : ' disabled title="Finalize a solicitação para liberar o envio ao Redmine"'}>Enviar ao Redmine</button>`
         : ro ? '' : '<span class="nota sol-nota-env">Só a conta conectada ao Redmine envia. Finalize a solicitação; ela envia depois.</span>'}
@@ -407,7 +408,7 @@ function solMontarPdf(documento, opcoes = {}) {
   const Pdf = opcoes.jsPDF || window.jspdf?.jsPDF;
   if (!Pdf || typeof relPdfCabecalhoTabela !== 'function' || typeof relPdfRodape !== 'function') throw new Error('Atualize o sistema para carregar a biblioteca de relatórios.');
   const pdf = new Pdf({ orientation: 'landscape', unit: 'mm', format: 'a4', compress: true });
-  pdf.setProperties({ title: tipoTitulo + ' - ' + s.codigo, subject: s.titulo, author: s.criado_por || '', creator: 'MTEC Engenharia - Biblioteca de relatórios' });
+  pdf.setProperties({ title: (opcoes.pendente ? 'PRÉVIA (pendente de finalização) - ' : '') + tipoTitulo + ' - ' + s.codigo, subject: s.titulo, author: s.criado_por || '', creator: 'MTEC Engenharia - Biblioteca de relatórios' });
   const azul = [10, 44, 87], cinza = [92, 106, 122], tinta = [23, 38, 57], borda = [221, 228, 237];
   const margem = 13, largura = 271, limite = 194;
   const qtd = v => v === null ? '—' : Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
@@ -431,9 +432,19 @@ function solMontarPdf(documento, opcoes = {}) {
   const precisa = h => { if (y + h > limite) nova(); };
   cab(false);
   const titulo = quebra(s.titulo, largura, 10, true); texto(titulo, margem, y, 10, true); y += titulo.length * 4 + 3;
+  if (opcoes.pendente) {
+    // Prévia de solicitação CRIADA: alerta em destaque na primeira página (o PDF não é registrado nem enviado).
+    const vermelho = [185, 28, 28], msg = quebra('Prévia gerada em ' + (opcoes.pendente.em || '') + (opcoes.pendente.por ? ' por ' + opcoes.pendente.por : '') + '. Este documento ainda não foi finalizado: não está registrado, não foi enviado ao Redmine e pode mudar até a finalização. Não use para compra, fabricação ou envio.', largura - 12, 7.6);
+    const ha = 9 + msg.length * 3.3;
+    pdf.setFillColor(254, 242, 242); pdf.rect(margem, y, largura, ha, 'F');
+    pdf.setFillColor(...vermelho); pdf.rect(margem, y, 2.2, ha, 'F');
+    pdf.setDrawColor(...vermelho); pdf.setLineWidth(.4); pdf.rect(margem, y, largura, ha, 'S');
+    texto('ATENÇÃO: SOLICITAÇÃO CRIADA - PENDENTE DE FINALIZAÇÃO', margem + 6, y + 5.2, 9.5, true, vermelho);
+    texto(msg, margem + 6, y + 9.4, 7.6, false, [127, 29, 29], { lineHeightFactor: 1.15 }); y += ha + 3;
+  }
   const info = [
     ['Obra', documento.obra?.nome || 'Obra', 92], ['Solicitante', s.criado_por || 'Não informado', 74],
-    ['Necessário até', data(s.prazo), 42], ['Situação', ({ rascunho: 'Criada', criada: 'Finalizada', enviada: 'Enviada', cancelada: 'Cancelada' })[s.situacao] || 'Finalizada', 63],
+    ['Necessário até', data(s.prazo), 42], ['Situação', ({ rascunho: opcoes.pendente ? 'Criada - pendente de finalização' : 'Criada', criada: 'Finalizada', enviada: 'Enviada', cancelada: 'Cancelada' })[s.situacao] || 'Finalizada', 63],
   ];
   let xx = margem; const alturas = info.map(([k, v, w]) => quebra(v, w - 5, 8)); const hi = 8 + Math.max(...alturas.map(l => l.length)) * 3.4;
   pdf.setFillColor(243, 246, 250); pdf.rect(margem, y, largura, hi, 'F');
@@ -473,6 +484,14 @@ function solMontarPdf(documento, opcoes = {}) {
   for (let i = 1; i <= paginas; i++) {
     pdf.setPage(i); relPdfRodape(pdf, 297, 210, s.codigo, i, paginas, (documento.obra?.nome || 'OBRA') + ' | ' + (opcoes.emissor || 'GESTÃO'));
     if (opcoes.previa) texto('PRÉVIA - DADOS DE EXEMPLO', margem, 198, 6.5, true, cinza);
+    if (opcoes.pendente) {
+      // Marca d'água em todas as páginas + aviso no rodapé: a prévia não pode passar por documento finalizado.
+      const gs = pdf.GState ? pdf.setGState.bind(pdf) : null;
+      if (gs) gs(new pdf.GState({ opacity: 0.1 }));
+      texto('PENDENTE DE FINALIZAÇÃO', 148.5, 150, 44, true, [185, 28, 28], { align: 'center', angle: 18 });
+      if (gs) gs(new pdf.GState({ opacity: 1 }));
+      texto('PRÉVIA - SOLICITAÇÃO CRIADA, PENDENTE DE FINALIZAÇÃO (NÃO REGISTRADA E NÃO ENVIADA)', margem, 198, 6.8, true, [185, 28, 28]);
+    }
   }
   return { blob: new Blob([pdf.output('arraybuffer')], { type: 'application/pdf' }), paginas, dados };
 }
@@ -558,12 +577,12 @@ async function solDocumentoAtual(id) {
   return j.documento;
 }
 // Toda nova solicitação usa o layout atual da biblioteca ao criar e registrar seu PDF.
-async function solGerarPdf(documento) {
+async function solGerarPdf(documento, extra = {}) {
   if (typeof relPdfLibs !== 'function') throw new Error('Atualize o sistema para carregar o gerador de PDF.');
   await relPdfLibs();
   const [marcas, posicao] = await Promise.all([solPdfMarca(), solConsultarPosicao(documento)]);
   const identidade = typeof tplIdentidade === 'function' ? tplIdentidade() : null;
-  return solMontarPdf(documento, { ...marcas, posicao, cores: { cor: identidade?.cor, cor2: identidade?.cor2 } });
+  return solMontarPdf(documento, { ...marcas, posicao, cores: { cor: identidade?.cor, cor2: identidade?.cor2 }, ...extra });
 }
 async function solCriarSolicitacaoPdf(botao, voltar = true) {
   if (SOL.pdfOcupado || !SOL.podeEditar) return;
@@ -615,6 +634,53 @@ function solErroFinalizar() {
   if (!SOL.erroFinalizar) { el?.remove(); return; }
   if (!el) { el = document.createElement('div'); el.id = 'solErroFin'; el.className = 'sol-aviso erro'; cab.appendChild(el); }
   el.textContent = 'Não foi possível finalizar: ' + SOL.erroFinalizar;
+}
+
+/** CRIADA (rascunho) com título e itens: o olho mostra a prévia gerada na hora, com o alerta de pendente de finalização. */
+function solPreviaPossivel(s) { return !!s && s.situacao === 'rascunho' && !!(s.itens || []).length && !!String(s.titulo || '').trim(); }
+async function solVerPrevia(botao, id) {
+  if (SOL.previaOcupada) return;
+  SOL.previaOcupada = true;
+  const rotulo = botao?.innerHTML;
+  if (botao) { botao.disabled = true; if (!botao.querySelector('svg')) botao.textContent = 'Gerando prévia…'; }
+  let urlBlob = '';
+  try {
+    if (!id) {
+      // Na edição: grava o que foi digitado antes, para a prévia mostrar a versão atual.
+      const a = SOL.atual;
+      if (!a?.itens?.length) throw new Error('Inclua ao menos um item para ver a prévia do PDF.');
+      if (!a.titulo?.trim()) { solFaltaTitulo(); throw new Error('Falta o título: digite o título para ver a prévia do PDF.'); }
+      clearTimeout(SOL.timer);
+      if (SOL.podeEditar) await solSalvar();
+      if (!a.id || SOL.erroSalvar) throw new Error('Aguarde a gravação das alterações e tente de novo.');
+      id = a.id;
+    }
+    const j = await solApi('documento', { id });
+    const documento = j.documento;
+    if (!documento?.solicitacao?.codigo) throw new Error('Não foi possível ler a solicitação.');
+    if (documento.solicitacao.situacao !== 'rascunho') { SOL.previaOcupada = false; return solVerPdf(botao, id); }
+    toast('Gerando a prévia do PDF…');
+    const quem = documento.emitido_por || '';
+    const em = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const { blob } = await solGerarPdf(documento, { pendente: { em, por: quem } });
+    urlBlob = URL.createObjectURL(blob);
+    const nome = 'PREVIA_' + solPdfNome(documento), dlg = document.createElement('dialog');
+    dlg.className = 'sol-dlg'; dlg.style.cssText = 'width:min(1100px,95vw);max-width:95vw';
+    dlg.innerHTML = `<div class="sol-dlg-f"><div class="sol-acoes"><h3 style="flex:1;margin:0">${esc(documento.solicitacao.codigo)} · prévia</h3>
+      <a class="btn" download="${esc(nome)}" href="${urlBlob}">Baixar prévia (PDF)</a>
+      <button type="button" class="btn" data-sol-fechar-pdf>Fechar</button></div>
+      <p class="sol-aviso erro" style="margin:10px 0 0"><b>CRIADA · pendente de finalização.</b> Esta é uma prévia gerada agora: não fica registrada e não pode ser enviada ao Redmine nem por e-mail. Para registrar o PDF, use “Finalizar”.</p>
+      <iframe title="Prévia do PDF da solicitação" style="display:block;width:100%;height:64vh;margin-top:12px;border:1px solid #ddd" src="${urlBlob}"></iframe>
+      <p class="nota">Se o visualizador não abrir neste aparelho, use “Baixar prévia (PDF)”.</p></div>`;
+    document.body.appendChild(dlg);
+    dlg.addEventListener('close', () => { dlg.remove(); URL.revokeObjectURL(urlBlob); }, { once: true });
+    dlg.querySelector('[data-sol-fechar-pdf]').onclick = () => dlg.close();
+    dlg.showModal();
+  } catch (e) { if (urlBlob) URL.revokeObjectURL(urlBlob); toast(e.message || 'Não foi possível gerar a prévia do PDF.', true); }
+  finally {
+    SOL.previaOcupada = false;
+    if (botao?.isConnected) { botao.disabled = false; if (rotulo !== undefined) botao.innerHTML = rotulo; }
+  }
 }
 
 async function solVerPdf(botao, id) {
@@ -714,7 +780,7 @@ function solRegistradasHtml() {
         ${editavel && SOL.podeEditar ? `<button type="button" class="btn" data-sol="abrir" data-id="${s.id}">Editar</button>` : ''}
         ${s.situacao === 'criada' && SOL.podeEditar ? `<button type="button" class="btn" data-sol="reabrir" data-id="${s.id}" title="Volta para CRIADA para editar de novo (o PDF registrado deixa de valer; finalize de novo depois)" aria-label="Voltar para CRIADA" style="padding:5px 9px;vertical-align:middle"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block"><path d="M3 10a9 9 0 1 1 2.7 8.3"/><path d="M3 4v6h6"/></svg></button>` : ''}
         ${s.situacao === 'rascunho' && SOL.podeEditar ? `<button type="button" class="btn" data-sol="finalizar-lista" data-id="${s.id}" title="Gera o PDF e marca como FINALIZADA (qualquer usuário com edição em Suprimentos pode finalizar, não só quem criou)"${s.itens.length ? '' : ' disabled'}>Finalizar</button>` : ''}
-        <button type="button" class="btn" data-sol="ver-pdf" data-id="${s.id}" title="${s.pdf_disponivel ? 'Visualizar PDF, baixar ou enviar por e-mail' : 'Crie a solicitação para registrar o PDF'}" aria-label="Visualizar PDF de ${esc(s.codigo)}"${s.pdf_disponivel ? '' : ' disabled'} style="padding:5px 9px;vertical-align:middle">
+        <button type="button" class="btn${solPreviaPossivel(s) ? ' sol-olho-previa' : ''}" data-sol="ver-pdf" data-id="${s.id}" title="${s.pdf_disponivel ? 'Visualizar PDF, baixar ou enviar por e-mail' : solPreviaPossivel(s) ? 'Ver a prévia do PDF (CRIADA: pendente de finalização)' : s.situacao === 'rascunho' ? 'Inclua o título e ao menos um item para ver a prévia do PDF' : 'PDF não registrado: finalize a solicitação'}" aria-label="Visualizar PDF de ${esc(s.codigo)}"${s.pdf_disponivel || solPreviaPossivel(s) ? '' : ' disabled'} style="padding:5px 9px;vertical-align:middle">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true" style="display:block"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
         </button>
         ${SOL.podeEnviar && ['rascunho', 'criada'].includes(s.situacao) ? `<button type="button" class="btn primario sol-env-lista" data-sol="enviar-lista" data-id="${s.id}"${podeEnv ? ' title="Enviar a solicitação FINALIZADA ao Redmine"' : ' disabled title="Finalize a solicitação para liberar o envio ao Redmine"'}>Enviar Redmine</button>` : ''}
@@ -800,7 +866,11 @@ function solLigar(box) {
       catch (e) { toast(e.message, true); }
     }
     else if (ac === 'criar') solCriarSolicitacaoPdf(b);
-    else if (ac === 'ver-pdf') solVerPdf(b, +b.dataset.id);
+    else if (ac === 'ver-pdf') {
+      const s = (SOL.lista || []).find(x => x.id === +b.dataset.id);
+      if (s && !s.pdf_disponivel && solPreviaPossivel(s)) solVerPrevia(b, s.id); else solVerPdf(b, +b.dataset.id);
+    }
+    else if (ac === 'previa-pdf') solVerPrevia(b, 0);
     else if (ac === 'redmine-config') solConfigurarRedmine();
     else if (ac === 'enviar') solEnvioAbrir();
     else if (ac === 'enviar-lista') solEnvioAbrir(+b.dataset.id);
