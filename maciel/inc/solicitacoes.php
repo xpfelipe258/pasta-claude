@@ -280,6 +280,24 @@ function sol_salvar($obraId, array $u, array $d)
     throw new RuntimeException('Não foi possível gerar o código da solicitação. Tente de novo.');
 }
 
+/** FINALIZADA → CRIADA: volta a ser editável; o PDF registrado deixa de valer (finaliza de novo para gerar outro). */
+function sol_reabrir($obraId, array $u, $id)
+{
+    $id = (int)$id; $quem = (string)($u['nome'] ?? $u['login'] ?? '');
+    bd()->beginTransaction();
+    try {
+        $r = q_global('SELECT * FROM sup_solicitacoes WHERE obra_id = ? AND id = ?' . (sol_driver() === 'mysql' ? ' FOR UPDATE' : ''), [(int)$obraId, $id])->fetch();
+        if (!$r) throw new RuntimeException('Solicitação não encontrada.', 404);
+        if ($r['situacao'] === 'rascunho') throw new RuntimeException('Esta solicitação já está CRIADA.', 409);
+        if ($r['situacao'] !== 'criada') throw new RuntimeException('Só a solicitação FINALIZADA volta para CRIADA. A enviada ao Redmine pode ser cancelada.', 409);
+        q_global("UPDATE sup_solicitacoes SET situacao = 'rascunho', finalizada_em = NULL, finalizada_por = NULL, atualizado_por = ?, atualizado_em = ? WHERE id = ? AND obra_id = ? AND situacao = 'criada'",
+            [mb_substr($quem, 0, 120), sol_agora(), $id, (int)$obraId]);
+        q_global('DELETE FROM sup_solicitacao_pdfs WHERE solicitacao_id = ? AND obra_id = ?', [$id, (int)$obraId]);
+        bd()->commit();
+    } catch (Throwable $e) { if (bd()->inTransaction()) bd()->rollBack(); throw $e; }
+    return sol_formatar(sol_obter($obraId, $id) + ['pdf_versao' => '']);
+}
+
 function sol_excluir($obraId, $id)
 {
     $r = sol_obter($obraId, $id);

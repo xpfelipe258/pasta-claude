@@ -282,6 +282,7 @@ function solEdicaoHtml() {
       ${ro ? '' : `<button type="button" class="btn" data-sol="criar" title="Salva a solicitação, registra o PDF, marca como FINALIZADA e volta para a lista"${a.itens.length && !SOL.pdfOcupado ? '' : ' disabled'}>Finalizar solicitação</button>`}
       ${SOL.podeEnviar ? `<button type="button" class="btn primario" data-sol="enviar"${solEnviavel(a) ? ' title="Envia a solicitação FINALIZADA ao Redmine"' : ' disabled title="Finalize a solicitação para liberar o envio ao Redmine"'}>Enviar ao Redmine</button>`
         : ro ? '' : '<span class="nota sol-nota-env">Só a conta conectada ao Redmine envia. Finalize a solicitação; ela envia depois.</span>'}
+      ${!ro && a.id && a.situacao === 'criada' ? `<button type="button" class="btn" data-sol="reabrir" data-id="${a.id}" title="Volta para CRIADA (o PDF registrado deixa de valer)">Voltar para CRIADA</button>` : ''}
       <span class="sol-sep"></span>
       <button type="button" class="btn" data-sol="fechar">Fechar</button>
       ${!ro && a.id ? `<button type="button" class="btn perigo" data-sol="excluir">${SOL.confExcluir ? 'Confirmar: excluir a solicitação' : 'Excluir'}</button>` : ''}
@@ -709,14 +710,15 @@ function solRegistradasHtml() {
       <td>${enviada ? `${esc(s.enviado_por)}<br><small>${solData(s.enviado_em)}</small>` : '—'}</td>
       <td>${s.redmine_id ? `<a class="sol-tarefa" href="${esc(s.redmine_url)}" target="_blank" rel="noopener">Tarefa #${s.redmine_id}</a><br><small>${esc(s.redmine_projeto || '')}</small>` : '—'}
         ${cn && cn.redmine_id ? `<br><a class="sol-tarefa canc" href="${esc(cn.redmine_url)}" target="_blank" rel="noopener" title="Tarefa que pede o cancelamento do pedido">Cancelamento #${cn.redmine_id}</a>` : ''}</td>
-      <td style="white-space:nowrap">
+      <td class="sol-acoes-cel"><div class="sol-acoes-lin">
         ${editavel && SOL.podeEditar ? `<button type="button" class="btn" data-sol="abrir" data-id="${s.id}">Editar</button>` : ''}
+        ${s.situacao === 'criada' && SOL.podeEditar ? `<button type="button" class="btn" data-sol="reabrir" data-id="${s.id}" title="Volta para CRIADA para editar de novo (o PDF registrado deixa de valer; finalize de novo depois)">Voltar para CRIADA</button>` : ''}
         ${s.situacao === 'rascunho' && SOL.podeEditar ? `<button type="button" class="btn" data-sol="finalizar-lista" data-id="${s.id}" title="Gera o PDF e marca como FINALIZADA (qualquer usuário com edição em Suprimentos pode finalizar, não só quem criou)"${s.itens.length ? '' : ' disabled'}>Finalizar</button>` : ''}
         <button type="button" class="btn" data-sol="ver-pdf" data-id="${s.id}" title="${s.pdf_disponivel ? 'Visualizar PDF, baixar ou enviar por e-mail' : 'Crie a solicitação para registrar o PDF'}" aria-label="Visualizar PDF de ${esc(s.codigo)}"${s.pdf_disponivel ? '' : ' disabled'} style="padding:5px 9px;vertical-align:middle">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true" style="display:block"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
         </button>
         ${SOL.podeEnviar && ['rascunho', 'criada'].includes(s.situacao) ? `<button type="button" class="btn primario sol-env-lista" data-sol="enviar-lista" data-id="${s.id}"${podeEnv ? ' title="Enviar a solicitação FINALIZADA ao Redmine"' : ' disabled title="Finalize a solicitação para liberar o envio ao Redmine"'}>Enviar Redmine</button>` : ''}
-        ${SOL.podeEditar && podeCanc ? `<button type="button" class="btn perigo" data-sol="cancelar" data-id="${s.id}"${s.situacao === 'enviada' && !SOL.podeEnviar ? ' disabled title="Só a conta conectada ao Redmine cancela uma solicitação já enviada"' : ' title="Cancelar a solicitação' + (s.situacao === 'enviada' ? ' e pedir o cancelamento no Redmine' : '') + '"'}>Cancelar</button>` : ''}</td></tr>
+        ${SOL.podeEditar && podeCanc ? `<button type="button" class="btn perigo" data-sol="cancelar" data-id="${s.id}"${s.situacao === 'enviada' && !SOL.podeEnviar ? ' disabled title="Só a conta conectada ao Redmine cancela uma solicitação já enviada"' : ' title="Cancelar a solicitação' + (s.situacao === 'enviada' ? ' e pedir o cancelamento no Redmine' : '') + '"'}>Cancelar</button>` : ''}</div></td></tr>
       <tr class="sol-det"><td colspan="10"><details><summary>Ver os ${s.itens.length} item(ns)${s.local_entrega ? ' · entrega: ' + esc(s.local_entrega) : ''}${s.obs ? ' · ' + esc(s.obs.slice(0, 80)) : ''}</summary>
         ${cn ? `<p class="sol-canc-mot"><b>Motivo do cancelamento:</b> ${esc(cn.motivo || '')}</p>` : ''}
         <table class="sol-itens" data-sem-ferramentas data-sem-limite><thead><tr><th>#</th><th>TAG</th><th>Nome</th><th>Origem</th><th>Área / local</th><th class="num">Peso unit. (kg)</th><th class="num">Qtd</th><th class="num">Peso total (kg)</th><th>Obs.</th></tr></thead><tbody>
@@ -803,6 +805,18 @@ function solLigar(box) {
     else if (ac === 'enviar') solEnvioAbrir();
     else if (ac === 'enviar-lista') solEnvioAbrir(+b.dataset.id);
     else if (ac === 'cancelar') solCancelarAbrir(+b.dataset.id);
+    else if (ac === 'reabrir') {
+      if (!b.dataset.conf) { b.dataset.conf = '1'; b.textContent = 'Confirmar: voltar para CRIADA'; b.classList.add('perigo'); return; }
+      b.disabled = true;
+      try {
+        const id = +b.dataset.id, j = await solApi('reabrir', { id }), s = j.solicitacao;
+        SOL.lista = (SOL.lista || []).map(x => x.id === s.id ? s : x);
+        if (SOL.atual?.id === id) { SOL.atual.situacao = s.situacao; SOL.atual.pdf_disponivel = false; SOL.atual.finalizada_em = ''; SOL.atual.finalizada_por = ''; }
+        SOL.erroFinalizar = ''; solContador();
+        toast(`${s.codigo} voltou para CRIADA. Edite e aperte "Finalizar" de novo para registrar o PDF.`);
+      } catch (e) { toast(e.message, true); }
+      renderSolicitacao();
+    }
   });
   box.addEventListener('input', ev => {
     const el = ev.target, a = SOL.atual;

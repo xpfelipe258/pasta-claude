@@ -2247,3 +2247,9 @@ tr.sol-det table { margin: 6px 0 10px; }
 .rr-grupo .rr-op { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left-width: 0; padding-left: 9px; padding-right: 9px; }
 .rr-opcoes { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
 .rr-opcoes .btn { text-align: left; }
+
+/* Solicitações: botões da linha quebram em duas linhas em vez de esconder o olho e o "Enviar Redmine" à direita */
+.sol-acoes-cel { min-width: 190px; width: 205px; }
+.sol-acoes-lin { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; max-width: 205px; }
+.sol-acoes-lin .btn { padding-left: 9px; padding-right: 9px; }
+.sol-acoes-lin .btn { white-space: nowrap; margin: 0; }
