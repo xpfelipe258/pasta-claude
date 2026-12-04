@@ -686,7 +686,7 @@ function solRegistradasHtml() {
     const enviada = ['enviada', 'cancelando', 'cancelada'].includes(s.situacao) && s.enviado_em, editavel = ['rascunho', 'criada'].includes(s.situacao), cn = s.cancelamento;
     const podeEnv = solEnviavel(s), podeCanc = ['rascunho', 'criada', 'enviada'].includes(s.situacao);
     return `<tr class="${s.situacao === 'rascunho' ? 'sol-l-rasc' : s.situacao === 'cancelada' ? 'sol-l-canc' : ''}"><td><b>${esc(s.codigo)}</b></td><td>${esc(s.titulo || '(sem título)')}<br><small>${solTipo(s) === 'fixadores' ? 'Fixadores' : 'Material'}</small></td>
-      <td>${solSitSelo(s.situacao)}${cn ? `<br><small title="${esc(cn.motivo || '')}">por ${esc(cn.por || '')} · ${solData(cn.em)}</small>` : ''}</td>
+      <td>${solSitSelo(s.situacao)}${s.situacao === 'criada' && s.finalizada_em ? `<br><small>em ${solData(s.finalizada_em)}</small>` : ''}${cn ? `<br><small title="${esc(cn.motivo || '')}">por ${esc(cn.por || '')} · ${solData(cn.em)}</small>` : ''}</td>
       <td class="num">${s.itens.length}</td><td class="num">${solPesoTxt(s)}</td><td>${s.prazo ? fdA(s.prazo) : '—'}</td>
       <td>${esc(s.criado_por)}<br><small>${solData(s.criado_em)}</small></td>
       <td>${enviada ? `${esc(s.enviado_por)}<br><small>${solData(s.enviado_em)}</small>` : '—'}</td>

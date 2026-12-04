@@ -42,6 +42,24 @@ function sol_garantir()
     $pdfLongo = $driver === 'sqlite' ? 'TEXT' : 'LONGTEXT';
     bd()->exec("CREATE TABLE IF NOT EXISTS sup_solicitacao_pdfs (solicitacao_id INT PRIMARY KEY, obra_id INT NOT NULL,
         versao VARCHAR(64) NOT NULL, conteudo $pdfLongo NOT NULL, gerado_em VARCHAR(19) NOT NULL)$fim");
+    // Situação FINALIZADA (interna 'criada') só vale para quem apertou "Finalizar solicitação" (finalizada_em).
+    // Migração única: o antigo "Criar solicitação" (antes de 04/12/2026 08:26, quando o botão passou a se chamar Finalizar)
+    // não finalizava o pedido para o usuário; essas solicitações voltam a CRIADA. O PDF já registrado continua no olho.
+    if (!in_array('finalizada_em', $nomes, true)) {
+        try { bd()->exec('ALTER TABLE sup_solicitacoes ADD COLUMN finalizada_em VARCHAR(19) NULL'); $nova = true; }
+        catch (PDOException $e) { $nova = false; }
+        if ($nova) {
+            $corte = '2026-12-04 08:26:00';
+            foreach (q_global("SELECT s.id, p.gerado_em FROM sup_solicitacoes s LEFT JOIN sup_solicitacao_pdfs p ON p.solicitacao_id = s.id AND p.obra_id = s.obra_id WHERE s.situacao = 'criada'")->fetchAll() as $r) {
+                $g = (string)($r['gerado_em'] ?? '');
+                if ($g === '' || $g < $corte) {
+                    q_global("UPDATE sup_solicitacoes SET situacao = 'rascunho' WHERE id = ? AND situacao = 'criada'", [(int)$r['id']]);
+                } else {
+                    q_global('UPDATE sup_solicitacoes SET finalizada_em = ? WHERE id = ?', [$g, (int)$r['id']]);
+                }
+            }
+        }
+    }
     if ($driver === 'sqlite') {
         bd()->exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_sup_sol_cod ON sup_solicitacoes (obra_id, codigo)');
     } else {
@@ -90,6 +108,7 @@ function sol_formatar(array $r)
         'redmine_id' => (int)($r['redmine_id'] ?? 0), 'redmine_url' => (string)($r['redmine_url'] ?? ''),
         'redmine_projeto' => (string)($r['redmine_projeto'] ?? ''), 'redmine_situacao' => (string)($r['redmine_situacao'] ?? ''),
         'cancelamento' => json_decode((string)($r['cancelamento'] ?? ''), true) ?: null,
+        'finalizada_em' => (string)($r['finalizada_em'] ?? ''),
     ];
 }
 
@@ -448,7 +467,7 @@ function sol_criar($obraId, array $u, array $d, $pdf)
         if (!$s['itens'] || !$s['titulo']) throw new InvalidArgumentException('Informe o título e ao menos um item.');
         q_global('DELETE FROM sup_solicitacao_pdfs WHERE solicitacao_id = ? AND obra_id = ?', [$id, (int)$obraId]);
         q_global('INSERT INTO sup_solicitacao_pdfs (solicitacao_id, obra_id, versao, conteudo, gerado_em) VALUES (?, ?, ?, ?, ?)', [$id, (int)$obraId, $d['documento_hash'], base64_encode($pdf), sol_agora()]);
-        q_global("UPDATE sup_solicitacoes SET situacao = 'criada' WHERE id = ? AND obra_id = ?", [$id, (int)$obraId]);
+        q_global("UPDATE sup_solicitacoes SET situacao = 'criada', finalizada_em = ? WHERE id = ? AND obra_id = ?", [sol_agora(), $id, (int)$obraId]);
         bd()->commit();
     } catch (Throwable $e) { if (bd()->inTransaction()) bd()->rollBack(); throw $e; }
     return sol_formatar(sol_obter($obraId, $id));

@@ -135,7 +135,10 @@
       if (CFG.abrir) await abrir(CFG.abrir); else desenharLista();
     } catch (e) { app.innerHTML = `<div class="faixa">${esc(e.message)}</div>`; }
   }
-  async function carregarLista() { ST.lista = (await api('listar')).inspecoes || []; }
+  async function carregarLista() {
+    const j = await api('listar'); ST.lista = j.inspecoes || [];
+    if (j.nc_novas > 0) aviso(`${j.nc_novas} não conformidade(s) das inspeções já gravadas entraram como NOVAS em Qualidade › Não conformidades.`);
+  }
 
   const SIT = { liberada: 'LIBERADA', nao_liberada: 'NÃO LIBERADA', rascunho: 'EM PREENCHIMENTO' };
   function desenharLista() {
@@ -378,12 +381,13 @@
     if (nc) ps.push(n ? `<span class="sel nc">${esc(n.codigo)} · Qualidade · ${esc(SIT_NC[n.situacao] || n.situacao)}</span>` : ncBloq() ? '<span class="sel pend">não conformidade: só a gestão lança na Qualidade</span>' : '<span class="sel pend">não conformidade: entra como NOVA na Qualidade ao salvar</span>');
     return `<span class="insp-lanc" data-lanc="${esc(chave)}" data-ldv="${desvio ? 1 : 0}" data-lnc="${nc ? 1 : 0}">${ps.join('')}</span>`;
   }
+  const regItem = r => (r === 'nc' || r === 'so_desvio') ? r : 'ambos';   // padrão (e o antigo "desvio"): desvio + não conformidade
   function lancarComoHtml(path, v, chave) {
-    const reg = v.registro || 'desvio', nc = reg !== 'desvio';
+    const reg = regItem(v.registro), nc = reg !== 'so_desvio';
     return `<label>Lançar como<select data-p="${path}.registro"${ro()}>
-        <option value="desvio"${reg === 'desvio' ? ' selected' : ''}>Desvio (SESMT › Ocorrências)</option>
-        <option value="nc"${reg === 'nc' ? ' selected' : ''}${ncBloq() && reg !== 'nc' ? ' disabled' : ''}>Não conformidade (Qualidade)</option>
-        <option value="ambos"${reg === 'ambos' ? ' selected' : ''}${ncBloq() && reg !== 'ambos' ? ' disabled' : ''}>Desvio e não conformidade</option></select></label>
+        <option value="ambos"${reg === 'ambos' ? ' selected' : ''}>Desvio e não conformidade (padrão)</option>
+        <option value="nc"${reg === 'nc' ? ' selected' : ''}>Só não conformidade (Qualidade)</option>
+        <option value="so_desvio"${reg === 'so_desvio' ? ' selected' : ''}>Só desvio (SESMT › Ocorrências)</option></select></label>
       ${nc ? `<label>Prazo para a empresa responder<input type="date" data-p="${path}.prazo_nc" value="${esc(v.prazo_nc || prazoPadrao())}"${ro()}></label>` : ''}
       <div class="full">${seloLanc(chave, reg !== 'nc', nc)}</div>`;
   }
@@ -744,13 +748,13 @@
 
     // ---- desvios e não conformidades lançados (checklist + avulsos)
     const lanc = [
-      ...ncs.map(n => ({ chave: `${n.tipo}-${n.b.uid}-${n.it.k}`, reg: n.v.registro || 'desvio', titulo: n.it.nome, onde: n.tipo === 'e' ? nomeEq(n.b, eqs.indexOf(n.b)) : n.b.nome, grav: n.v.paralisou ? 'alta' : 'media', prazo: n.v.prazo_nc || '', origem: 'checklist' })),
+      ...ncs.map(n => ({ chave: `${n.tipo}-${n.b.uid}-${n.it.k}`, reg: regItem(n.v.registro), titulo: n.it.nome, onde: n.tipo === 'e' ? nomeEq(n.b, eqs.indexOf(n.b)) : n.b.nome, grav: n.v.paralisou ? 'alta' : 'media', prazo: n.v.prazo_nc || '', origem: 'checklist' })),
       ...regs.map(r => ({ chave: 'r-' + r.uid, reg: r.tipo === 'nc' ? 'nc' : 'desvio', titulo: r.titulo || (r.tipo === 'nc' ? 'Não conformidade' : 'Desvio'), onde: (frPorUid[r.frente] || {}).nome || r.local || '—', grav: r.gravidade || 'media', prazo: r.prazo || '', origem: 'avulso', r })),
     ];
     if (lanc.length) {
       const sReg = s++;
       const tipoTxt = x => x.reg === 'ambos' ? 'Desvio e não conformidade' : x.reg === 'nc' ? 'Não conformidade' : 'Desvio';
-      const ondeTxt = x => [x.reg !== 'nc' ? 'SESMT › Ocorrências (desvio)' : '', x.reg !== 'desvio' ? (ncInfo[x.chave] ? `Qualidade: ${ncInfo[x.chave].codigo} (${SIT_NC[ncInfo[x.chave].situacao] || ncInfo[x.chave].situacao})` : 'Qualidade (não lançada)') : ''].filter(Boolean).join(' · ');
+      const ondeTxt = x => [x.reg !== 'nc' ? 'SESMT › Ocorrências (desvio)' : '', !['desvio', 'so_desvio'].includes(x.reg) ? (ncInfo[x.chave] ? `Qualidade: ${ncInfo[x.chave].codigo} (${SIT_NC[ncInfo[x.chave].situacao] || ncInfo[x.chave].situacao})` : 'Qualidade (não lançada)') : ''].filter(Boolean).join(' · ');
       corpo += `<h2>${sReg}. Desvios e não conformidades registrados</h2>
         <p>Os registros abaixo foram lançados a partir desta inspeção: os desvios em SESMT › Ocorrências e as não conformidades em Qualidade, onde a empresa executante responde e a gerenciadora valida.</p>
         <table class="in-nr"><thead><tr><th>#</th><th>Registro</th><th>Tipo</th><th>Onde</th><th>Gravidade</th><th>Prazo</th><th>Lançado em</th></tr></thead><tbody>

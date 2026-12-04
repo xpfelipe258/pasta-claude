@@ -392,7 +392,7 @@ function insp_sanear(array $d)
                 $x += ['descricao' => insp_txt($it['descricao'] ?? '', 1500), 'hora' => $hora($it['hora'] ?? ''),
                     'acao' => insp_txt($it['acao'] ?? '', 1500), 'corrigida' => ($it['corrigida'] ?? '') === 'sim' ? 'sim' : 'nao',
                     'paralisou' => !empty($it['paralisou']) ? 1 : 0,
-                    'registro' => in_array($it['registro'] ?? '', ['desvio', 'nc', 'ambos'], true) ? $it['registro'] : 'desvio',
+                    'registro' => insp_registro_item($it['registro'] ?? ''),
                     'prazo_nc' => data_valida((string)($it['prazo_nc'] ?? '')) ? (string)$it['prazo_nc'] : ''];
             }
             $out[$k] = $x;
@@ -513,6 +513,7 @@ function insp_salvar(array $u, $id, $data, $empresa, array $dadosBrutos)
     $d['_desvios'] = insp_sincronizar_desvios((int)$id, $data, $empresa, $d, (array)$mapaAntes);
     $d['_ncs'] = insp_sincronizar_ncs((int)$id, $data, $empresa, $d, (array)($dadosAntes['_ncs'] ?? []), $quem);
     $d['_ncfotos'] = insp_nc_fotos_copiar((int)$id, $d['_ncs'], (array)($dadosAntes['_ncfotos'] ?? []), $quem);
+    $d['_ncs_v'] = sesmt_escopo_empresa() === '' ? INSP_NCS_VERSAO : ($dadosAntes['_ncs_v'] ?? 0);
     q_global('UPDATE sesmt_inspecoes SET dados = ? WHERE id = ? AND obra_id = ?', [json_encode($d, JSON_UNESCAPED_UNICODE), (int)$id, sesmt_obra_id()]);
     return (int)$id;
 }
@@ -528,12 +529,19 @@ function insp_tipo_desvio($k)
     return $m[$k] ?? 'Ambiente';
 }
 
+/** Como o item NÃO CONFORME do checklist é lançado: 'ambos' (padrão: desvio no SESMT e não conformidade na Qualidade),
+ *  'nc' (só Qualidade) ou 'so_desvio' (só SESMT). O antigo 'desvio' era o padrão da primeira versão e vale como 'ambos'. */
+function insp_registro_item($v)
+{
+    return in_array($v, ['nc', 'so_desvio'], true) ? $v : 'ambos';
+}
+
 const INSP_GRAV = ['baixa' => 'Baixa', 'media' => 'Média', 'alta' => 'Alta', 'critica' => 'Crítica'];
 const INSP_TIPOS_DESVIO = ['EPI', 'Ferramenta', 'Comportamental', 'Treinamentos', 'Máquinas', 'Ambiente'];
 
 /**
  * O que a inspeção lança fora dela: cada item NÃO CONFORME do checklist (lançado como desvio, não conformidade ou os dois,
- * escolha "registro" do item; padrão = desvio) e cada desvio / não conformidade avulso. Chave estável: e|f-{bloco}-{item} ou r-{uid}.
+ * escolha "registro" do item; padrão = os dois) e cada desvio / não conformidade avulso. Chave estável: e|f-{bloco}-{item} ou r-{uid}.
  */
 function insp_lancaveis($data, array $d)
 {
@@ -545,21 +553,21 @@ function insp_lancaveis($data, array $d)
         }
     }
     $frentes = [];
-    foreach ($d['frentes'] as $f) {
-        $frentes[$f['uid']] = $f;
+    foreach ((array)($d['frentes'] ?? []) as $f) {
+        $frentes[$f['uid'] ?? ''] = $f;
     }
     $prazoPadrao = (new DateTimeImmutable((string)$data))->modify('+3 days')->format('Y-m-d');
     $out = [];
     foreach (['equipamentos' => 'e', 'frentes' => 'f'] as $lista => $pre) {
-        foreach ($d[$lista] as $b) {
-            foreach ($b['itens'] as $k => $v) {
+        foreach ((array)($d[$lista] ?? []) as $b) {
+            foreach ((array)($b['itens'] ?? []) as $k => $v) {
                 if (($v['st'] ?? '') !== 'nc') {
                     continue;
                 }
-                $reg = $v['registro'] ?? 'desvio';
+                $reg = insp_registro_item($v['registro'] ?? '');
                 $fr = $pre === 'f' ? $b : ($frentes[$b['frente'] ?? ''] ?? null);
                 $onde = $pre === 'e' ? trim(($b['nome'] ?: 'Equipamento') . ($b['prefixo'] ? ' (' . $b['prefixo'] . ')' : '')) : ($b['nome'] ?: 'Frente');
-                $out[] = ['chave' => $pre . '-' . $b['uid'] . '-' . $k, 'desvio' => $reg !== 'nc', 'nc' => $reg !== 'desvio',
+                $out[] = ['chave' => $pre . '-' . $b['uid'] . '-' . $k, 'desvio' => $reg !== 'nc', 'nc' => $reg !== 'so_desvio',
                     'titulo' => $nomes[$k] ?? $k, 'onde' => $onde, 'local' => trim(($fr['local'] ?? '') ?: $onde),
                     'descricao' => (string)($v['descricao'] ?? ''), 'hora' => (string)($v['hora'] ?? ''), 'acao' => (string)($v['acao'] ?? ''),
                     'corrigida' => ($v['corrigida'] ?? '') === 'sim', 'gravidade' => !empty($v['paralisou']) ? 'alta' : 'media',
@@ -777,6 +785,32 @@ function insp_nc_fotos_atualizar($inspId, $quem)
             qualidade_versao_subir();
         }
     }
+}
+
+const INSP_NCS_VERSAO = 2;
+/**
+ * Inspeções gravadas antes de a não conformidade do checklist ir para a Qualidade por padrão: na primeira vez que a gestão
+ * abre a lista, cada uma lança as não conformidades que faltam (como NOVAS na Qualidade, com as fotos do antes). Uma vez só por inspeção.
+ */
+function insp_sincronizar_antigas()
+{
+    if (sesmt_escopo_empresa() !== '') {
+        return 0;
+    }
+    $n = 0;
+    foreach (q_global('SELECT id, data, empresa, dados, criado_por FROM sesmt_inspecoes WHERE obra_id = ? ORDER BY id', [sesmt_obra_id()])->fetchAll() as $r) {
+        $d = json_decode((string)$r['dados'], true);
+        if (!is_array($d) || (int)($d['_ncs_v'] ?? 0) >= INSP_NCS_VERSAO || !data_valida((string)$r['data']) || trim((string)$r['empresa']) === '') {
+            continue;
+        }
+        $antes = (array)($d['_ncs'] ?? []);
+        $d['_ncs'] = insp_sincronizar_ncs((int)$r['id'], (string)$r['data'], (string)$r['empresa'], $d, $antes, (string)($r['criado_por'] ?? ''));
+        $d['_ncfotos'] = insp_nc_fotos_copiar((int)$r['id'], $d['_ncs'], (array)($d['_ncfotos'] ?? []), (string)($r['criado_por'] ?? ''));
+        $d['_ncs_v'] = INSP_NCS_VERSAO;
+        q_global('UPDATE sesmt_inspecoes SET dados = ? WHERE id = ? AND obra_id = ?', [json_encode($d, JSON_UNESCAPED_UNICODE), (int)$r['id'], sesmt_obra_id()]);
+        $n += count(array_diff_key($d['_ncs'], $antes));
+    }
+    return $n;
 }
 
 /** Códigos das NCs ligadas à inspeção (para a tela e o relatório): chave → {id, codigo, situacao}. */

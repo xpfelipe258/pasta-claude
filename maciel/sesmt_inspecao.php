@@ -80,7 +80,8 @@ try {
         exit;
     }
     if ($acao === 'listar') {
-        insp_resp(200, ['ok' => true, 'inspecoes' => insp_listar(), 'pode_editar' => $podeEditar]);
+        $ncNovas = $podeEditar ? insp_sincronizar_antigas() : 0;   // inspeções antigas: não conformidades do checklist entram na Qualidade
+        insp_resp(200, ['ok' => true, 'inspecoes' => insp_listar(), 'pode_editar' => $podeEditar, 'nc_novas' => $ncNovas]);
     }
     if ($acao === 'abrir') {
         $r = insp_obter((int)($_GET['id'] ?? 0));
