@@ -31,7 +31,7 @@ function sol_garantir()
     // Migração aditiva: solicitações existentes continuam sendo de materiais.
     $colunas = $driver === 'sqlite' ? bd()->query('PRAGMA table_info(sup_solicitacoes)')->fetchAll() : bd()->query('SHOW COLUMNS FROM sup_solicitacoes')->fetchAll();
     $nomes = array_column($colunas, $driver === 'sqlite' ? 'name' : 'Field');
-    foreach (['tipo' => "VARCHAR(12) NOT NULL DEFAULT 'materiais'", 'regras_fixadores' => $longo . ' NULL', 'mapas' => $longo . ' NULL'] as $nome => $def) {
+    foreach (['tipo' => "VARCHAR(12) NOT NULL DEFAULT 'materiais'", 'regras_fixadores' => $longo . ' NULL', 'mapas' => $longo . ' NULL', 'redmine_envio' => $longo . ' NULL', 'cancelamento' => $longo . ' NULL'] as $nome => $def) {
         if (in_array($nome, $nomes, true)) continue;
         try { bd()->exec('ALTER TABLE sup_solicitacoes ADD COLUMN ' . $nome . ' ' . $def); }
         catch (PDOException $e) {
@@ -89,6 +89,7 @@ function sol_formatar(array $r)
         'enviado_por' => (string)($r['enviado_por'] ?? ''), 'enviado_em' => (string)($r['enviado_em'] ?? ''),
         'redmine_id' => (int)($r['redmine_id'] ?? 0), 'redmine_url' => (string)($r['redmine_url'] ?? ''),
         'redmine_projeto' => (string)($r['redmine_projeto'] ?? ''), 'redmine_situacao' => (string)($r['redmine_situacao'] ?? ''),
+        'cancelamento' => json_decode((string)($r['cancelamento'] ?? ''), true) ?: null,
     ];
 }
 
@@ -104,7 +105,7 @@ function sol_enviadas_dia($obraId, $dia)
     if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$dia)) {
         throw new InvalidArgumentException('Dia inválido.');
     }
-    $rs = q_global("SELECT * FROM sup_solicitacoes WHERE obra_id = ? AND situacao = 'enviada' AND enviado_em LIKE ? ORDER BY enviado_em, id", [(int)$obraId, $dia . '%'])->fetchAll();
+    $rs = q_global("SELECT * FROM sup_solicitacoes WHERE obra_id = ? AND situacao IN ('enviada', 'cancelando', 'cancelada') AND enviado_em LIKE ? ORDER BY enviado_em, id", [(int)$obraId, $dia . '%'])->fetchAll();
     return array_map(static function ($r) {
         $f = sol_formatar($r + ['pdf_versao' => '']);
         $qtd = 0.0; $kg = 0.0;
@@ -113,7 +114,8 @@ function sol_enviadas_dia($obraId, $dia)
         }
         return ['codigo' => $f['codigo'], 'titulo' => $f['titulo'], 'tipo' => $f['tipo'], 'prazo' => $f['prazo'], 'itens' => count($f['itens']),
             'qtd' => round($qtd, 3), 'peso' => round($kg, 2), 'enviado_por' => $f['enviado_por'], 'enviado_em' => $f['enviado_em'],
-            'redmine_id' => $f['redmine_id'], 'redmine_url' => $f['redmine_url'], 'redmine_projeto' => $f['redmine_projeto'], 'redmine_situacao' => $f['redmine_situacao']];
+            'redmine_id' => $f['redmine_id'], 'redmine_url' => $f['redmine_url'], 'redmine_projeto' => $f['redmine_projeto'], 'redmine_situacao' => $f['redmine_situacao'],
+            'situacao' => $f['situacao'], 'cancelado_em' => (string)($f['cancelamento']['em'] ?? '')];
     }, $rs);
 }
 
@@ -457,8 +459,8 @@ function sol_pdf_registrado($obraId, $id)
     $r = sol_obter($obraId, $id);
     if (!$r) throw new RuntimeException('Solicitação não encontrada.', 404);
     $p = q_global('SELECT * FROM sup_solicitacao_pdfs WHERE solicitacao_id = ? AND obra_id = ?', [(int)$id, (int)$obraId])->fetch();
-    if (!$p || !in_array($r['situacao'], ['criada', 'enviando', 'enviada'], true) || !hash_equals(sol_documento_hash($r), (string)$p['versao'])) {
-        throw new RuntimeException('Crie a solicitação para registrar o PDF da versão atual.', 409);
+    if (!$p || !in_array($r['situacao'], ['criada', 'enviando', 'enviada', 'cancelando', 'cancelada'], true) || !hash_equals(sol_documento_hash($r), (string)$p['versao'])) {
+        throw new RuntimeException('Finalize a solicitação para registrar o PDF da versão atual.', 409);
     }
     $pdf = base64_decode((string)$p['conteudo'], true);
     sol_pdf_conferir($pdf);
@@ -608,7 +610,7 @@ function sol_enviar($obraId, array $u, array $d)
         throw new RuntimeException('Solicitação não encontrada.', 404);
     }
     if ($r['situacao'] !== 'criada') {
-        throw new RuntimeException('Crie a solicitação antes de enviar. Ela pode já ter sido enviada ou estar em conferência. ' . $r['codigo'] . ($r['redmine_id'] ? ' (tarefa #' . $r['redmine_id'] . ')' : '') . '.', 409);
+        throw new RuntimeException('Só uma solicitação FINALIZADA pode ser enviada ao Redmine. Finalize ' . $r['codigo'] . ' antes de enviar' . ($r['redmine_id'] ? ' (já está na tarefa #' . $r['redmine_id'] . ')' : '') . '.', 409);
     }
     $pdf = sol_pdf_registrado($obraId, $id)['pdf'];
     if (!is_string($d['documento_hash'] ?? null) || !hash_equals(sol_documento_hash($r), $d['documento_hash'])) {
@@ -668,8 +670,113 @@ function sol_enviar($obraId, array $u, array $d)
     }
     $tid = (int)$t['id'];
     $quem = (string)($u['nome'] ?? $u['login'] ?? '');
-    q_global("UPDATE sup_solicitacoes SET situacao = 'enviada', enviado_por = ?, enviado_em = ?, redmine_id = ?, redmine_url = ?, redmine_projeto = ?, redmine_situacao = ?
+    // A configuração usada no envio fica gravada: o pedido de cancelamento vai para o mesmo destino.
+    $envio = ['project_id' => $projeto, 'tracker_id' => $cfg['tracker_id'], 'status_id' => $cfg['status_id'], 'priority_id' => $cfg['priority_id'],
+        'assigned_to_id' => $cfg['responsavel'], 'projeto' => (string)($cfg['projeto_caminho'] ?? $cfg['projeto_nome'] ?? ''), 'responsavel' => (string)($cfg['responsavel_nome'] ?? ''),
+        'prazo' => (int)$cfg['prazo']];
+    q_global("UPDATE sup_solicitacoes SET situacao = 'enviada', enviado_por = ?, enviado_em = ?, redmine_id = ?, redmine_url = ?, redmine_projeto = ?, redmine_situacao = ?, redmine_envio = ?
         WHERE id = ? AND obra_id = ?", [$quem, sol_agora(), $tid, sol_redmine_base() . '/issues/' . $tid,
-        mb_substr((string)($t['project']['name'] ?? ''), 0, 200), mb_substr((string)($t['status']['name'] ?? ''), 0, 120), $id, (int)$obraId]);
+        mb_substr((string)($t['project']['name'] ?? ''), 0, 200), mb_substr((string)($t['status']['name'] ?? ''), 0, 120), json_encode($envio, JSON_UNESCAPED_UNICODE), $id, (int)$obraId]);
     return sol_formatar(sol_obter($obraId, $id));
+}
+
+/**
+ * Cancela a solicitação. Criada ou finalizada (sem envio): só muda a situação, com o motivo.
+ * Enviada: cria uma NOVA tarefa no Redmine, no mesmo projeto/tipo/prioridade/responsável usados no envio, pedindo o cancelamento
+ * do pedido (com o PDF registrado em anexo e referência à tarefa original). A linha fica "cancelando" durante a chamada.
+ */
+function sol_cancelar($obraId, array $u, array $d)
+{
+    $id = (int)($d['id'] ?? 0);
+    $motivo = sol_texto($d['motivo'] ?? '', 1000, true);
+    if (mb_strlen($motivo) < 5) {
+        throw new InvalidArgumentException('Informe o motivo do cancelamento (ao menos 5 caracteres).');
+    }
+    $r = sol_obter($obraId, $id);
+    if (!$r) {
+        throw new RuntimeException('Solicitação não encontrada.', 404);
+    }
+    $quem = (string)($u['nome'] ?? $u['login'] ?? '');
+    $registro = ['motivo' => $motivo, 'por' => $quem, 'em' => sol_agora(), 'situacao_antes' => (string)$r['situacao']];
+    if (in_array($r['situacao'], ['rascunho', 'criada'], true)) {
+        $n = q_global("UPDATE sup_solicitacoes SET situacao = 'cancelada', cancelamento = ?, atualizado_por = ?, atualizado_em = ? WHERE id = ? AND obra_id = ? AND situacao IN ('rascunho', 'criada')",
+            [json_encode($registro, JSON_UNESCAPED_UNICODE), $quem, sol_agora(), $id, (int)$obraId])->rowCount();
+        if (!$n) {
+            throw new RuntimeException('A solicitação mudou de situação. Atualize a lista e tente de novo.', 409);
+        }
+        if (function_exists('registrar_global')) registrar_global('solicitacao_cancelada', ['obra' => (int)$obraId, 'solicitacao' => $id]);
+        return sol_formatar(sol_obter($obraId, $id) + ['pdf_versao' => '']);
+    }
+    if ($r['situacao'] !== 'enviada') {
+        throw new RuntimeException('Esta solicitação ' . ($r['situacao'] === 'cancelada' ? 'já está cancelada' : 'está em envio ou em conferência') . '.', 409);
+    }
+    if (!sol_redmine_vinculado($u)) {
+        throw new RuntimeException('Só quem está conectado ao Redmine cancela uma solicitação já enviada (o pedido de cancelamento vira uma tarefa).', 403);
+    }
+    $tidOriginal = (int)$r['redmine_id'];
+    try { $pdf = sol_pdf_registrado($obraId, $id)['pdf']; } catch (Throwable $e) { $pdf = null; }   // envio antigo sem PDF registrado: o pedido vai sem anexo
+    $s = sol_formatar($r + ['pdf_versao' => '']);
+    // Destino: a configuração gravada no envio; envio antigo (sem ela) lê a própria tarefa original no Redmine.
+    $envio = json_decode((string)($r['redmine_envio'] ?? ''), true);
+    if (!is_array($envio) || empty($envio['project_id'])) {
+        if ($tidOriginal <= 0) {
+            throw new RuntimeException('Não foi possível achar a tarefa original no Redmine para repetir o destino.', 409);
+        }
+        $orig = sol_redmine('/issues/' . $tidOriginal . '.json')['issue'] ?? null;
+        if (!is_array($orig) || empty($orig['project']['id'])) {
+            throw new RuntimeException('O Redmine não devolveu a tarefa original #' . $tidOriginal . '. Confira o acesso da conta conectada.', 502);
+        }
+        $envio = ['project_id' => (int)$orig['project']['id'], 'tracker_id' => (int)($orig['tracker']['id'] ?? 0), 'priority_id' => (int)($orig['priority']['id'] ?? 0),
+            'assigned_to_id' => (int)($orig['assigned_to']['id'] ?? 0), 'status_id' => 0, 'projeto' => (string)($orig['project']['name'] ?? ''), 'prazo' => 0];
+    }
+    $hoje = new DateTimeImmutable('today', new DateTimeZone('America/Sao_Paulo'));
+    $nomeObra = (string)((obra_atual() ?: [])['nome'] ?? 'Obra');
+    $data = static fn($iso) => preg_match('/^(\d{4})-(\d{2})-(\d{2})/', (string)$iso, $m) ? "$m[3]/$m[2]/$m[1]" : (string)$iso;
+    $desc = 'SOLICITAÇÃO DE CANCELAMENTO DO PEDIDO ' . $s['codigo'] . ' — ' . $nomeObra . "\n\n"
+        . 'O pedido ' . $s['codigo'] . ' (' . $s['titulo'] . ') foi enviado' . ($tidOriginal ? ' na tarefa #' . $tidOriginal : '') . ' em ' . $data($s['enviado_em']) . ($s['enviado_por'] ? ' por ' . $s['enviado_por'] : '') . ".\n"
+        . 'Solicitamos o CANCELAMENTO deste pedido: os itens abaixo NÃO devem mais ser fabricados nem enviados.' . "\n\n"
+        . 'Motivo: ' . $motivo . "\n"
+        . 'Cancelamento registrado no sistema Gestão de Obras por ' . $quem . ' em ' . $data($registro['em']) . ' ' . substr($registro['em'], 11, 5) . ".\n\n"
+        . sol_descricao($s, obra_atual() ?: []);
+    $issue = ['project_id' => (int)$envio['project_id'], 'subject' => mb_substr($s['codigo'] . ' · CANCELAMENTO do pedido · ' . $s['titulo'], 0, 255),
+        'description' => mb_substr($desc, 0, 64000), 'start_date' => $hoje->format('Y-m-d'), 'due_date' => $hoje->modify('+' . max(0, (int)($envio['prazo'] ?? 0)) . ' days')->format('Y-m-d')];
+    foreach (['tracker_id', 'status_id', 'priority_id', 'assigned_to_id'] as $k) {
+        if (!empty($envio[$k])) $issue[$k] = (int)$envio[$k];
+    }
+    $reservou = q_global("UPDATE sup_solicitacoes SET situacao = 'cancelando' WHERE id = ? AND obra_id = ? AND situacao = 'enviada'", [$id, (int)$obraId])->rowCount();
+    if (!$reservou) {
+        throw new RuntimeException('Esta solicitação está sendo cancelada por outra pessoa agora.', 409);
+    }
+    $criacaoIniciada = false;
+    try {
+        if ($pdf !== null) {
+            $nomePdf = $s['codigo'] . '-cancelamento.pdf';
+            $upload = sol_redmine('/uploads.json?filename=' . rawurlencode($nomePdf), 'POST', $pdf, 'application/octet-stream');
+            $token = $upload['upload']['token'] ?? '';
+            if (!is_string($token) || $token === '') { throw new RuntimeException('O Redmine não confirmou o anexo PDF. Nenhuma tarefa foi criada.', 502); }
+            $issue['uploads'] = [['token' => $token, 'filename' => $nomePdf, 'content_type' => 'application/pdf', 'description' => 'Pedido cancelado ' . $s['codigo']]];
+        }
+        $criacaoIniciada = true;
+        $t = sol_redmine('/issues.json', 'POST', ['issue' => $issue])['issue'] ?? null;
+        if (!is_array($t) || empty($t['id'])) {
+            throw new RuntimeException('O Redmine não confirmou a tarefa de cancelamento. Confira o projeto antes de tentar de novo.', 502);
+        }
+    } catch (Throwable $e) {
+        if (!$criacaoIniciada || in_array((int)$e->getCode(), [400, 401, 403, 404, 409, 422], true)) {
+            q_global("UPDATE sup_solicitacoes SET situacao = 'enviada' WHERE id = ? AND obra_id = ? AND situacao = 'cancelando'", [$id, (int)$obraId]);
+            throw $e;
+        }
+        throw new RuntimeException('O Redmine não confirmou a tarefa de cancelamento. A solicitação ficou em conferência para evitar duplicidade.', 502);
+    }
+    $tid = (int)$t['id'];
+    // Liga as duas tarefas e deixa uma nota na original (se a conta não puder, o cancelamento continua valendo).
+    if ($tidOriginal > 0) {
+        try { sol_redmine('/issues/' . $tid . '/relations.json', 'POST', ['relation' => ['issue_to_id' => $tidOriginal, 'relation_type' => 'relates']]); } catch (Throwable $e) { }
+        try { sol_redmine('/issues/' . $tidOriginal . '.json', 'PUT', ['issue' => ['notes' => 'Pedido ' . $s['codigo'] . ' CANCELADO. Cancelamento solicitado na tarefa #' . $tid . '. Motivo: ' . $motivo]]); } catch (Throwable $e) { }
+    }
+    $registro += ['redmine_id' => $tid, 'redmine_url' => sol_redmine_base() . '/issues/' . $tid, 'redmine_projeto' => (string)($t['project']['name'] ?? $envio['projeto'] ?? '')];
+    q_global("UPDATE sup_solicitacoes SET situacao = 'cancelada', cancelamento = ?, atualizado_por = ?, atualizado_em = ? WHERE id = ? AND obra_id = ?",
+        [json_encode($registro, JSON_UNESCAPED_UNICODE), $quem, sol_agora(), $id, (int)$obraId]);
+    if (function_exists('registrar_global')) registrar_global('solicitacao_cancelada', ['obra' => (int)$obraId, 'solicitacao' => $id, 'tarefa' => $tid]);
+    return sol_formatar(sol_obter($obraId, $id) + ['pdf_versao' => '']);
 }

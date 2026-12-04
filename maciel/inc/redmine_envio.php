@@ -61,7 +61,7 @@ function rme_opcoes(callable $api, $id)
 
 function rme_chave($modulo, $uid)
 {
-    if (!in_array($modulo, ['rdo', 'solicitacao'], true) || (int)$uid <= 0) throw new RuntimeException('Usuário ou configuração inválida.', 403);
+    if (!in_array($modulo, ['rdo', 'solicitacao', 'relatorio'], true) || (int)$uid <= 0) throw new RuntimeException('Usuário ou configuração inválida.', 403);
     return 'redmine_envio_' . $modulo . '_' . (int)$uid;
 }
 function rme_config_ler($modulo, $uid)

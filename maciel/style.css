@@ -2228,3 +2228,15 @@ tr.sol-det table { margin: 6px 0 10px; }
 .sol-mleg { font-size: 12px; }
 .sol-mleg i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 3px 0 6px; vertical-align: -1px; }
 .sol-mleg i:first-child { margin-left: 0; }
+
+/* Solicitação: situações CRIADA · FINALIZADA · ENVIADA · CANCELADA (2026-12-04) */
+.sol-selo.fin { background: #e5efff; color: #174786; border: 1px solid #6b93d6; }
+.sol-selo.conf { background: #fde7c7; color: #7c3d00; border: 1px solid #f59e0b; }
+.sol-selo.canc { background: #f1f1f1; color: #6b2121; border: 1px solid #c97a7a; text-decoration: line-through; text-decoration-thickness: 1px; }
+.sol-reg tr.sol-l-canc > td { color: #6b7280; }
+.sol-reg tr.sol-l-canc > td b { text-decoration: line-through; }
+.sol-tarefa.canc { color: #b91c1c; font-weight: 700; }
+.sol-canc-mot { margin: 6px 0 8px; padding: 6px 10px; background: #fef2f2; border-left: 4px solid #dc2626; border-radius: 4px; }
+.sol-reg td .btn { margin: 1px 0; }
+.sol-env-lista { padding: 5px 9px; }
+.sol-aviso.ok { background: #dcfce7; color: #14532d; border: 1px solid #86efac; }

@@ -391,7 +391,9 @@ function insp_sanear(array $d)
             if ($st === 'nc') {
                 $x += ['descricao' => insp_txt($it['descricao'] ?? '', 1500), 'hora' => $hora($it['hora'] ?? ''),
                     'acao' => insp_txt($it['acao'] ?? '', 1500), 'corrigida' => ($it['corrigida'] ?? '') === 'sim' ? 'sim' : 'nao',
-                    'paralisou' => !empty($it['paralisou']) ? 1 : 0];
+                    'paralisou' => !empty($it['paralisou']) ? 1 : 0,
+                    'registro' => in_array($it['registro'] ?? '', ['desvio', 'nc', 'ambos'], true) ? $it['registro'] : 'desvio',
+                    'prazo_nc' => data_valida((string)($it['prazo_nc'] ?? '')) ? (string)$it['prazo_nc'] : ''];
             }
             $out[$k] = $x;
         }
@@ -408,7 +410,21 @@ function insp_sanear(array $d)
         'observacoes' => insp_txt($d['observacoes'] ?? '', 3000),
         'equipamentos' => [],
         'frentes' => [],
+        'registros' => [],
     ];
+    // desvios e não conformidades avulsos (fora do checklist)
+    foreach (array_slice((array)($d['registros'] ?? []), 0, 40) as $r) {
+        if (!is_array($r)) {
+            continue;
+        }
+        $s['registros'][] = ['uid' => preg_replace('/[^a-z0-9]/', '', (string)($r['uid'] ?? '')) ?: bin2hex(random_bytes(4)),
+            'tipo' => ($r['tipo'] ?? '') === 'nc' ? 'nc' : 'desvio', 'titulo' => insp_txt($r['titulo'] ?? '', 200),
+            'descricao' => insp_txt($r['descricao'] ?? '', 1500), 'frente' => insp_txt($r['frente'] ?? '', 20), 'local' => insp_txt($r['local'] ?? '', 160),
+            'gravidade' => in_array($r['gravidade'] ?? '', array_keys(INSP_GRAV), true) ? $r['gravidade'] : 'media',
+            'tipo_desvio' => in_array($r['tipo_desvio'] ?? '', INSP_TIPOS_DESVIO, true) ? $r['tipo_desvio'] : 'Ambiente',
+            'prazo' => data_valida((string)($r['prazo'] ?? '')) ? (string)$r['prazo'] : '', 'acao' => insp_txt($r['acao'] ?? '', 1500),
+            'responsavel' => insp_txt($r['responsavel'] ?? '', 120), 'hora' => $hora($r['hora'] ?? '')];
+    }
     foreach (array_slice((array)($d['equipamentos'] ?? []), 0, 20) as $e) {
         if (!is_array($e)) {
             continue;
@@ -468,7 +484,8 @@ function insp_salvar(array $u, $id, $data, $empresa, array $dadosBrutos)
         }
     }
     $antes = $id ? insp_obter($id) : null;
-    $mapaAntes = $antes ? ((json_decode((string)$antes['dados'], true) ?: [])['_desvios'] ?? []) : [];
+    $dadosAntes = $antes ? (json_decode((string)$antes['dados'], true) ?: []) : [];
+    $mapaAntes = $dadosAntes['_desvios'] ?? [];
     $agora = sesmt_agora();
     $quem = (string)($u['nome'] ?? $u['login'] ?? '');
     $json = json_encode($d, JSON_UNESCAPED_UNICODE);
@@ -494,6 +511,8 @@ function insp_salvar(array $u, $id, $data, $empresa, array $dadosBrutos)
     }
     insp_padrao_gravar(['resp_sesmt' => $d['resp_sesmt'], 'resp_eng' => $d['resp_eng'], 'empresa' => $empresa, 'apoio' => $d['apoio'] ?? '']);
     $d['_desvios'] = insp_sincronizar_desvios((int)$id, $data, $empresa, $d, (array)$mapaAntes);
+    $d['_ncs'] = insp_sincronizar_ncs((int)$id, $data, $empresa, $d, (array)($dadosAntes['_ncs'] ?? []), $quem);
+    $d['_ncfotos'] = insp_nc_fotos_copiar((int)$id, $d['_ncs'], (array)($dadosAntes['_ncfotos'] ?? []), $quem);
     q_global('UPDATE sesmt_inspecoes SET dados = ? WHERE id = ? AND obra_id = ?', [json_encode($d, JSON_UNESCAPED_UNICODE), (int)$id, sesmt_obra_id()]);
     return (int)$id;
 }
@@ -509,9 +528,14 @@ function insp_tipo_desvio($k)
     return $m[$k] ?? 'Ambiente';
 }
 
-/** Cada não conformidade da inspeção vira (e se mantém) um desvio em Ocorrências › Desvios e incidentes, para contar no dashboard.
- *  Devolve o mapa "bloco-item" → id do desvio. Item que deixou de ser não conforme tem o desvio apagado. */
-function insp_sincronizar_desvios($inspId, $data, $empresa, array $d, array $mapaAntes)
+const INSP_GRAV = ['baixa' => 'Baixa', 'media' => 'Média', 'alta' => 'Alta', 'critica' => 'Crítica'];
+const INSP_TIPOS_DESVIO = ['EPI', 'Ferramenta', 'Comportamental', 'Treinamentos', 'Máquinas', 'Ambiente'];
+
+/**
+ * O que a inspeção lança fora dela: cada item NÃO CONFORME do checklist (lançado como desvio, não conformidade ou os dois,
+ * escolha "registro" do item; padrão = desvio) e cada desvio / não conformidade avulso. Chave estável: e|f-{bloco}-{item} ou r-{uid}.
+ */
+function insp_lancaveis($data, array $d)
 {
     $cat = insp_catalogo();
     $nomes = [];
@@ -524,6 +548,42 @@ function insp_sincronizar_desvios($inspId, $data, $empresa, array $d, array $map
     foreach ($d['frentes'] as $f) {
         $frentes[$f['uid']] = $f;
     }
+    $prazoPadrao = (new DateTimeImmutable((string)$data))->modify('+3 days')->format('Y-m-d');
+    $out = [];
+    foreach (['equipamentos' => 'e', 'frentes' => 'f'] as $lista => $pre) {
+        foreach ($d[$lista] as $b) {
+            foreach ($b['itens'] as $k => $v) {
+                if (($v['st'] ?? '') !== 'nc') {
+                    continue;
+                }
+                $reg = $v['registro'] ?? 'desvio';
+                $fr = $pre === 'f' ? $b : ($frentes[$b['frente'] ?? ''] ?? null);
+                $onde = $pre === 'e' ? trim(($b['nome'] ?: 'Equipamento') . ($b['prefixo'] ? ' (' . $b['prefixo'] . ')' : '')) : ($b['nome'] ?: 'Frente');
+                $out[] = ['chave' => $pre . '-' . $b['uid'] . '-' . $k, 'desvio' => $reg !== 'nc', 'nc' => $reg !== 'desvio',
+                    'titulo' => $nomes[$k] ?? $k, 'onde' => $onde, 'local' => trim(($fr['local'] ?? '') ?: $onde),
+                    'descricao' => (string)($v['descricao'] ?? ''), 'hora' => (string)($v['hora'] ?? ''), 'acao' => (string)($v['acao'] ?? ''),
+                    'corrigida' => ($v['corrigida'] ?? '') === 'sim', 'gravidade' => !empty($v['paralisou']) ? 'alta' : 'media',
+                    'tipo_desvio' => insp_tipo_desvio($k), 'prazo' => ($v['prazo_nc'] ?? '') ?: $prazoPadrao,
+                    'responsavel' => (string)($fr['encarregado'] ?? '')];
+            }
+        }
+    }
+    foreach ($d['registros'] ?? [] as $r) {
+        $fr = $frentes[$r['frente'] ?? ''] ?? null;
+        $onde = $fr ? ($fr['nome'] ?: 'Frente') : ($r['local'] ?: 'Inspeção de frentes');
+        $out[] = ['chave' => 'r-' . $r['uid'], 'desvio' => $r['tipo'] === 'desvio', 'nc' => $r['tipo'] === 'nc',
+            'titulo' => $r['titulo'] !== '' ? $r['titulo'] : ($r['tipo'] === 'nc' ? 'Não conformidade registrada na inspeção' : 'Desvio registrado na inspeção'),
+            'onde' => $onde, 'local' => trim($r['local'] ?: ($fr['local'] ?? '') ?: $onde), 'descricao' => $r['descricao'], 'hora' => $r['hora'] ?? '',
+            'acao' => $r['acao'], 'corrigida' => false, 'gravidade' => $r['gravidade'], 'tipo_desvio' => $r['tipo_desvio'],
+            'prazo' => $r['prazo'] ?: $prazoPadrao, 'responsavel' => $r['responsavel'] ?: (string)($fr['encarregado'] ?? '')];
+    }
+    return $out;
+}
+
+/** Desvios (Ocorrências › Desvios e incidentes, entram no dashboard), atualizados a cada gravação da inspeção.
+ *  Devolve o mapa chave → id do desvio. Registro que deixou de ser desvio tem o desvio apagado. */
+function insp_sincronizar_desvios($inspId, $data, $empresa, array $d, array $mapaAntes)
+{
     $colab = function ($nome) {
         $nome = trim((string)$nome);
         if ($nome === '') {
@@ -534,34 +594,27 @@ function insp_sincronizar_desvios($inspId, $data, $empresa, array $d, array $map
     };
     $novo = [];
     $agora = sesmt_agora();
-    foreach (['equipamentos' => 'e', 'frentes' => 'f'] as $lista => $pre) {
-        foreach ($d[$lista] as $b) {
-            foreach ($b['itens'] as $k => $v) {
-                if (($v['st'] ?? '') !== 'nc') {
-                    continue;
-                }
-                $chave = $pre . '-' . $b['uid'] . '-' . $k;
-                $fr = $pre === 'f' ? $b : ($frentes[$b['frente'] ?? ''] ?? null);
-                $onde = $pre === 'e' ? trim(($b['nome'] ?: 'Equipamento') . ($b['prefixo'] ? ' (' . $b['prefixo'] . ')' : '')) : ($b['nome'] ?: 'Frente');
-                $desc = 'Inspeção de frentes de ' . sesmt_fmt_data($data) . ' — ' . $onde . ': ' . ($nomes[$k] ?? $k) . '.'
-                    . (($v['descricao'] ?? '') !== '' ? ' ' . $v['descricao'] : '') . (($v['hora'] ?? '') !== '' ? ' (' . $v['hora'] . ')' : '');
-                $campos = ['empresa' => $empresa, 'ocorrencia' => 'Desvio', 'descricao' => mb_substr($desc, 0, 2000), 'data' => $data,
-                    'tipo' => insp_tipo_desvio($k), 'gravidade' => !empty($v['paralisou']) ? 'Alta' : 'Média',
-                    'acoes' => ($v['acao'] ?? '') !== '' ? $v['acao'] : null, 'prazo' => $data,
-                    'conclusao' => ($v['corrigida'] ?? '') === 'sim' ? $data : null,
-                    'colaborador_id' => $fr ? $colab($fr['encarregado'] ?? '') : null];
-                $existe = isset($mapaAntes[$chave]) ? q_global('SELECT id FROM sesmt_desvios WHERE id = ? AND obra_id = ?', [(int)$mapaAntes[$chave], sesmt_obra_id()])->fetchColumn() : false;
-                if ($existe) {
-                    $sets = implode(', ', array_map(function ($c) { return "`$c` = ?"; }, array_keys($campos)));
-                    q_global("UPDATE sesmt_desvios SET $sets, atualizado_em = ? WHERE id = ? AND obra_id = ?", array_merge(array_values($campos), [$agora, (int)$existe, sesmt_obra_id()]));
-                    $novo[$chave] = (int)$existe;
-                } else {
-                    $cols = array_keys($campos);
-                    q_global('INSERT INTO sesmt_desvios (obra_id, criado_em, atualizado_em, `' . implode('`, `', $cols) . '`) VALUES (?, ?, ?' . str_repeat(', ?', count($cols)) . ')',
-                        array_merge([sesmt_obra_id(), $agora, $agora], array_values($campos)));
-                    $novo[$chave] = (int)bd()->lastInsertId();
-                }
-            }
+    foreach (insp_lancaveis($data, $d) as $x) {
+        if (!$x['desvio']) {
+            continue;
+        }
+        $chave = $x['chave'];
+        $desc = 'Inspeção de frentes de ' . sesmt_fmt_data($data) . ' — ' . $x['onde'] . ': ' . $x['titulo'] . '.'
+            . ($x['descricao'] !== '' ? ' ' . $x['descricao'] : '') . ($x['hora'] !== '' ? ' (' . $x['hora'] . ')' : '');
+        $campos = ['empresa' => $empresa, 'ocorrencia' => 'Desvio', 'descricao' => mb_substr($desc, 0, 2000), 'data' => $data,
+            'tipo' => $x['tipo_desvio'], 'gravidade' => in_array($x['gravidade'], ['alta', 'critica'], true) ? 'Alta' : ($x['gravidade'] === 'baixa' ? 'Baixa' : 'Média'),
+            'acoes' => $x['acao'] !== '' ? $x['acao'] : null, 'prazo' => strpos($chave, 'r-') === 0 ? $x['prazo'] : $data,
+            'conclusao' => $x['corrigida'] ? $data : null, 'colaborador_id' => $colab($x['responsavel'])];
+        $existe = isset($mapaAntes[$chave]) ? q_global('SELECT id FROM sesmt_desvios WHERE id = ? AND obra_id = ?', [(int)$mapaAntes[$chave], sesmt_obra_id()])->fetchColumn() : false;
+        if ($existe) {
+            $sets = implode(', ', array_map(function ($c) { return "`$c` = ?"; }, array_keys($campos)));
+            q_global("UPDATE sesmt_desvios SET $sets, atualizado_em = ? WHERE id = ? AND obra_id = ?", array_merge(array_values($campos), [$agora, (int)$existe, sesmt_obra_id()]));
+            $novo[$chave] = (int)$existe;
+        } else {
+            $cols = array_keys($campos);
+            q_global('INSERT INTO sesmt_desvios (obra_id, criado_em, atualizado_em, `' . implode('`, `', $cols) . '`) VALUES (?, ?, ?' . str_repeat(', ?', count($cols)) . ')',
+                array_merge([sesmt_obra_id(), $agora, $agora], array_values($campos)));
+            $novo[$chave] = (int)bd()->lastInsertId();
         }
     }
     foreach ($mapaAntes as $chave => $did) {
@@ -570,6 +623,173 @@ function insp_sincronizar_desvios($inspId, $data, $empresa, array $d, array $map
         }
     }
     return $novo;
+}
+
+/** Empresa da NC = empresa executante da inspeção, com o nome exato do cadastro de empresas da obra (quando existir). */
+function insp_nc_empresa($empresa)
+{
+    $alvo = sesmt_norm_empresa($empresa);
+    foreach (q_global('SELECT nome FROM empresas WHERE obra_id = ?', [sesmt_obra_id()])->fetchAll(PDO::FETCH_COLUMN) as $n) {
+        if (sesmt_norm_empresa($n) === $alvo) {
+            return (string)$n;
+        }
+    }
+    return $alvo;
+}
+
+/** NC pode ser apagada junto com o registro da inspeção? Só enquanto ninguém respondeu. */
+function insp_nc_intocada(array $nc)
+{
+    if (($nc['situacao'] ?? '') !== 'aberta' || trim((string)($nc['respondida_em'] ?? '')) !== '' || trim((string)($nc['acao'] ?? '')) !== '') {
+        return false;
+    }
+    return !q_global('SELECT 1 FROM nc_respostas WHERE nc_id = ?', [(int)$nc['id']])->fetchColumn();
+}
+
+function insp_nc_apagar($ncId)
+{
+    $dir = importacao_diretorio(sesmt_obra_id()) . '/qualidade';
+    foreach (q_global('SELECT arquivo FROM nc_fotos WHERE nc_id = ? AND obra_id = ?', [(int)$ncId, sesmt_obra_id()])->fetchAll(PDO::FETCH_COLUMN) as $a) {
+        @unlink($dir . '/' . basename((string)$a));
+    }
+    q_global('DELETE FROM nc_fotos WHERE nc_id = ? AND obra_id = ?', [(int)$ncId, sesmt_obra_id()]);
+    q_global('DELETE FROM nao_conformidades WHERE id = ? AND obra_id = ?', [(int)$ncId, sesmt_obra_id()]);
+}
+
+/**
+ * Não conformidades lançadas na inspeção entram NA HORA como novas (Aguardando resposta) em Qualidade › Não conformidades, na obra principal.
+ * Enquanto a empresa não responde, a NC acompanha o que for corrigido na inspeção; registro que deixa de ser NC apaga a NC ainda intocada.
+ * Usuário de empresa (escopo do SESMT) não lança NC: as que já existem ficam como estão.
+ */
+function insp_sincronizar_ncs($inspId, $data, $empresa, array $d, array $mapaAntes, $quem)
+{
+    if (sesmt_escopo_empresa() !== '') {
+        return $mapaAntes;
+    }
+    $obraQ = sesmt_obra_id();
+    $cod = (string)(q_global('SELECT codigo FROM sesmt_inspecoes WHERE id = ? AND obra_id = ?', [(int)$inspId, $obraQ])->fetchColumn() ?: '');
+    $empNc = insp_nc_empresa($empresa);
+    $novo = [];
+    $mudou = false;
+    foreach (insp_lancaveis($data, $d) as $x) {
+        if (!$x['nc']) {
+            continue;
+        }
+        $chave = $x['chave'];
+        $desc = 'Registrada na inspeção de frentes ' . ($cod ?: '') . ' de ' . sesmt_fmt_data($data) . ' — ' . $x['onde'] . ($x['hora'] !== '' ? ' (' . $x['hora'] . ')' : '') . ".\n"
+            . ($x['descricao'] !== '' ? $x['descricao'] . "\n" : '')
+            . ($x['acao'] !== '' ? 'Ação imediata na inspeção: ' . $x['acao'] . ($x['corrigida'] ? ' (corrigida na hora).' : ' (pendente).') : '');
+        $vals = ['data' => $data, 'empresa' => $empNc, 'titulo' => mb_substr($x['titulo'], 0, 255), 'descricao' => mb_substr(trim($desc), 0, 4000),
+            'local' => mb_substr($x['local'], 0, 255), 'responsavel' => $x['responsavel'] !== '' ? mb_substr($x['responsavel'], 0, 255) : null,
+            'gravidade' => $x['gravidade'], 'prazo' => $x['prazo']];
+        $ex = isset($mapaAntes[$chave]) ? q_global('SELECT * FROM nao_conformidades WHERE id = ? AND obra_id = ?', [(int)$mapaAntes[$chave], $obraQ])->fetch() : false;
+        if ($ex) {
+            if (insp_nc_intocada($ex)) {
+                $sets = implode(', ', array_map(fn($c) => "$c = ?", array_keys($vals)));
+                q_global("UPDATE nao_conformidades SET $sets WHERE id = ? AND obra_id = ?", array_merge(array_values($vals), [(int)$ex['id'], $obraQ]));
+                $mudou = true;
+            }
+            $novo[$chave] = (int)$ex['id'];
+            continue;
+        }
+        $max = 0;
+        foreach (q_global('SELECT codigo FROM nao_conformidades WHERE obra_id = ?', [$obraQ])->fetchAll(PDO::FETCH_COLUMN) as $c) {
+            if (preg_match('/(\d+)$/', (string)$c, $m)) {
+                $max = max($max, (int)$m[1]);
+            }
+        }
+        $vals += ['codigo' => sprintf('NC-%03d', $max + 1), 'situacao' => 'aberta', 'por' => (string)$quem, 'em' => sesmt_agora()];
+        $cols = array_keys($vals);
+        q_global('INSERT INTO nao_conformidades (obra_id, ' . implode(', ', $cols) . ') VALUES (?' . str_repeat(', ?', count($cols)) . ')', array_merge([$obraQ], array_values($vals)));
+        $novo[$chave] = (int)bd()->lastInsertId();
+        $mudou = true;
+    }
+    foreach ($mapaAntes as $chave => $nid) {
+        if (isset($novo[$chave])) {
+            continue;
+        }
+        $nc = q_global('SELECT * FROM nao_conformidades WHERE id = ? AND obra_id = ?', [(int)$nid, $obraQ])->fetch();
+        if ($nc && insp_nc_intocada($nc)) {
+            insp_nc_apagar((int)$nid);
+            $mudou = true;
+        }   // já respondida: a NC continua na Qualidade, só deixa de acompanhar a inspeção
+    }
+    if ($mudou && function_exists('qualidade_versao_subir')) {
+        qualidade_versao_subir();
+    }
+    return $novo;
+}
+
+/** As fotos "antes" do registro (alvo {chave}-a) viram fotos "antes" da NC na Qualidade; cada foto é copiada uma vez só, enquanto a NC está intocada. */
+function insp_nc_fotos_copiar($inspId, array $ncs, array $feitas, $quem)
+{
+    $obraQ = sesmt_obra_id();
+    $origem = insp_dir();
+    $destino = importacao_diretorio($obraQ) . '/qualidade';
+    $out = [];
+    foreach ($ncs as $chave => $nid) {
+        $out[$chave] = array_values(array_map('intval', (array)($feitas[$chave] ?? [])));
+        $nc = q_global('SELECT * FROM nao_conformidades WHERE id = ? AND obra_id = ?', [(int)$nid, $obraQ])->fetch();
+        if (!$nc || !insp_nc_intocada($nc)) {
+            continue;
+        }
+        $fotos = q_global('SELECT id, arquivo, legenda FROM sesmt_inspecao_fotos WHERE inspecao_id = ? AND obra_id = ? AND alvo = ? ORDER BY ordem, id', [(int)$inspId, $obraQ, $chave . '-a'])->fetchAll();
+        foreach ($fotos as $f) {
+            if (in_array((int)$f['id'], $out[$chave], true)) {
+                continue;
+            }
+            $bin = @file_get_contents($origem . '/' . basename((string)$f['arquivo']));
+            if ($bin === false || $bin === '') {
+                continue;
+            }
+            if (!is_dir($destino)) {
+                @mkdir($destino, 0755, true);
+            }
+            $arq = bin2hex(random_bytes(10)) . '.jpg';
+            if (file_put_contents($destino . '/' . $arq, $bin) === false) {
+                continue;
+            }
+            $ordem = (float)q_global('SELECT COALESCE(MAX(ordem), 0) FROM nc_fotos WHERE nc_id = ? AND obra_id = ?', [(int)$nid, $obraQ])->fetchColumn() + 1;
+            q_global('INSERT INTO nc_fotos (obra_id, nc_id, tipo, arquivo, nome, legenda, ordem, por, em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                [$obraQ, (int)$nid, 'antes', $arq, 'inspecao.jpg', $f['legenda'] ?: 'Foto da inspeção de frentes', $ordem, (string)$quem, sesmt_agora()]);
+            $out[$chave][] = (int)$f['id'];
+        }
+    }
+    return $out;
+}
+
+/** Depois de anexar/excluir foto: copia para a NC as fotos "antes" novas (sem regravar o resto da inspeção). */
+function insp_nc_fotos_atualizar($inspId, $quem)
+{
+    $r = insp_obter($inspId);
+    if (!$r) {
+        return;
+    }
+    $d = json_decode((string)$r['dados'], true) ?: [];
+    if (empty($d['_ncs'])) {
+        return;
+    }
+    $antes = (array)($d['_ncfotos'] ?? []);
+    $d['_ncfotos'] = insp_nc_fotos_copiar((int)$inspId, (array)$d['_ncs'], $antes, $quem);
+    if ($d['_ncfotos'] != $antes) {
+        q_global('UPDATE sesmt_inspecoes SET dados = ? WHERE id = ? AND obra_id = ?', [json_encode($d, JSON_UNESCAPED_UNICODE), (int)$inspId, sesmt_obra_id()]);
+        if (function_exists('qualidade_versao_subir')) {
+            qualidade_versao_subir();
+        }
+    }
+}
+
+/** Códigos das NCs ligadas à inspeção (para a tela e o relatório): chave → {id, codigo, situacao}. */
+function insp_ncs_info(array $d)
+{
+    $out = [];
+    foreach ((array)($d['_ncs'] ?? []) as $chave => $nid) {
+        $nc = q_global('SELECT id, codigo, situacao FROM nao_conformidades WHERE id = ? AND obra_id = ?', [(int)$nid, sesmt_obra_id()])->fetch();
+        if ($nc) {
+            $out[$chave] = ['id' => (int)$nc['id'], 'codigo' => (string)$nc['codigo'], 'situacao' => (string)$nc['situacao']];
+        }
+    }
+    return $out;
 }
 
 /** Inspeções de um dia para o RDO (gestão e cliente): só código, situação e quem fez, mais as fotos (reaproveitadas no
@@ -634,8 +854,20 @@ function insp_excluir($id)
     if (!($r = insp_obter($id))) {
         throw new InvalidArgumentException('Inspeção não encontrada.');
     }
-    foreach ((array)((json_decode((string)$r['dados'], true) ?: [])['_desvios'] ?? []) as $did) {
+    $dd = json_decode((string)$r['dados'], true) ?: [];
+    foreach ((array)($dd['_desvios'] ?? []) as $did) {
         q_global('DELETE FROM sesmt_desvios WHERE id = ? AND obra_id = ?', [(int)$did, sesmt_obra_id()]);
+    }
+    $ncMudou = false;
+    foreach ((array)($dd['_ncs'] ?? []) as $nid) {   // NC já respondida continua na Qualidade
+        $nc = q_global('SELECT * FROM nao_conformidades WHERE id = ? AND obra_id = ?', [(int)$nid, sesmt_obra_id()])->fetch();
+        if ($nc && insp_nc_intocada($nc)) {
+            insp_nc_apagar((int)$nid);
+            $ncMudou = true;
+        }
+    }
+    if ($ncMudou && function_exists('qualidade_versao_subir')) {
+        qualidade_versao_subir();
     }
     $dir = insp_dir();
     foreach (q_global('SELECT arquivo FROM sesmt_inspecao_fotos WHERE inspecao_id = ? AND obra_id = ?', [(int)$id, sesmt_obra_id()])->fetchAll(PDO::FETCH_COLUMN) as $a) {

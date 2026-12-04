@@ -1145,12 +1145,93 @@ function reAbrirPrevia(html, nomeArq, titulo, opcoes = {}) {   // opcoes: { rotu
   const dlg = document.createElement('dialog');
   dlg.id = 'reDlgPrevia'; dlg.className = 're-previa';
   dlg.innerHTML = `<div class="re-previa-topo"><b>${esc(titulo)}</b><span class="nota">Visualização do relatório — confira antes de baixar</span>
-      <span class="re-previa-acoes"><button type="button" class="btn primario" data-re-baixar>${esc(opcoes.rotuloBaixar || 'Baixar PDF')}</button><button type="button" class="btn" data-re-imprimir>Imprimir</button><button type="button" class="btn" data-re-fechar>Fechar</button></span></div>
+      <span class="re-previa-acoes"><button type="button" class="btn primario" data-re-baixar>${esc(opcoes.rotuloBaixar || 'Baixar PDF')}</button><button type="button" class="btn" data-re-imprimir>Imprimir</button>${reRedmineVisivel() ? '<button type="button" class="btn re-btn-redmine" data-re-redmine title="Cria uma tarefa no Redmine com este relatório em PDF anexo">Enviar ao Redmine</button>' : ''}<button type="button" class="btn" data-re-fechar>Fechar</button></span></div>
     <iframe class="re-previa-quadro" title="Visualização do relatório"></iframe>`;
   document.body.appendChild(dlg);
   dlg.querySelector('iframe').srcdoc = typeof tplProtegerImpressao === 'function' ? tplProtegerImpressao(html) : html;
   reUltimo = { html, nomeArq, titulo, baixar: opcoes.baixar || null };
   dlg.addEventListener('close', () => dlg.remove());
+  dlg.showModal();
+}
+// ---------------------------------------------------------------- Enviar ao Redmine (todo relatório que passa pela visualização)
+// Gera o mesmo PDF do "Baixar PDF" e cria uma tarefa no Redmine (relatorio_redmine.php) no destino que a pessoa configurou.
+function reRedmineVisivel() {
+  try { return !(typeof D !== 'undefined' && D && D.usuario && D.usuario.perfil === 'leitura'); } catch (e) { return true; }
+}
+async function reRedmineChamar(acao, dados = {}) {
+  const r = await fetch('relatorio_redmine.php', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window.CSRF_TOKEN || '' }, body: JSON.stringify({ acao, ...dados }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.erro) throw new Error(j.erro || 'Falha ao falar com o servidor (' + r.status + ').');
+  return j;
+}
+function reTelaAtual() {
+  try {
+    const b = typeof abaAtual !== 'undefined' && document.querySelector(`.sidebar-itens [data-aba="${abaAtual}"]`);
+    const g = b && b.closest('.sidebar-grupo'), gt = g && g.querySelector('.sidebar-titulo');
+    const lim = el => el ? [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join(' ').replace(/\s+/g, ' ').trim() : '';
+    return [lim(gt), lim(b)].filter(Boolean).join(' › ');
+  } catch (e) { return ''; }
+}
+async function reRedmineConfigurar() {
+  if (typeof redmineConfiguracao !== 'function') { toast('Atualize o sistema (Ctrl+F5) para carregar o envio ao Redmine.', true); return null; }
+  return redmineConfiguracao({ chamar: reRedmineChamar, titulo: 'Configurar envio dos relatórios ao Redmine', padroes: {
+    assunto: '{titulo} · {obra} · {data}', descricao: 'Relatório "{titulo}" da obra {obra}, gerado no sistema Gestão de Obras. Consulte o PDF anexo.', prazo: 7,
+    ajuda: 'Use {titulo}, {obra} e {data}. Vale para todos os relatórios que você enviar pela visualização (RDO e solicitações têm configuração própria).',
+  } });
+}
+async function reRedmineEnviar(btn) {
+  if (btn.disabled) return;
+  const u = reUltimo; if (!u) return;
+  btn.disabled = true;
+  let cfg;
+  try {
+    const est = await reRedmineChamar('estado');
+    if (!est.conectado) throw new Error(est.leitura ? 'Seu usuário só consulta e não envia relatórios ao Redmine.' : 'Sua conta não está conectada ao Redmine. Conecte em Configurações › Conexão com o Redmine (chave de acesso da API) e tente de novo.');
+    cfg = (await reRedmineChamar('config')).config;
+    if (!cfg) cfg = await reRedmineConfigurar();
+  } catch (e) { toast(e.message, true); }
+  finally { btn.disabled = false; }
+  if (!cfg) return;
+  const titulo = u.titulo || 'Relatório', obra = (typeof D !== 'undefined' && D && D.obra && D.obra.nome) || '';
+  const assunto = typeof redmineAplicarModelo === 'function' ? redmineAplicarModelo(cfg.assunto, { titulo, obra, data: fdA(hoje()) }) : titulo;
+  document.getElementById('reDlgRedmine')?.remove();
+  const dlg = document.createElement('dialog'); dlg.id = 'reDlgRedmine'; dlg.className = 'sol-dlg';
+  dlg.innerHTML = `<form class="sol-dlg-f"><h3>Enviar ao Redmine</h3>
+    <p><b>Relatório:</b> ${esc(titulo)}${reTelaAtual() ? ` <small>(${esc(reTelaAtual())})</small>` : ''}</p>
+    <p><b>Destino:</b> ${esc(cfg.projeto_caminho || cfg.projeto_nome || '')}<br><b>Responsável:</b> ${esc(cfg.responsavel_nome || '')} · <b>Tipo:</b> ${esc(cfg.tracker_id_nome || '')} · <b>Prioridade:</b> ${esc(cfg.priority_id_nome || '')}</p>
+    <p><b>Título da tarefa:</b> ${esc(assunto)}<br><b>Prazo:</b> ${esc(String(cfg.prazo))} dia(s) após o envio</p>
+    <label>Observação para a tarefa (opcional)<textarea name="obs" rows="2" maxlength="2000" placeholder="ex.: favor conferir as pendências da seção 3"></textarea></label>
+    <p class="nota">O PDF é o mesmo do botão "Baixar PDF" e vai anexo na tarefa.</p>
+    <p data-rr-st class="sol-aviso" hidden></p>
+    <div class="sol-acoes"><button type="submit" class="btn primario">Enviar ao Redmine</button><button type="button" class="btn" data-rr-cfg>Alterar configuração</button><button type="button" class="btn" data-rr-fechar>Fechar</button></div></form>`;
+  document.body.appendChild(dlg);
+  const form = dlg.querySelector('form'), st = dlg.querySelector('[data-rr-st]'), ok = form.querySelector('[type="submit"]');
+  let ocupado = false;
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.oncancel = ev => { if (ocupado) ev.preventDefault(); };
+  dlg.querySelector('[data-rr-fechar]').onclick = () => { if (!ocupado) dlg.close(); };
+  dlg.querySelector('[data-rr-cfg]').onclick = async () => { if (ocupado) return; dlg.close(); if (await reRedmineConfigurar()) reRedmineEnviar(btn); };
+  form.onsubmit = async ev => {
+    ev.preventDefault(); if (ocupado) return;
+    ocupado = true; ok.disabled = true; st.hidden = false; st.className = 'sol-aviso'; st.textContent = 'Gerando o PDF…';
+    try {
+      const { blob } = await relPdfGerar(u.html, u.nomeArq, titulo, (n, t) => { st.textContent = `Gerando o PDF… página ${n} de ${t}`; }, { blob: true });
+      if (!(blob instanceof Blob) || blob.size < 100) throw new Error('Não foi possível gerar o PDF do relatório.');
+      if (blob.size > 15 * 1024 * 1024) throw new Error('O PDF passou de 15 MB. Escolha menos seções ou um período menor.');
+      st.textContent = 'Anexando o PDF e criando a tarefa…';
+      const f = new FormData();
+      f.set('acao', 'enviar'); f.set('titulo', titulo); f.set('arquivo', u.nomeArq || titulo); f.set('aba', reTelaAtual()); f.set('obs', form.elements.obs.value); f.set('config_hash', cfg.hash || '');
+      f.set('pdf', blob, String(u.nomeArq || 'relatorio').replace(/\.(html?|png)$/i, '') + '.pdf');
+      const r = await fetch('relatorio_redmine.php', { method: 'POST', headers: { 'X-CSRF-Token': window.CSRF_TOKEN || '' }, body: f });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.id) throw new Error(j.erro || 'O Redmine não confirmou a tarefa (' + r.status + ').');
+      st.className = 'sol-aviso ok';
+      st.innerHTML = `${j.existente ? 'Este relatório já tinha sido enviado:' : 'Tarefa criada no Redmine:'} <a href="${esc(j.url)}" target="_blank" rel="noopener"><b>#${j.id}</b></a>${j.projeto ? ' · ' + esc(j.projeto) : ''}`;
+      ok.hidden = true; dlg.querySelector('[data-rr-cfg]').hidden = true;
+      toast(`Relatório enviado ao Redmine · tarefa #${j.id}.`);
+    } catch (e) { st.className = 'sol-aviso erro'; st.textContent = e.message; ok.disabled = false; }
+    finally { ocupado = false; }
+  };
   dlg.showModal();
 }
 // Todo relatório baixado sai em PDF (pdf_relatorio.js): gera a partir do mesmo documento da visualização
@@ -1237,6 +1318,7 @@ document.addEventListener('click', ev => {
   const t = ev.target;
   if (t.closest && t.closest('#btnRelEmpresas')) return reGerar();
   if (t.closest && t.closest('[data-re-baixar]') && reUltimo) { if (reUltimo.baixar) { reUltimo.baixar(); return; } return reBaixarPdf(t.closest('[data-re-baixar]')); }
+  if (t.closest && t.closest('[data-re-redmine]') && reUltimo) return reRedmineEnviar(t.closest('[data-re-redmine]'));
   if (t.closest && t.closest('[data-re-imprimir]')) { const f = document.querySelector('#reDlgPrevia iframe'); return f && f.contentWindow && f.contentWindow.print(); }
   if (t.closest && t.closest('#reDlgPrevia [data-re-fechar]')) return document.getElementById('reDlgPrevia')?.close();
 });

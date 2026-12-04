@@ -89,7 +89,8 @@ try {
         }
         insp_resp(200, ['ok' => true, 'inspecao' => ['id' => (int)$r['id'], 'codigo' => (string)($r['codigo'] ?? ''), 'data' => $r['data'], 'empresa' => $r['empresa'], 'situacao' => $r['situacao'],
             'dados' => json_decode((string)$r['dados'], true) ?: [], 'criado_por' => $r['criado_por'], 'criado_em' => $r['criado_em'],
-            'atualizado_por' => $r['atualizado_por'], 'atualizado_em' => $r['atualizado_em']], 'fotos' => insp_fotos($r['id'])]);
+            'atualizado_por' => $r['atualizado_por'], 'atualizado_em' => $r['atualizado_em']], 'fotos' => insp_fotos($r['id']),
+            'ncs' => insp_ncs_info(json_decode((string)$r['dados'], true) ?: [])]);
     }
     if ($acao === 'apoio') {
         insp_resp(200, ['ok' => true, 'catalogo' => insp_catalogo(), 'nrs' => insp_nrs(), 'escopo' => sesmt_escopo_empresa(), 'capa' => insp_capa(), 'obra_logo' => insp_obra_logo(), 'responsaveis' => insp_responsaveis(), 'padrao' => insp_padrao(),
@@ -113,7 +114,9 @@ try {
         }
         $id = insp_salvar($u, (int)($c['id'] ?? 0), (string)($c['data'] ?? ''), (string)($c['empresa'] ?? ''), (array)($c['dados'] ?? []));
         $r = insp_obter($id);
-        insp_resp(200, ['ok' => true, 'id' => $id, 'codigo' => (string)($r['codigo'] ?? ''), 'situacao' => $r['situacao'] ?? '', 'atualizado_em' => $r['atualizado_em'] ?? '']);
+        $dd = json_decode((string)($r['dados'] ?? ''), true) ?: [];
+        insp_resp(200, ['ok' => true, 'id' => $id, 'codigo' => (string)($r['codigo'] ?? ''), 'situacao' => $r['situacao'] ?? '', 'atualizado_em' => $r['atualizado_em'] ?? '',
+            'ncs' => insp_ncs_info($dd), 'desvios' => (array)($dd['_desvios'] ?? [])]);
     }
     if ($acao === 'catalogo') {   // itens do checklist (só a gestão, não a empresa terceirizada)
         if (sesmt_escopo_empresa() !== '') {
@@ -186,7 +189,11 @@ try {
         $ordem = (float)q_global('SELECT COALESCE(MAX(ordem), 0) FROM sesmt_inspecao_fotos WHERE inspecao_id = ?', [(int)$insp['id']])->fetchColumn() + 1;
         q_global('INSERT INTO sesmt_inspecao_fotos (obra_id, inspecao_id, arquivo, alvo, legenda, hora, ordem, por, em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
             [sesmt_obra_id(), (int)$insp['id'], $arq, mb_substr($alvo, 0, 80), null, $hora, $ordem, $quem, $agora]);
-        insp_resp(200, ['ok' => true, 'id' => (int)bd()->lastInsertId(), 'fotos' => insp_fotos($insp['id'])]);
+        $novaFoto = (int)bd()->lastInsertId();
+        if (substr($alvo, -2) === '-a') {
+            insp_nc_fotos_atualizar((int)$insp['id'], $quem);   // foto "antes" de uma não conformidade já lançada vai também para a Qualidade
+        }
+        insp_resp(200, ['ok' => true, 'id' => $novaFoto, 'fotos' => insp_fotos($insp['id'])]);
     }
     if ($acao === 'foto_editar' || $acao === 'foto_excluir') {
         $fid = (int)($_GET['foto'] ?? 0);

@@ -1,6 +1,7 @@
 'use strict';
 // Suprimentos › Solicitação de material.
-// Rascunho editável → Criar solicitação registra o PDF e volta à lista (Criada).
+// Situações: CRIADA (em edição, interna 'rascunho') → FINALIZADA (PDF registrado, interna 'criada') → ENVIADA (tarefa no Redmine) · CANCELADA.
+// Só a FINALIZADA vai ao Redmine; cancelar uma ENVIADA abre nova tarefa no mesmo destino pedindo o cancelamento.
 // O olho abre o documento para visualizar, baixar ou enviar por e-mail. Redmine recebe o mesmo PDF e muda para Enviada.
 
 const SOL = {
@@ -9,6 +10,18 @@ const SOL = {
 };
 const SOL_URL = 'solicitacao.php';
 
+const SOL_SIT = {
+  rascunho: ['CRIADA', 'rasc', 'Criada: em edição. Finalize para registrar o PDF e liberar o envio.'],
+  criada: ['FINALIZADA', 'fin', 'Finalizada: PDF registrado. Já pode ser enviada ao Redmine.'],
+  enviando: ['EM ENVIO', 'conf', 'O Redmine ainda não confirmou o envio. Confira a tarefa antes de reenviar.'],
+  enviada: ['ENVIADA', 'env', 'Enviada ao Redmine.'],
+  cancelando: ['CANCELAMENTO EM ENVIO', 'conf', 'O Redmine ainda não confirmou o pedido de cancelamento.'],
+  cancelada: ['CANCELADA', 'canc', 'Cancelada.'],
+};
+function solSitSelo(situacao) {
+  const [rot, cls, dica] = SOL_SIT[situacao] || [String(situacao || '').toUpperCase(), 'rasc', ''];
+  return `<span class="sol-selo ${cls}" title="${esc(dica)}">${esc(rot)}</span>`;
+}
 async function solApi(acao, dados = {}) {
   const r = await fetch(SOL_URL, {
     method: 'POST', cache: 'no-store',
@@ -39,7 +52,7 @@ function solContador() {
   const c = document.getElementById('solCont');
   if (!c) return;
   const n = (SOL.lista || []).filter(s => s.situacao === 'rascunho').length;
-  c.hidden = !n; c.textContent = n; c.title = n + ' solicitação(ões) em rascunho';
+  c.hidden = !n; c.textContent = n; c.title = n + ' solicitação(ões) CRIADA(s), ainda não finalizada(s)';
 }
 
 const solNum = v => { if (typeof v === 'number') return v; let t = String(v ?? '').trim(); if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.'); const n = Number(t); return isFinite(n) ? n : NaN; };
@@ -127,7 +140,7 @@ async function solSalvar() {
     const i = (SOL.lista || []).findIndex(x => x.id === s.id);
     if (SOL.lista) { if (i >= 0) SOL.lista[i] = s; else SOL.lista.unshift(s); }
     solContador();
-    if (novo) { toast(`Solicitação ${s.codigo} criada (rascunho).`); if (abaAtual === 'estsol') renderSolicitacao(); }
+    if (novo) { toast(`Solicitação ${s.codigo} criada. Finalize quando terminar para liberar o envio ao Redmine.`); if (abaAtual === 'estsol') renderSolicitacao(); }
   } catch (e) {
     SOL.erroSalvar = e.message; toast(e.message, true);
   } finally { SOL.salvando = false; solStatusSalvo(); }
@@ -139,9 +152,11 @@ function solStatusSalvo() {
   if (!el || !SOL.atual) return;
   const pend = SOL.ver !== SOL.salvoVer || !SOL.atual.id;
   el.className = 'sol-salvo' + (SOL.erroSalvar ? ' erro' : pend ? ' pend' : '');
-  el.textContent = SOL.salvando ? 'Salvando…' : SOL.erroSalvar ? 'Não salvo: ' + SOL.erroSalvar : pend ? 'Alterações ainda não salvas…' : SOL.atual.situacao === 'criada' ? 'Criada: PDF registrado e pronto para envio.' : `Rascunho salvo${SOL.salvoEm ? ' às ' + SOL.salvoEm : ''}`;
+  el.textContent = SOL.salvando ? 'Salvando…' : SOL.erroSalvar ? 'Não salvo: ' + SOL.erroSalvar : pend ? 'Alterações ainda não salvas…' : SOL.atual.situacao === 'criada' ? 'Finalizada: PDF registrado e pronto para envio ao Redmine.' : `Criada · salva${SOL.salvoEm ? ' às ' + SOL.salvoEm : ''} · finalize para liberar o envio`;
   const selo = document.querySelector('.sol-cab .sol-selo');
-  if (selo) { selo.textContent = SOL.atual.situacao === 'criada' ? 'CRIADA' : 'RASCUNHO'; selo.className = 'sol-selo ' + (SOL.atual.situacao === 'criada' ? 'env' : 'rasc'); }
+  if (selo) selo.outerHTML = solSitSelo(SOL.atual.situacao);
+  const env = document.querySelector('.sol-cab [data-sol="enviar"]');
+  if (env) { const ok = solEnviavel(SOL.atual) && !pend; env.disabled = !ok; env.title = ok ? 'Envia a solicitação FINALIZADA ao Redmine' : 'Finalize a solicitação para liberar o envio ao Redmine'; }
   solTotais();
 }
 
@@ -224,7 +239,7 @@ function renderSolicitacao() {
   const subs = (typeof subsVisiveis === 'function' ? subsVisiveis('estsol', [['edicao', 'Solicitação em edição'], ['registradas', 'Solicitações registradas']]) : [['edicao'], ['registradas']]).map(x => x[0]);
   if (!subs.includes(SOL.sub)) SOL.sub = subs[0];
   const nReg = SOL.lista.filter(s => s.situacao !== 'rascunho').length, nRasc = SOL.lista.filter(s => s.situacao === 'rascunho').length;
-  const rot = { edicao: `Solicitação em edição${nRasc ? ` (${nRasc} rascunho${nRasc > 1 ? 's' : ''})` : ''}`, registradas: `Solicitações registradas (${nReg})` };
+  const rot = { edicao: `Solicitação em edição${nRasc ? ` (${nRasc} criada${nRasc > 1 ? 's' : ''})` : ''}`, registradas: `Solicitações registradas (${nReg})` };
   let h = `<div class="bloco-cab sol-topo"><h2>Solicitações de materiais e fixadores</h2>
     <div class="seg">${subs.map(k => `<button type="button" data-sol-sub="${k}" class="${k === SOL.sub ? 'ativa' : ''}">${rot[k]}</button>`).join('')}</div>${SOL.podeEnviar ? '<button type="button" class="btn" data-sol="redmine-config">Configurar envio ao Redmine</button>' : ''}</div>`;
   if (SOL.erro) h += `<p class="sol-aviso erro">${esc(SOL.erro)}</p>`;
@@ -239,14 +254,14 @@ function renderSolicitacao() {
 function solEdicaoHtml() {
   const a = SOL.atual;
   if (!a) {
-    const rasc = SOL.lista.filter(s => s.situacao === 'rascunho');
+    const rasc = SOL.lista.filter(s => s.situacao === 'rascunho');   // CRIADAS (em edição)
     return `<div class="bloco"><p class="sol-intro">Monte o pedido de material para a fábrica: escolha itens do <b>cadastro de Materiais e do IFC</b> ou marque uma área no <b>Modelo 3D</b>
-      e traga só o que ainda não foi enviado. <b>Criar solicitação</b> registra o PDF e volta à lista com situação <b>Criada</b>.
-      Abra o olho na lista para visualizar, baixar ou enviar o PDF por e-mail. Depois do envio ao Redmine, a situação passa a <b>Enviada</b>.</p>
+      e traga só o que ainda não foi enviado. A solicitação nasce <b>CRIADA</b> e pode ser editada; <b>Finalizar solicitação</b> registra o PDF e a deixa <b>FINALIZADA</b>.
+      Só a FINALIZADA vai ao Redmine (<b>Enviar Redmine</b> na lista ou aqui) e passa a <b>ENVIADA</b>. <b>Cancelar</b> deixa a solicitação <b>CANCELADA</b>; se já tinha sido enviada, abre uma nova tarefa no Redmine, no mesmo destino, pedindo o cancelamento do pedido.</p>
       ${SOL.podeEditar ? `<div class="sol-acoes"><button type="button" class="btn primario" data-sol="nova">+ Nova solicitação de material</button>
         <button type="button" class="btn" data-sol="fixadores-nova">+ Solicitação de fixadores</button>
         <button type="button" class="btn" data-sol="mapear">Adicionar por mapeamento (3D)</button></div>` : '<p class="nota">Seu usuário só consulta Suprimentos.</p>'}
-      ${rasc.length ? `<h3 class="sol-h3">Rascunhos em aberto</h3><div class="tabela-rolagem"><table data-sem-ferramentas><thead><tr><th>Código</th><th>Título</th><th>Itens</th><th>Peso</th><th>Atualizado</th><th></th></tr></thead><tbody>
+      ${rasc.length ? `<h3 class="sol-h3">Solicitações criadas (em edição, ainda não finalizadas)</h3><div class="tabela-rolagem"><table data-sem-ferramentas><thead><tr><th>Código</th><th>Título</th><th>Itens</th><th>Peso</th><th>Atualizado</th><th></th></tr></thead><tbody>
         ${rasc.map(s => `<tr><td><b>${esc(s.codigo)}</b></td><td>${esc(s.titulo || '(sem título)')}</td><td>${s.itens.length}</td><td>${solPesoTxt(s)}</td>
           <td>${esc(s.atualizado_por)} · ${solData(s.atualizado_em)}</td><td><button type="button" class="btn" data-sol="abrir" data-id="${s.id}">Continuar editando</button></td></tr>`).join('')}
         </tbody></table></div>` : ''}</div>`;
@@ -254,7 +269,7 @@ function solEdicaoHtml() {
   const ro = !SOL.podeEditar, fixadores = solTipo(a) === 'fixadores';
   const dis = ro ? ' disabled' : '';
   let h = `<div class="bloco sol-cab">
-    <div class="sol-cab-l"><small>${fixadores ? 'SOLICITAÇÃO DE FIXADORES' : 'SOLICITAÇÃO DE MATERIAL'}</small><div class="sol-cod">${a.codigo ? esc(a.codigo) : '<span class="nota">código gerado ao salvar</span>'}<span class="sol-selo rasc">RASCUNHO</span></div>
+    <div class="sol-cab-l"><small>${fixadores ? 'SOLICITAÇÃO DE FIXADORES' : 'SOLICITAÇÃO DE MATERIAL'}</small><div class="sol-cod">${a.codigo ? esc(a.codigo) : '<span class="nota">código gerado ao salvar</span>'}${solSitSelo(a.situacao)}</div>
       <span id="solSalvo" class="sol-salvo"></span></div>
     <div class="sol-campos">
       <label class="sol-tit">Título<input id="solTitulo" maxlength="200" value="${esc(a.titulo)}" placeholder="Ex.: Vigas e terças do eixo 05 ao 08"${dis}></label>
@@ -264,12 +279,12 @@ function solEdicaoHtml() {
     </div>
     <div class="sol-acoes">
       ${ro ? '' : `${fixadores ? '' : '<button type="button" class="btn" data-sol="mapear" title="Abre o Modelo 3D para marcar a área">Adicionar por mapeamento (3D)</button>'}<button type="button" class="btn" data-sol="manual">+ Item avulso</button>`}
-      ${ro ? '' : `<button type="button" class="btn" data-sol="criar" title="Salva a solicitação, registra o PDF e volta para a lista"${a.itens.length && !SOL.pdfOcupado ? '' : ' disabled'}>Criar solicitação</button>`}
-      ${SOL.podeEnviar ? `<button type="button" class="btn primario" data-sol="enviar"${a.itens.length ? '' : ' disabled'}>Enviar ao Redmine</button>`
-        : ro ? '' : '<span class="nota sol-nota-env">Só a conta conectada ao Redmine envia. Monte e salve o rascunho; ela envia depois.</span>'}
+      ${ro ? '' : `<button type="button" class="btn" data-sol="criar" title="Salva a solicitação, registra o PDF, marca como FINALIZADA e volta para a lista"${a.itens.length && !SOL.pdfOcupado ? '' : ' disabled'}>Finalizar solicitação</button>`}
+      ${SOL.podeEnviar ? `<button type="button" class="btn primario" data-sol="enviar"${solEnviavel(a) ? ' title="Envia a solicitação FINALIZADA ao Redmine"' : ' disabled title="Finalize a solicitação para liberar o envio ao Redmine"'}>Enviar ao Redmine</button>`
+        : ro ? '' : '<span class="nota sol-nota-env">Só a conta conectada ao Redmine envia. Finalize a solicitação; ela envia depois.</span>'}
       <span class="sol-sep"></span>
       <button type="button" class="btn" data-sol="fechar">Fechar</button>
-      ${!ro && a.id ? `<button type="button" class="btn perigo" data-sol="excluir">${SOL.confExcluir ? 'Confirmar: excluir o rascunho' : 'Excluir rascunho'}</button>` : ''}
+      ${!ro && a.id ? `<button type="button" class="btn perigo" data-sol="excluir">${SOL.confExcluir ? 'Confirmar: excluir a solicitação' : 'Excluir'}</button>` : ''}
     </div></div>`;
   h += `<div class="bloco"><div class="bloco-cab"><h2>Itens da solicitação</h2><span id="solTotais" class="sol-totais"></span></div>
     ${fixadores ? solFixTabela(a.itens, false) : a.itens.length ? `<div class="tabela-rolagem"><table class="sol-itens" data-sem-ferramentas data-sem-limite><thead><tr><th>#</th><th>TAG</th><th>Nome</th><th>Origem</th><th>Área / local</th>
@@ -417,7 +432,7 @@ function solMontarPdf(documento, opcoes = {}) {
   const titulo = quebra(s.titulo, largura, 10, true); texto(titulo, margem, y, 10, true); y += titulo.length * 4 + 3;
   const info = [
     ['Obra', documento.obra?.nome || 'Obra', 92], ['Solicitante', s.criado_por || 'Não informado', 74],
-    ['Necessário até', data(s.prazo), 42], ['Situação', s.situacao === 'rascunho' ? 'Rascunho' : s.situacao === 'enviada' ? 'Enviada' : 'Criada', 63],
+    ['Necessário até', data(s.prazo), 42], ['Situação', ({ rascunho: 'Criada', criada: 'Finalizada', enviada: 'Enviada', cancelada: 'Cancelada' })[s.situacao] || 'Finalizada', 63],
   ];
   let xx = margem; const alturas = info.map(([k, v, w]) => quebra(v, w - 5, 8)); const hi = 8 + Math.max(...alturas.map(l => l.length)) * 3.4;
   pdf.setFillColor(243, 246, 250); pdf.rect(margem, y, largura, hi, 'F');
@@ -445,7 +460,7 @@ function solMontarPdf(documento, opcoes = {}) {
     for (const l of quebra(conteudo, largura, 7)) { precisa(4); texto(l, margem, y, 7); y += 3.2; } y += 1.5;
   };
   secao('Leitura das quantidades', fixadores ? 'Planejado e recebido conforme Suprimentos (Materiais e Remessas). Utilizado = consumo físico lançado ou, sem ele, a baixa automática pela produção. Saldo = planejado − recebido (negativo = recebido acima do planejado). Saldo disponível = recebido − utilizado. Solicitação = quantidade informada pelo solicitante, sem cálculo por regras e sem baixar ou reservar estoque. Falta após este pedido = saldo menos solicitação, se entregue.' : 'Na obra = recebido acumulado. Falta chegar = planejado menos recebido (mínimo zero). Falta após este pedido = falta chegar menos este pedido, se ele for entregue.');
-  secao('Histórico de solicitações', 'Já solicitado (anterior) soma outras solicitações Criadas e Enviadas da mesma TAG e unidade; exclui este pedido e rascunhos. É histórico, pode conter material já recebido e não foi abatido da falta chegar.');
+  secao('Histórico de solicitações', 'Já solicitado (anterior) soma outras solicitações Finalizadas e Enviadas da mesma TAG e unidade; exclui este pedido, as ainda em edição (Criadas) e as Canceladas. É histórico, pode conter material já recebido e não foi abatido da falta chegar.');
   if (s.local_entrega) secao('Entrega', s.local_entrega);
   secao('Observações', s.obs || 'Nenhuma observação informada.');
   const obsItens = dados.linhas.filter(l => l.obs).map(l => l.tag + ': ' + l.obs).join(' | '); if (obsItens) secao('Observações dos itens', obsItens);
@@ -552,7 +567,7 @@ async function solCriarSolicitacaoPdf(botao, voltar = true) {
   if (SOL.pdfOcupado || !SOL.podeEditar) return;
   SOL.pdfOcupado = true;
   const rotulo = botao?.textContent;
-  if (botao) { botao.disabled = true; botao.textContent = 'Criando solicitação…'; }
+  if (botao) { botao.disabled = true; botao.textContent = 'Finalizando…'; }
   try {
     clearTimeout(SOL.timer);
     const documento = await solDocumentoAtual();
@@ -563,7 +578,7 @@ async function solCriarSolicitacaoPdf(botao, voltar = true) {
     const form = new FormData(); form.set('acao', 'criar'); form.set('id', String(id)); form.set('documento_hash', documento.hash); form.set('pdf', blob, solPdfNome(documento));
     const r = await fetch(SOL_URL, { method: 'POST', headers: { 'X-CSRF-Token': window.CSRF_TOKEN || '' }, body: form });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok || !j.solicitacao) throw new Error(j.erro || 'Não foi possível registrar a solicitação com o PDF.');
+    if (!r.ok || !j.solicitacao) throw new Error(j.erro || 'Não foi possível finalizar a solicitação com o PDF.');
     const s = j.solicitacao;
     SOL.lista = (SOL.lista || []).map(x => x.id === s.id ? s : x);
     if (SOL.atual?.id === id && SOL.ver === versao) {
@@ -574,9 +589,9 @@ async function solCriarSolicitacaoPdf(botao, voltar = true) {
       // Alterações feitas enquanto o arquivo era gravado serão salvas como novo rascunho.
       throw new Error('A versão criada foi registrada, mas há alterações posteriores. Salve e crie novamente para atualizar o PDF.');
     }
-    toast('Solicitação criada. Use o olho na lista para visualizar, baixar ou enviar o PDF por e-mail.');
+    toast('Solicitação FINALIZADA. Use "Enviar Redmine" na lista para enviar, ou o olho para ver o PDF.');
     return s;
-  } catch (e) { toast(e.message || 'Não foi possível criar a solicitação.', true); return null; }
+  } catch (e) { toast(e.message || 'Não foi possível finalizar a solicitação.', true); return null; }
   finally {
     SOL.pdfOcupado = false;
     if (botao?.isConnected) { botao.textContent = rotulo; botao.disabled = false; }
@@ -665,31 +680,37 @@ function solCatalogoHtml() {
 function solRegistradasHtml() {
   const t = SOL.buscaReg.trim().toUpperCase();
   const lista = SOL.lista.filter(s => !t || `${s.codigo} ${s.titulo} ${s.redmine_id} ${s.criado_por} ${s.enviado_por} ${s.itens.map(x => x.tag + ' ' + x.nome).join(' ')}`.toUpperCase().includes(t));
-  const env = lista.filter(s => s.situacao === 'enviada'), criadas = lista.filter(s => s.situacao === 'criada'), pendentes = lista.filter(s => s.situacao === 'enviando'), rasc = lista.filter(s => s.situacao === 'rascunho');
+  const de = sit => lista.filter(s => s.situacao === sit);
+  const env = de('enviada'), criadas = de('criada'), pendentes = [...de('enviando'), ...de('cancelando')], rasc = de('rascunho'), canc = de('cancelada');
   const linha = s => {
-    const enviada = s.situacao === 'enviada', criada = s.situacao === 'criada', editavel = ['rascunho', 'criada'].includes(s.situacao);
-    return `<tr class="${s.situacao === 'rascunho' ? 'sol-l-rasc' : ''}"><td><b>${esc(s.codigo)}</b></td><td>${esc(s.titulo || '(sem título)')}<br><small>${solTipo(s) === 'fixadores' ? 'Fixadores' : 'Material'}</small></td>
-      <td><span class="sol-selo ${enviada || criada ? 'env' : 'rasc'}"${criada ? ' style="background:#e5efff;color:#174786"' : ''}>${enviada ? 'ENVIADA' : criada ? 'CRIADA' : s.situacao === 'enviando' ? 'EM CONFERÊNCIA' : 'RASCUNHO'}</span></td>
+    const enviada = ['enviada', 'cancelando', 'cancelada'].includes(s.situacao) && s.enviado_em, editavel = ['rascunho', 'criada'].includes(s.situacao), cn = s.cancelamento;
+    const podeEnv = solEnviavel(s), podeCanc = ['rascunho', 'criada', 'enviada'].includes(s.situacao);
+    return `<tr class="${s.situacao === 'rascunho' ? 'sol-l-rasc' : s.situacao === 'cancelada' ? 'sol-l-canc' : ''}"><td><b>${esc(s.codigo)}</b></td><td>${esc(s.titulo || '(sem título)')}<br><small>${solTipo(s) === 'fixadores' ? 'Fixadores' : 'Material'}</small></td>
+      <td>${solSitSelo(s.situacao)}${cn ? `<br><small title="${esc(cn.motivo || '')}">por ${esc(cn.por || '')} · ${solData(cn.em)}</small>` : ''}</td>
       <td class="num">${s.itens.length}</td><td class="num">${solPesoTxt(s)}</td><td>${s.prazo ? fdA(s.prazo) : '—'}</td>
       <td>${esc(s.criado_por)}<br><small>${solData(s.criado_em)}</small></td>
       <td>${enviada ? `${esc(s.enviado_por)}<br><small>${solData(s.enviado_em)}</small>` : '—'}</td>
-      <td>${s.redmine_id ? `<a class="sol-tarefa" href="${esc(s.redmine_url)}" target="_blank" rel="noopener">Tarefa #${s.redmine_id}</a><br><small>${esc(s.redmine_projeto || '')}</small>` : '—'}</td>
+      <td>${s.redmine_id ? `<a class="sol-tarefa" href="${esc(s.redmine_url)}" target="_blank" rel="noopener">Tarefa #${s.redmine_id}</a><br><small>${esc(s.redmine_projeto || '')}</small>` : '—'}
+        ${cn && cn.redmine_id ? `<br><a class="sol-tarefa canc" href="${esc(cn.redmine_url)}" target="_blank" rel="noopener" title="Tarefa que pede o cancelamento do pedido">Cancelamento #${cn.redmine_id}</a>` : ''}</td>
       <td style="white-space:nowrap">
         ${editavel && SOL.podeEditar ? `<button type="button" class="btn" data-sol="abrir" data-id="${s.id}">Editar</button>` : ''}
         <button type="button" class="btn" data-sol="ver-pdf" data-id="${s.id}" title="${s.pdf_disponivel ? 'Visualizar PDF, baixar ou enviar por e-mail' : 'Crie a solicitação para registrar o PDF'}" aria-label="Visualizar PDF de ${esc(s.codigo)}"${s.pdf_disponivel ? '' : ' disabled'} style="padding:5px 9px;vertical-align:middle">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true" style="display:block"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
-        </button></td></tr>
+        </button>
+        ${SOL.podeEnviar && ['rascunho', 'criada'].includes(s.situacao) ? `<button type="button" class="btn primario sol-env-lista" data-sol="enviar-lista" data-id="${s.id}"${podeEnv ? ' title="Enviar a solicitação FINALIZADA ao Redmine"' : ' disabled title="Finalize a solicitação para liberar o envio ao Redmine"'}>Enviar Redmine</button>` : ''}
+        ${SOL.podeEditar && podeCanc ? `<button type="button" class="btn perigo" data-sol="cancelar" data-id="${s.id}"${s.situacao === 'enviada' && !SOL.podeEnviar ? ' disabled title="Só a conta conectada ao Redmine cancela uma solicitação já enviada"' : ' title="Cancelar a solicitação' + (s.situacao === 'enviada' ? ' e pedir o cancelamento no Redmine' : '') + '"'}>Cancelar</button>` : ''}</td></tr>
       <tr class="sol-det"><td colspan="10"><details><summary>Ver os ${s.itens.length} item(ns)${s.local_entrega ? ' · entrega: ' + esc(s.local_entrega) : ''}${s.obs ? ' · ' + esc(s.obs.slice(0, 80)) : ''}</summary>
+        ${cn ? `<p class="sol-canc-mot"><b>Motivo do cancelamento:</b> ${esc(cn.motivo || '')}</p>` : ''}
         <table class="sol-itens" data-sem-ferramentas data-sem-limite><thead><tr><th>#</th><th>TAG</th><th>Nome</th><th>Origem</th><th>Área / local</th><th class="num">Peso unit. (kg)</th><th class="num">Qtd</th><th class="num">Peso total (kg)</th><th>Obs.</th></tr></thead><tbody>
         ${s.itens.map((x, k) => `<tr><td>${k + 1}</td><td><b>${esc(x.tag || '—')}</b></td><td>${esc(x.nome)}</td><td>${esc(solOrigemTxt(x.origem))}</td><td class="sol-area">${esc([x.area, x.local].filter(Boolean).join(' · ') || '—')}</td>
           <td class="num">${solKg(x.peso_unit)}</td><td class="num">${nf(x.qtd, 3)} ${esc(x.un || 'un')}</td><td class="num">${solKg((Number(x.peso_unit) || 0) * (Number(x.qtd) || 0))}</td><td>${esc(x.obs || '')}</td></tr>`).join('')}
         </tbody></table></details></td></tr>`;
   };
   return `<div class="bloco"><div class="sol-filtros"><input id="solBuscaReg" placeholder="Buscar código, título, tarefa, TAG…" value="${esc(SOL.buscaReg)}">
-      <span class="nota">${env.length} enviada(s) ao Redmine · ${criadas.length} criada(s)${rasc.length ? ` · ${rasc.length} em rascunho` : ''}${pendentes.length ? ` · ${pendentes.length} em conferência` : ''}</span>
+      <span class="nota">${criadas.length} finalizada(s) · ${env.length} enviada(s) ao Redmine${rasc.length ? ` · ${rasc.length} criada(s), em edição` : ''}${canc.length ? ` · ${canc.length} cancelada(s)` : ''}${pendentes.length ? ` · ${pendentes.length} aguardando o Redmine` : ''}</span>
       <button type="button" class="btn" data-sol="recarregar">Atualizar</button></div>
     ${lista.length ? `<div class="tabela-rolagem"><table class="sol-reg" data-sem-ferramentas data-sem-limite><thead><tr><th>Código</th><th>Título</th><th>Situação</th><th class="num">Itens</th><th class="num">Peso</th>
-      <th>Necessário até</th><th>Criada por</th><th>Enviada por</th><th>Tarefa no Redmine</th><th></th></tr></thead><tbody>${[...criadas, ...pendentes, ...env, ...rasc].map(linha).join('')}</tbody></table></div>`
+      <th>Necessário até</th><th>Criada por</th><th>Enviada por</th><th>Tarefa no Redmine</th><th></th></tr></thead><tbody>${[...criadas, ...rasc, ...pendentes, ...env, ...canc].map(linha).join('')}</tbody></table></div>`
       : '<p class="vazio">Nenhuma solicitação registrada ainda.</p>'}</div>`;
 }
 
@@ -737,7 +758,7 @@ function solLigar(box) {
     } else if (ac === 'excluir') {
       if (!SOL.confExcluir) { SOL.confExcluir = true; renderSolicitacao(); return; }
       SOL.confExcluir = false;
-      try { await solApi('excluir', { id: a.id }); SOL.lista = SOL.lista.filter(x => x.id !== a.id); SOL.atual = null; solContador(); toast('Rascunho excluído.'); renderSolicitacao(); }
+      try { await solApi('excluir', { id: a.id }); SOL.lista = SOL.lista.filter(x => x.id !== a.id); SOL.atual = null; solContador(); toast('Solicitação excluída.'); renderSolicitacao(); }
       catch (e) { toast(e.message, true); }
     } else if (ac === 'fixadores-nova') {
       if (a && SOL.ver !== SOL.salvoVer) { await solSalvar(); if (SOL.erroSalvar) return; }
@@ -754,6 +775,8 @@ function solLigar(box) {
     else if (ac === 'ver-pdf') solVerPdf(b, +b.dataset.id);
     else if (ac === 'redmine-config') solConfigurarRedmine();
     else if (ac === 'enviar') solEnvioAbrir();
+    else if (ac === 'enviar-lista') solEnvioAbrir(+b.dataset.id);
+    else if (ac === 'cancelar') solCancelarAbrir(+b.dataset.id);
   });
   box.addEventListener('input', ev => {
     const el = ev.target, a = SOL.atual;
@@ -825,17 +848,22 @@ async function solConfigurarRedmine() {
   if (c) toast('Configuração de envio das solicitações salva.'); return c;
 }
 
-async function solEnvioAbrir() {
-  const a = SOL.atual; if (!a || !SOL.podeEnviar) return;
-  if (!a.titulo.trim()) { toast('Dê um título à solicitação antes de enviar.', true); document.getElementById('solTitulo')?.focus(); return; }
-  if (a.itens.some(x => !(Number(x.qtd) > 0))) { toast('Há item com quantidade zerada ou inválida.', true); return; }
+function solEnviavel(s) { return !!s && s.situacao === 'criada' && !!s.pdf_disponivel; }   // só a FINALIZADA vai ao Redmine
+
+/** Envio ao Redmine. Sem id = a solicitação aberta na edição; com id = a linha da lista. Só vale para a FINALIZADA. */
+async function solEnvioAbrir(id) {
+  if (!SOL.podeEnviar) return;
+  let a = id ? SOL.lista.find(x => x.id === id) : SOL.atual;
+  if (!a) return;
+  if (!id) {
+    if (SOL.ver !== SOL.salvoVer) { toast('Há alterações não finalizadas. Finalize a solicitação antes de enviar.', true); return; }
+    a = SOL.lista.find(x => x.id === a.id) || a;
+  }
+  if (!solEnviavel(a)) { toast(`${a.codigo || 'A solicitação'} ainda não está FINALIZADA. Finalize para liberar o envio ao Redmine.`, true); return; }
   let cfg;
   try { cfg = (await solRedmineChamar('config')).config; }
   catch (e) { toast(e.message, true); return; }
-  if (!cfg) { await solConfigurarRedmine(); return; }
-  if (SOL.atual !== a) return;
-  await solSalvar(); if (!a.id || SOL.erroSalvar) return;
-  if (a.situacao !== 'criada' || !a.pdf_disponivel) { if (!await solCriarSolicitacaoPdf(null, false)) return; }
+  if (!cfg) { if (await solConfigurarRedmine()) solEnvioAbrir(id); return; }
   let dlg = document.getElementById('solDlg');
   if (!dlg) { dlg = document.createElement('dialog'); dlg.id = 'solDlg'; dlg.className = 'sol-dlg'; document.body.appendChild(dlg); }
   const valores = { codigo:a.codigo, titulo:a.titulo, tipo:solRotuloTipo(a), obra:typeof D !== 'undefined' ? D?.obra?.nome || '' : '', data:fdA(hoje()) };
@@ -844,15 +872,15 @@ async function solEnvioAbrir() {
     <p><b>Destino:</b> ${esc(cfg.projeto_caminho || cfg.projeto_nome)}</p>
     <p><b>Responsável:</b> ${esc(cfg.responsavel_nome)}<br><b>Tipo:</b> ${esc(cfg.tracker_id_nome)} · <b>Situação:</b> ${esc(cfg.status_id_nome)} · <b>Prioridade:</b> ${esc(cfg.priority_id_nome)}</p>
     <p><b>Título:</b> ${esc(assunto)}<br><b>Prazo:</b> ${a.prazo ? esc(fdA(a.prazo)) : esc(String(cfg.prazo)) + ' dia(s) após o envio'}</p>
-    <p class="nota">Cria uma tarefa com a descrição configurada, a lista de itens e o PDF registrado em anexo. Depois da confirmação a solicitação fica Enviada e travada.</p>
+    <p class="nota">Cria uma tarefa com a descrição configurada, a lista de itens e o PDF registrado em anexo. Depois da confirmação a solicitação fica ENVIADA e travada.</p>
     <p id="solDlgErro" class="sol-aviso erro" hidden></p><div class="sol-acoes">
       <button type="button" class="btn primario" id="solEnviarOk">Enviar ao Redmine</button>
-      <button type="button" class="btn" id="solEnviarConfig">Alterar configuração</button><button type="button" class="btn" id="solEnviarCanc">Cancelar</button></div></div>`;
-  dlg.showModal(); const $ = id => dlg.querySelector('#' + id);
+      <button type="button" class="btn" id="solEnviarConfig">Alterar configuração</button><button type="button" class="btn" id="solEnviarCanc">Fechar</button></div></div>`;
+  dlg.showModal(); const $ = k => dlg.querySelector('#' + k);
   let enviando = false;
   dlg.oncancel = ev => { if (enviando) ev.preventDefault(); };
   $('solEnviarCanc').onclick = () => { if (!enviando) dlg.close(); };
-  $('solEnviarConfig').onclick = async () => { dlg.close(); if (await solConfigurarRedmine()) solEnvioAbrir(); };
+  $('solEnviarConfig').onclick = async () => { dlg.close(); if (await solConfigurarRedmine()) solEnvioAbrir(id); };
   $('solEnviarOk').onclick = async () => {
     const btn = $('solEnviarOk'); if (btn.disabled) return;
     enviando = true; btn.disabled = true; btn.textContent = 'Anexando PDF e enviando…'; $('solEnviarConfig').disabled = true; $('solEnviarCanc').disabled = true;
@@ -860,10 +888,48 @@ async function solEnvioAbrir() {
     try {
       const documento = await solDocumentoAtual(a.id);
       const j = await solEnviarComPdf({ id:a.id, config_hash:cfg.hash }, documento);
-      dlg.close(); const s = j.solicitacao; SOL.lista = SOL.lista.map(x => x.id === s.id ? s : x); SOL.atual = null; SOL.sub = 'registradas'; solContador();
+      dlg.close(); const s = j.solicitacao; SOL.lista = SOL.lista.map(x => x.id === s.id ? s : x);
+      if (SOL.atual?.id === s.id) SOL.atual = null;
+      SOL.sub = 'registradas'; solContador();
       toast(`Solicitação ${s.codigo} enviada ao Redmine · tarefa #${s.redmine_id}.`); renderSolicitacao();
     } catch (e) { erro.hidden = false; erro.textContent = e.message; btn.disabled = false; btn.textContent = 'Enviar ao Redmine'; $('solEnviarConfig').disabled = false; $('solEnviarCanc').disabled = false; enviando = false; }
   };
+}
+
+/** Cancelar: pede o motivo. Enviada = nova tarefa no Redmine, no mesmo destino do envio, pedindo o cancelamento do pedido. */
+function solCancelarAbrir(id) {
+  const a = SOL.lista.find(x => x.id === id);
+  if (!a || !SOL.podeEditar) return;
+  const enviada = a.situacao === 'enviada';
+  if (enviada && !SOL.podeEnviar) { toast('Só a conta conectada ao Redmine cancela uma solicitação já enviada.', true); return; }
+  let dlg = document.getElementById('solDlgCanc');
+  if (!dlg) { dlg = document.createElement('dialog'); dlg.id = 'solDlgCanc'; dlg.className = 'sol-dlg'; document.body.appendChild(dlg); }
+  dlg.innerHTML = `<form class="sol-dlg-f"><h3>Cancelar ${esc(a.codigo)}</h3>
+    <p>${esc(a.titulo || '')} · ${a.itens.length} item(ns) · situação atual ${solSitSelo(a.situacao)}</p>
+    ${enviada ? `<p class="sol-aviso">Esta solicitação já foi enviada${a.redmine_id ? ` na <b>tarefa #${a.redmine_id}</b>` : ''}${a.redmine_projeto ? ` (${esc(a.redmine_projeto)})` : ''}.
+      Ao confirmar, o sistema cria <b>uma nova tarefa no Redmine, no mesmo projeto, tipo, prioridade e responsável do envio</b>, pedindo o CANCELAMENTO do pedido, com o PDF anexo e a referência à tarefa original.</p>`
+      : '<p class="nota">A solicitação ainda não foi enviada ao Redmine: ela só passa a CANCELADA (nada é enviado).</p>'}
+    <label>Motivo do cancelamento<textarea name="motivo" rows="3" maxlength="1000" required minlength="5" placeholder="ex.: peças já recebidas em outra remessa; área replanejada…"></textarea></label>
+    <p class="nota">A solicitação cancelada sai do "Já solicitado" e as peças dela deixam de aparecer em amarelo no Modelo 3D. Não dá para desfazer.</p>
+    <p data-canc-erro class="sol-aviso erro" hidden></p>
+    <div class="sol-acoes"><button type="submit" class="btn perigo">${enviada ? 'Confirmar e pedir o cancelamento no Redmine' : 'Confirmar o cancelamento'}</button><button type="button" class="btn" data-canc-fechar>Voltar</button></div></form>`;
+  const form = dlg.querySelector('form'), erro = dlg.querySelector('[data-canc-erro]'), btn = form.querySelector('[type="submit"]');
+  let ocupado = false;
+  dlg.oncancel = ev => { if (ocupado) ev.preventDefault(); };
+  dlg.querySelector('[data-canc-fechar]').onclick = () => { if (!ocupado) dlg.close(); };
+  form.onsubmit = async ev => {
+    ev.preventDefault(); if (ocupado || !form.reportValidity()) return;
+    ocupado = true; btn.disabled = true; btn.textContent = enviada ? 'Enviando o pedido de cancelamento…' : 'Cancelando…'; erro.hidden = true;
+    try {
+      const j = await solApi('cancelar', { id, motivo: form.elements.motivo.value });
+      const s = j.solicitacao; SOL.lista = SOL.lista.map(x => x.id === s.id ? s : x);
+      if (SOL.atual?.id === s.id) SOL.atual = null;
+      dlg.close(); solContador(); renderSolicitacao();
+      toast(`Solicitação ${s.codigo} CANCELADA${s.cancelamento?.redmine_id ? ` · pedido de cancelamento na tarefa #${s.cancelamento.redmine_id}` : ''}.`);
+      if (typeof m3dLerSolicitadas === 'function') m3dLerSolicitadas().catch(() => {});
+    } catch (e) { erro.hidden = false; erro.textContent = e.message; btn.disabled = false; btn.textContent = enviada ? 'Confirmar e pedir o cancelamento no Redmine' : 'Confirmar o cancelamento'; ocupado = false; }
+  };
+  dlg.showModal(); form.elements.motivo.focus();
 }
 
 function solTipo(s) { return s?.tipo === 'fixadores' ? 'fixadores' : 'materiais'; }

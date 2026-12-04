@@ -481,7 +481,7 @@ function rdoSolicitacoesHtml(r) {
   const hora = v => /\d{2}:\d{2}/.test(v || '') ? String(v).slice(11, 16) : '—';
   const linhas = r.lista.map(s => `<tr><td><b>${esc(s.codigo)}</b></td><td>${esc(s.titulo || '—')}<br><small>${s.tipo === 'fixadores' ? 'Fixadores' : 'Material'} · ${nf(s.itens, 0)} item(ns) · ${nf(s.qtd, 0)} un${s.peso > 0 ? ' · ' + nf(s.peso, 2) + ' kg' : ''}${s.prazo ? ' · necessário até ' + esc(fdA(s.prazo)) : ''}</small></td>
     <td>${s.redmine_id ? (s.redmine_url ? `<a href="${esc(s.redmine_url)}">Tarefa #${s.redmine_id}</a>` : `Tarefa #${s.redmine_id}`) : '—'}${s.redmine_projeto ? `<br><small>${esc(s.redmine_projeto)}</small>` : ''}</td>
-    <td>${esc(s.redmine_situacao || '—')}</td><td>${esc(s.enviado_por || '—')}<br><small>às ${hora(s.enviado_em)}</small></td></tr>`).join('');
+    <td>${esc(s.redmine_situacao || '—')}${s.situacao === 'cancelada' ? `<br><b style="color:#b91c1c">CANCELADA${s.cancelado_em ? ' em ' + esc(fdA(String(s.cancelado_em).slice(0, 10))) : ''}</b>` : ''}</td><td>${esc(s.enviado_por || '—')}<br><small>às ${hora(s.enviado_em)}</small></td></tr>`).join('');
   return tit + `<table><thead><tr><th>Código</th><th>Solicitação</th><th>Tarefa no Redmine</th><th>Situação no Redmine</th><th>Enviada por</th></tr></thead><tbody>${linhas}</tbody></table>
     <p class="nota">Solicitações de Suprimentos com situação ENVIADA neste dia. A situação no Redmine é a do momento do envio.</p>`;
 }

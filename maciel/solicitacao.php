@@ -70,7 +70,7 @@ if (!is_array($d)) { sol_resp(400, ['erro' => 'Pedido inválido.']); }
 $acao = (string)($d['acao'] ?? '');
 $podeEditar = !usuario_so_leitura($u, 'suprimentos');
 $redmine = sol_redmine_vinculado($u);
-if (in_array($acao, ['salvar', 'criar', 'email', 'excluir', 'mapa', 'mapa_excluir', 'enviar', 'redmine_projetos', 'redmine_opcoes', 'redmine_config', 'redmine_config_salvar'], true) && !$podeEditar) {
+if (in_array($acao, ['salvar', 'criar', 'email', 'excluir', 'mapa', 'mapa_excluir', 'enviar', 'cancelar', 'redmine_projetos', 'redmine_opcoes', 'redmine_config', 'redmine_config_salvar'], true) && !$podeEditar) {
     sol_resp(403, ['erro' => 'Seu usuário tem acesso somente para consulta.']);
 }
 if (in_array($acao, ['enviar', 'redmine_projetos', 'redmine_opcoes', 'redmine_config', 'redmine_config_salvar'], true) && !$redmine) {
@@ -123,6 +123,9 @@ try {
     }
     if ($acao === 'enviar') {
         sol_resp(200, ['ok' => true, 'solicitacao' => sol_enviar($obraId, $u, $d)]);
+    }
+    if ($acao === 'cancelar') {
+        sol_resp(200, ['ok' => true, 'solicitacao' => sol_cancelar($obraId, $u, $d)]);
     }
     sol_resp(400, ['erro' => 'Ação inválida.']);
 } catch (InvalidArgumentException $e) {

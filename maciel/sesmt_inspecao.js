@@ -6,7 +6,10 @@
   'use strict';
   const CFG = window.INSP_CFG || {};
   const API = 'sesmt_inspecao.php';
-  const ST = { apoio: null, lista: [], atual: null, fotos: [], sujo: false, timer: null, salvando: null, excluir: 0 };
+  const ST = { apoio: null, lista: [], atual: null, fotos: [], sujo: false, timer: null, salvando: null, excluir: 0, ncs: {}, desvios: {} };
+  const GRAV = { baixa: 'Baixa', media: 'Média', alta: 'Alta', critica: 'Crítica' };
+  const TIPOS_DESVIO = ['EPI', 'Ferramenta', 'Comportamental', 'Treinamentos', 'Máquinas', 'Ambiente'];
+  const SIT_NC = { aberta: 'Aguardando resposta', andamento: 'Em andamento', respondida: 'Respondida', concluida: 'Concluída' };
   const app = document.getElementById('inspApp');
   const P = (window.parent && window.parent !== window && typeof window.parent.tplDocumento === 'function') ? window.parent : null;
 
@@ -72,6 +75,14 @@
   #inspApp .insp-sub{grid-column:1/-1}
   #inspApp .insp-nc{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px 12px;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:10px;margin-top:4px}
   #inspApp .insp-nc .full{grid-column:1/-1}
+  #inspApp .insp-lanc{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:.8rem}
+  #inspApp .insp-lanc .sel{display:inline-block;padding:2px 9px;border-radius:12px;font-weight:800;font-size:.72rem}
+  #inspApp .insp-lanc .sel.dv{background:#fff7ed;color:#9a3412;border:1px solid #fdba74}
+  #inspApp .insp-lanc .sel.nc{background:#eef2ff;color:#3730a3;border:1px solid #a5b4fc}
+  #inspApp .insp-lanc .sel.pend{background:#f3f4f6;color:#4b5563;border:1px dashed #9ca3af}
+  #inspApp .insp-reg{border:1px solid var(--linha,#d8dee6);border-left:5px solid #f97316;border-radius:8px;padding:10px 12px;margin:0 0 12px;background:var(--bg,#fff)}
+  #inspApp .insp-reg.nc{border-left-color:#4f46e5}
+  #inspApp .insp-reg .insp-nc{background:transparent;border:0;padding:0}
   #inspApp .insp-nc label{display:flex;flex-direction:column;gap:3px;font-size:.74rem;font-weight:700;color:#7f1d1d}
   #inspApp .insp-nc label.chk{flex-direction:row;align-items:center;gap:6px}
   #inspApp .insp-nc label.chk input{width:auto}
@@ -151,14 +162,16 @@
     if (base) {   // cópia: mesmos equipamentos e frentes, sem marcações nem fotos
       (d.equipamentos || []).forEach(e => { e.itens = {}; e.hora = ''; });
       (d.frentes || []).forEach(f => { f.itens = {}; f.hora = ''; });
-      d.observacoes = '';
+      d.observacoes = ''; d.registros = [];
+      delete d._desvios; delete d._ncs; delete d._ncfotos;
     }
     ST.atual = {
       id: 0, codigo: '', data: CFG.hoje, empresa: base ? base.empresa : (ST.apoio.escopo || padrao().empresa || ''), situacao: 'rascunho',
       dados: Object.assign({ titulo: '', subtitulo: '', apoio: padrao().apoio || '', contratante: capa().cliente_nome || CFG.cliente || '', local: '',
         resp_sesmt: ultimoResp('sesmt'), resp_eng: ultimoResp('eng'), observacoes: '',
-        equipamentos: [blocoEquip()], frentes: [blocoFrente(1)] }, d)
+        equipamentos: [blocoEquip()], frentes: [blocoFrente(1)], registros: [] }, d)
     };
+    ST.ncs = {}; ST.desvios = {};
     ST.fotos = []; ST.sujo = !!base;
     desenharEditor();
     if (base) agendar(10);
@@ -168,12 +181,13 @@
     const d = insp.dados = (insp.dados && !Array.isArray(insp.dados)) ? insp.dados : {};
     d.equipamentos = Array.isArray(d.equipamentos) ? d.equipamentos : [];
     d.frentes = Array.isArray(d.frentes) ? d.frentes : [];
+    d.registros = Array.isArray(d.registros) ? d.registros : [];
     [...d.equipamentos, ...d.frentes].forEach(b => { if (!b.itens || Array.isArray(b.itens)) b.itens = {}; if (!b.uid) b.uid = uid(); });
     return insp;
   }
   async function abrir(id) {
     const j = await api('abrir', { id });
-    ST.atual = normalizar(j.inspecao); ST.fotos = j.fotos || []; ST.sujo = false;
+    ST.atual = normalizar(j.inspecao); ST.fotos = j.fotos || []; ST.sujo = false; ST.ncs = j.ncs || {}; ST.desvios = (j.inspecao.dados || {})._desvios || {};
     desenharEditor();
   }
 
@@ -215,7 +229,11 @@
         ${d.frentes.map((f, i) => cartaoFrente(f, i)).join('') || '<div class="vazio">Nenhuma frente nesta inspeção.</div>'}
         ${pe ? '<button type="button" class="btn" data-i="add-fr">+ Frente</button>' : ''}</section>
 
-      <section class="insp-blk"><h3>4. Fotos complementares e encerramento</h3>
+      <section class="insp-blk"><h3>4. Desvios e não conformidades <span class="nota">fora do checklist: o desvio vai para SESMT › Ocorrências; a não conformidade entra como NOVA em Qualidade › Não conformidades</span></h3>
+        ${(d.registros || []).map((r, i) => registroHtml(r, i)).join('') || '<div class="vazio">Nenhum desvio ou não conformidade avulso nesta inspeção.</div>'}
+        ${pe ? `<button type="button" class="btn" data-i="add-reg" data-t="desvio">+ Desvio</button> <button type="button" class="btn" data-i="add-reg" data-t="nc"${ncBloq() ? ' disabled title="Só a gestão lança não conformidades na Qualidade"' : ''}>+ Não conformidade</button>` : ''}</section>
+
+      <section class="insp-blk"><h3>5. Fotos complementares e encerramento</h3>
         ${fotosHtml('geral', 'Fotos gerais (registro complementar)')}
         <label class="cp" style="margin-top:10px">Observações finais (entram no encerramento do relatório)<textarea data-p="observacoes"${ro()}>${esc(d.observacoes)}</textarea></label>
       </section>
@@ -345,10 +363,51 @@
         <label class="chk"><input type="checkbox" data-p="${path}.paralisou"${v.paralisou ? ' checked' : ''}${ro()}> Atividade paralisada pelo SESMT</label>
         <label class="full">Ação corretiva executada<textarea data-p="${path}.acao"${ro()} placeholder="ex.: patola recolhida e dormente substituído por peça íntegra; nova inspeção pelo SESMT">${esc(v.acao || '')}</textarea></label>
         <label>Situação<select data-p="${path}.corrigida"${ro()}><option value="nao"${v.corrigida !== 'sim' ? ' selected' : ''}>Pendente — frente NÃO liberada</option><option value="sim"${v.corrigida === 'sim' ? ' selected' : ''}>Corrigida — liberada após nova inspeção</option></select></label>
-        <div class="full nota" style="color:#7f1d1d">Esta não conformidade entra sozinha em Ocorrências › Desvios e incidentes (e no dashboard), atualizada a cada gravação da inspeção.</div>
+        ${lancarComoHtml(path, v, alvo)}
         <div class="full">${fotosHtml(alvo + '-a', 'Foto da não conformidade (antes)', false, 'a')}${fotosHtml(alvo + '-d', 'Foto da correção (depois)', false, 'd')}</div>
       </div>` : ''}
       ${st !== 'nc' && nFotos ? `<div class="insp-sub">${fotosHtml(alvo, '', true)}</div>` : ''}</div>`;
+  }
+  // ---- desvio (SESMT) e não conformidade (Qualidade)
+  const ncBloq = () => !!(ST.apoio && ST.apoio.escopo);   // usuário de empresa não lança NC (a gestão lança; a empresa responde)
+  const prazoPadrao = () => { const a = ST.atual, t = a && /^\d{4}-\d{2}-\d{2}$/.test(a.data) ? new Date(a.data + 'T12:00:00') : new Date(); t.setDate(t.getDate() + 3); return t.toISOString().slice(0, 10); };
+  function seloLanc(chave, desvio, nc) {
+    const n = ST.ncs[chave], dv = ST.desvios[chave];
+    const ps = [];
+    if (desvio) ps.push(dv ? '<span class="sel dv">DESVIO registrado em SESMT › Ocorrências</span>' : '<span class="sel pend">desvio: registrado ao salvar</span>');
+    if (nc) ps.push(n ? `<span class="sel nc">${esc(n.codigo)} · Qualidade · ${esc(SIT_NC[n.situacao] || n.situacao)}</span>` : ncBloq() ? '<span class="sel pend">não conformidade: só a gestão lança na Qualidade</span>' : '<span class="sel pend">não conformidade: entra como NOVA na Qualidade ao salvar</span>');
+    return `<span class="insp-lanc" data-lanc="${esc(chave)}" data-ldv="${desvio ? 1 : 0}" data-lnc="${nc ? 1 : 0}">${ps.join('')}</span>`;
+  }
+  function lancarComoHtml(path, v, chave) {
+    const reg = v.registro || 'desvio', nc = reg !== 'desvio';
+    return `<label>Lançar como<select data-p="${path}.registro"${ro()}>
+        <option value="desvio"${reg === 'desvio' ? ' selected' : ''}>Desvio (SESMT › Ocorrências)</option>
+        <option value="nc"${reg === 'nc' ? ' selected' : ''}${ncBloq() && reg !== 'nc' ? ' disabled' : ''}>Não conformidade (Qualidade)</option>
+        <option value="ambos"${reg === 'ambos' ? ' selected' : ''}${ncBloq() && reg !== 'ambos' ? ' disabled' : ''}>Desvio e não conformidade</option></select></label>
+      ${nc ? `<label>Prazo para a empresa responder<input type="date" data-p="${path}.prazo_nc" value="${esc(v.prazo_nc || prazoPadrao())}"${ro()}></label>` : ''}
+      <div class="full">${seloLanc(chave, reg !== 'nc', nc)}</div>`;
+  }
+  function registroHtml(r, i) {
+    const pe = podeEditar(), p = `registros.${i}`, nc = r.tipo === 'nc', chave = 'r-' + r.uid, fr = ST.atual.dados.frentes;
+    return `<div class="insp-reg${nc ? ' nc' : ''}"><div class="insp-card-cab"><b>${nc ? 'Não conformidade' : 'Desvio'} ${dois(i + 1)}${r.titulo ? ' – ' + esc(r.titulo) : ''}</b>
+        <span class="insp-bt">${pe ? `<button type="button" data-i="rem-reg" data-k="${i}" style="color:#b91c1c">${ST.remover === 'reg' + i ? 'Confirmar remoção' : 'Remover'}</button>` : ''}</span></div>
+      <div class="insp-nc">
+        ${seloLanc(chave, !nc, nc)}
+        <label class="full">${nc ? 'Resumo da não conformidade' : 'Resumo do desvio'}<input data-p="${p}.titulo" value="${esc(r.titulo || '')}" maxlength="200" placeholder="${nc ? 'ex.: solda da mão francesa sem acabamento' : 'ex.: colaborador sem trava-quedas ancorado'}"${ro()}></label>
+        <label>Frente<select data-p="${p}.frente"${ro()}><option value="">—</option>${fr.map(f => `<option value="${esc(f.uid)}"${f.uid === r.frente ? ' selected' : ''}>${esc(f.nome)}</option>`).join('')}</select></label>
+        <label>Local<input data-p="${p}.local" value="${esc(r.local || '')}" placeholder="ex.: eixo 07 / H"${ro()}></label>
+        <label>Gravidade<select data-p="${p}.gravidade"${ro()}>${Object.entries(GRAV).map(([k, t]) => `<option value="${k}"${(r.gravidade || 'media') === k ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+        ${nc ? '' : `<label>Tipo do desvio<select data-p="${p}.tipo_desvio"${ro()}>${TIPOS_DESVIO.map(t => `<option${(r.tipo_desvio || 'Ambiente') === t ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`}
+        <label>${nc ? 'Prazo para a empresa responder' : 'Prazo da ação'}<input type="date" data-p="${p}.prazo" value="${esc(r.prazo || prazoPadrao())}"${ro()}></label>
+        <label>Responsável / envolvido<input data-p="${p}.responsavel" value="${esc(r.responsavel || '')}" list="inspColabLst"${ro()}></label>
+        <label>Hora<input type="time" data-p="${p}.hora" value="${esc(r.hora || '')}"${ro()}></label>
+        <label class="full">O que foi encontrado<textarea data-p="${p}.descricao"${ro()}>${esc(r.descricao || '')}</textarea></label>
+        <label class="full">${nc ? 'Ação imediata / o que a empresa deve corrigir' : 'Ação tomada'}<textarea data-p="${p}.acao"${ro()}>${esc(r.acao || '')}</textarea></label>
+        <div class="full">${fotosHtml(chave + '-a', nc ? 'Fotos da não conformidade (vão também para a Qualidade)' : 'Fotos do desvio', false, 'a')}</div>
+      </div></div>`;
+  }
+  function atualizarSelos() {   // depois de salvar: troca só os selos (não redesenha a tela enquanto a pessoa digita)
+    app.querySelectorAll('[data-lanc]').forEach(el => { el.outerHTML = seloLanc(el.dataset.lanc, el.dataset.ldv === '1', el.dataset.lnc === '1'); });
   }
   function fotosHtml(alvo, titulo, soLista, tag) {
     const fs = ST.fotos.filter(f => f.alvo === alvo), pe = podeEditar();
@@ -395,6 +454,10 @@
     try {
       const j = await p;
       a.id = j.id; a.situacao = j.situacao; a.atualizado_em = j.atualizado_em; ST.sujo = false;
+      const antesNc = Object.keys(ST.ncs).length;
+      ST.ncs = j.ncs || {}; ST.desvios = j.desvios || {}; atualizarSelos();
+      const novasNc = Object.keys(ST.ncs).length - antesNc;
+      if (novasNc > 0) aviso(`${novasNc} não conformidade(s) lançada(s) como NOVA em Qualidade › Não conformidades.`);
       if (j.codigo && a.codigo !== j.codigo) { a.codigo = j.codigo; const c = document.getElementById('inspCod'); if (c) c.textContent = j.codigo; }
       const pd = ST.apoio.padrao = Object.assign({}, padrao());   // igual ao servidor: o preenchido vira o padrão das próximas
       [['resp_sesmt', a.dados.resp_sesmt], ['resp_eng', a.dados.resp_eng], ['empresa', a.empresa], ['apoio', a.dados.apoio]].forEach(([k, v]) => { if (String(v || '').trim()) pd[k] = v; });
@@ -461,7 +524,7 @@
         const b = a.dados.equipamentos[+el.dataset.p.split('.')[1]], eq = ST.apoio.equipamentos.find(x => x.nome === el.value);
         if (eq) b.fornecedor = eq.locadora || b.fornecedor;
       }
-      if (/\.corrigida$/.test(el.dataset.p) || /\.frente$/.test(el.dataset.p) || /^equipamentos\.\d+\.nome$/.test(el.dataset.p)) desenharEditor();
+      if (/\.corrigida$/.test(el.dataset.p) || /\.frente$/.test(el.dataset.p) || /\.registro$/.test(el.dataset.p) || /^equipamentos\.\d+\.nome$/.test(el.dataset.p)) desenharEditor();
       return;
     }
     if (el.dataset.a === 'data' || el.dataset.a === 'empresa' || (el.dataset.p && /\.nome$/.test(el.dataset.p))) {
@@ -529,7 +592,7 @@
       else if (i === 'logo-tirar') await capaSalvar({ cliente_logo: '' }, 'Logo do cliente removido.');
       else if (i === 'abrir') await abrir(id);
       else if (i === 'copiar') { const j = await api('abrir', { id }); nova(normalizar(j.inspecao)); aviso('Cópia criada com os mesmos equipamentos e frentes. Marque os itens e anexe as fotos de hoje.'); }
-      else if (i === 'rel') { b.disabled = true; const t = b.textContent; b.textContent = 'Montando…'; try { const j = await api('abrir', { id }); await gerarRelatorio(normalizar(j.inspecao), j.fotos || []); } finally { b.disabled = false; b.textContent = t; } }
+      else if (i === 'rel') { b.disabled = true; const t = b.textContent; b.textContent = 'Montando…'; try { const j = await api('abrir', { id }); await gerarRelatorio(normalizar(j.inspecao), j.fotos || [], j.ncs || {}); } finally { b.disabled = false; b.textContent = t; } }
       else if (i === 'excluir') {
         if (ST.excluir !== id) { ST.excluir = id; desenharLista(); return; }
         ST.excluir = 0; await api('excluir', { id }, {}); await carregarLista(); desenharLista(); aviso('Inspeção excluída.');
@@ -537,6 +600,11 @@
       else if (i === 'voltar') { if (ST.sujo) await salvar(false); await carregarLista(); desenharLista(); }
       else if (i === 'salvar') await salvar(true);
       else if (i === 'add-eq') { ST.atual.dados.equipamentos.push(blocoEquip()); agendar(); desenharEditor(); }
+      else if (i === 'add-reg') { ST.atual.dados.registros.push({ uid: uid(), tipo: b.dataset.t === 'nc' ? 'nc' : 'desvio', titulo: '', descricao: '', frente: '', local: '', gravidade: 'media', tipo_desvio: 'Ambiente', prazo: prazoPadrao(), acao: '', responsavel: '', hora: '' }); agendar(); desenharEditor(); }
+      else if (i === 'rem-reg') {
+        if (ST.remover !== 'reg' + b.dataset.k) { ST.remover = 'reg' + b.dataset.k; desenharEditor(); return; }
+        ST.remover = ''; ST.atual.dados.registros.splice(+b.dataset.k, 1); agendar(); desenharEditor();
+      }
       else if (i === 'add-fr') { const fr = ST.atual.dados.frentes; fr.push(blocoFrente(fr.length + 1)); agendar(); desenharEditor(); }
       else if (i === 'rem') {
         const chave = b.dataset.t + b.dataset.k;
@@ -551,7 +619,7 @@
       else if (i === 'gerar') {
         if (ST.sujo || !ST.atual.id) { if (!(await salvar(true))) return; }
         b.disabled = true; const t = b.textContent; b.textContent = 'Montando o relatório…';
-        try { await gerarRelatorio(ST.atual, ST.fotos); } finally { b.disabled = false; b.textContent = t; }
+        try { await gerarRelatorio(ST.atual, ST.fotos, ST.ncs); } finally { b.disabled = false; b.textContent = t; }
       }
     } catch (e) { aviso(e.message, true); }
   });
@@ -581,7 +649,7 @@
     return lista(out.join(', ').split(', '));
   }
 
-  async function gerarRelatorio(insp, fotos) {
+  async function gerarRelatorio(insp, fotos, ncInfo = {}) {
     const d = insp.dados || {}, eqs = d.equipamentos || [], frs = d.frentes || [], data = br(insp.data), NRS = ST.apoio.nrs || {};
     const frPorUid = Object.fromEntries(frs.map(f => [f.uid, f]));
     // numeração das evidências na ordem em que aparecem no relatório
@@ -593,6 +661,8 @@
     frs.forEach(f => cat('frente').forEach(it => { const v = f.itens[it.k]; if (v && v.st === 'nc') ncs.push({ tipo: 'f', b: f, it, v }); }));
     ncs.forEach(n => { const a = `${n.tipo}-${n.b.uid}-${n.it.k}`; registrar(pegar(a + '-a')); registrar(pegar(a + '-d')); registrar(pegar(a)); });
     frs.forEach(f => { registrar(pegar('f-' + f.uid)); cat('frente').forEach(it => { const v = f.itens[it.k]; if (!v || v.st !== 'nc') registrar(pegar(`f-${f.uid}-${it.k}`)); }); });
+    const regs = d.registros || [];
+    regs.forEach(r => registrar(pegar('r-' + r.uid + '-a')));
     registrar(pegar('geral'));
     const imgs = await fotosData(ordem.map(f => f.id));
     const faltou = ordem.filter(f => !imgs.get(f.id)).length;
@@ -671,6 +741,29 @@
         <li><b>Ação corretiva${n.v.corrigida === 'sim' ? ' e liberação condicionada' : ''} (${esc(nrs)}):</b> ${n.v.acao ? esc(ponto(n.v.acao)) : 'ação corretiva não informada.'} ${n.v.corrigida === 'sim' ? 'Após nova inspeção visual e validação das condições pelo SESMT, a atividade foi liberada para continuidade segura.' : '<span class="in-vm">PENDENTE: a atividade permanece NÃO LIBERADA até a correção e nova inspeção pelo SESMT.</span>'}</li></ul>
         ${grade([...pegar(alvo + '-a').map(f => fig(f, 'Não conformidade identificada', f.legenda || n.v.descricao || n.it.nome)), ...pegar(alvo + '-d').map(f => fig(f, 'Ação corretiva executada', f.legenda || n.v.acao || 'correção executada.')), ...pegar(alvo).map(f => fig(f, n.it.nome, f.legenda || 'registro da não conformidade.'))])}`;
     });
+
+    // ---- desvios e não conformidades lançados (checklist + avulsos)
+    const lanc = [
+      ...ncs.map(n => ({ chave: `${n.tipo}-${n.b.uid}-${n.it.k}`, reg: n.v.registro || 'desvio', titulo: n.it.nome, onde: n.tipo === 'e' ? nomeEq(n.b, eqs.indexOf(n.b)) : n.b.nome, grav: n.v.paralisou ? 'alta' : 'media', prazo: n.v.prazo_nc || '', origem: 'checklist' })),
+      ...regs.map(r => ({ chave: 'r-' + r.uid, reg: r.tipo === 'nc' ? 'nc' : 'desvio', titulo: r.titulo || (r.tipo === 'nc' ? 'Não conformidade' : 'Desvio'), onde: (frPorUid[r.frente] || {}).nome || r.local || '—', grav: r.gravidade || 'media', prazo: r.prazo || '', origem: 'avulso', r })),
+    ];
+    if (lanc.length) {
+      const sReg = s++;
+      const tipoTxt = x => x.reg === 'ambos' ? 'Desvio e não conformidade' : x.reg === 'nc' ? 'Não conformidade' : 'Desvio';
+      const ondeTxt = x => [x.reg !== 'nc' ? 'SESMT › Ocorrências (desvio)' : '', x.reg !== 'desvio' ? (ncInfo[x.chave] ? `Qualidade: ${ncInfo[x.chave].codigo} (${SIT_NC[ncInfo[x.chave].situacao] || ncInfo[x.chave].situacao})` : 'Qualidade (não lançada)') : ''].filter(Boolean).join(' · ');
+      corpo += `<h2>${sReg}. Desvios e não conformidades registrados</h2>
+        <p>Os registros abaixo foram lançados a partir desta inspeção: os desvios em SESMT › Ocorrências e as não conformidades em Qualidade, onde a empresa executante responde e a gerenciadora valida.</p>
+        <table class="in-nr"><thead><tr><th>#</th><th>Registro</th><th>Tipo</th><th>Onde</th><th>Gravidade</th><th>Prazo</th><th>Lançado em</th></tr></thead><tbody>
+        ${lanc.map((x, i) => `<tr><td>${dois(i + 1)}</td><td><b>${esc(x.titulo)}</b>${x.origem === 'avulso' ? '' : '<br><small>item do checklist</small>'}</td><td>${tipoTxt(x)}</td><td>${esc(x.onde)}</td><td>${esc(GRAV[x.grav] || x.grav)}</td><td>${x.prazo ? esc(br(x.prazo)) : '—'}</td><td>${esc(ondeTxt(x))}</td></tr>`).join('')}</tbody></table>`;
+      lanc.filter(x => x.origem === 'avulso').forEach((x, i) => {
+        const r = x.r;
+        corpo += `<h3>${sReg}.${i + 1} ${esc(tipoTxt(x))}: ${esc(x.titulo)}</h3><ul class="in-ul">
+          <li><b>Onde:</b> ${esc(x.onde)}${r.local && (frPorUid[r.frente] || {}).nome ? ' – ' + esc(r.local) : ''}${r.hora ? ' · ' + esc(r.hora) : ''}${r.responsavel ? ' · responsável/envolvido: ' + esc(r.responsavel) : ''}</li>
+          ${r.descricao ? `<li><b>O que foi encontrado:</b> ${esc(ponto(r.descricao))}</li>` : ''}
+          ${r.acao ? `<li><b>${x.reg === 'nc' ? 'Ação exigida' : 'Ação tomada'}:</b> ${esc(ponto(r.acao))}</li>` : ''}</ul>
+          ${grade(pegar(x.chave + '-a').map(f => fig(f, x.titulo, f.legenda || r.descricao || x.titulo)))}`;
+      });
+    }
 
     // ---- 4. frentes
     frs.forEach(f => {
