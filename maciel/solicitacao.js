@@ -419,14 +419,27 @@ function solMontarPdf(documento, opcoes = {}) {
   let y, emTabela = false;
   const cab = continua => { y = relPdfCabecalhoTabela(pdf, { titulo: tipoTitulo, codigo: s.codigo, emissor: opcoes.emissor, logo: opcoes.logo, cores: opcoes.cores, continuacao: continua }) + 5; };
   const colunas = [
-    ['tag', 'TAG', 18], ['nome', 'Descrição do item', fixadores ? 44 : 52], ['local', 'Local', fixadores ? 18 : 24], ['un', 'Un.', 9], ['plan', 'Planejado', fixadores ? 19 : 20], ['recebido', fixadores ? 'Recebido' : 'Na obra\n(recebido)', fixadores ? 19 : 20],
-    ...(fixadores ? [['utilizado', 'Utilizado', 19], ['falta', 'Saldo\n(plan. − rec.)', 21], ['saldo', 'Saldo disp.\n(rec. − util.)', 22]] : [['falta', 'Falta\nchegar', 22]]), ['pedido', fixadores ? 'Solicitação' : 'Este\npedido', fixadores ? 20 : 27], ['anteriores', 'Já solicitado\n(anterior)', fixadores ? 20 : 22], ['apos', 'Falta após\neste pedido', fixadores ? 20 : 29], ['peso', 'Peso deste\npedido (kg)', fixadores ? 21 : 28],
+    // Larguras somam 271 mm. Números ocupam pouco; a sobra vai para Descrição e Local (sem quebra de linha).
+    ['tag', 'TAG', fixadores ? 16 : 17], ['nome', 'Descrição do item', fixadores ? 42 : 60], ['local', 'Local', 60], ['un', 'Un.', fixadores ? 7 : 8], ['plan', 'Planejado', fixadores ? 15 : 17], ['recebido', fixadores ? 'Recebido' : 'Na obra\n(recebido)', fixadores ? 15 : 18],
+    ...(fixadores ? [['utilizado', 'Utilizado', 15], ['falta', 'Saldo\n(plan. − rec.)', 17], ['saldo', 'Saldo disp.\n(rec. − util.)', 17]] : [['falta', 'Falta\nchegar', 17]]), ['pedido', fixadores ? 'Solicitação' : 'Este\npedido', 18], ['anteriores', 'Já solicitado\n(anterior)', 17], ['apos', 'Falta após\neste pedido', 17], ['peso', 'Peso deste\npedido (kg)', fixadores ? 15 : 22],
   ];
+  /** Cabe numa linha só: reduz a letra até o mínimo legível; só quebra se nem no mínimo couber. */
+  const ajusta = (v, w, base, min, bold) => {
+    const t = solPdfTexto(v); pdf.setFont('helvetica', bold ? 'bold' : 'normal'); pdf.setFontSize(base);
+    const wd = pdf.getTextWidth(t); if (wd <= w) return { l: [t], fs: base };
+    const fs = Math.max(min, Math.floor(base * w / wd * 10) / 10); pdf.setFontSize(fs);
+    // Nem no mínimo coube: quebra numa letra um pouco maior, que continua legível.
+    const fq = Math.max(min, 5.6);
+    return pdf.getTextWidth(t) <= w ? { l: [t], fs } : { l: quebra(t, w, fq, bold), fs: fq };
+  };
+  const PT = 0.3528, FS = 7, MIN = { nome: 5.8, local: 5 };
   const widths = colunas.map(c => c[2]), pedidoCol = colunas.findIndex(c => c[0] === 'pedido'), saldoCol = colunas.findIndex(c => c[0] === 'saldo'), xs = [margem]; widths.forEach(w => xs.push(xs.at(-1) + w));
   const cabTabela = () => {
-    pdf.setFillColor(...azul); pdf.rect(margem, y, largura, 10, 'F');
-    const labels = colunas.map(c => c[1]);
-    labels.forEach((l, i) => texto(l.split('\n'), xs[i] + 1.6, y + 3.6, 7, true, [255, 255, 255], { lineHeightFactor: 1.2 })); y += 10;
+    pdf.setFillColor(...azul); pdf.rect(margem, y, largura, 8.6, 'F');
+    colunas.forEach((c, i) => {
+      const ps = c[1].split('\n'), fs = Math.min(...ps.map(t => ajusta(t, widths[i] - 2.4, 6.6, 5, true).fs));
+      texto(ps, xs[i] + 1.2, y + (ps.length > 1 ? 3.3 : 5.1), fs, true, [255, 255, 255], { lineHeightFactor: 1.15 });
+    }); y += 8.6;
   };
   const nova = () => { pdf.addPage(); cab(true); if (emTabela) cabTabela(); };
   const precisa = h => { if (y + h > limite) nova(); };
@@ -459,12 +472,17 @@ function solMontarPdf(documento, opcoes = {}) {
   emTabela = true; cabTabela();
   dados.linhas.forEach((l, k) => {
     const vals = colunas.map(([campo]) => campo === 'peso' ? peso(l.peso) : ['tag', 'nome', 'local', 'un'].includes(campo) ? l[campo] : qtd(l[campo]));
-    const ls = vals.map((v, i) => quebra(v, widths[i] - 3.2, 7.6, i === 0 || i === pedidoCol));
-    const h = Math.max(6.2, Math.max(...ls.map(x => x.length)) * 3 + 2.6);
+    const cs = vals.map((v, i) => ajusta(v, widths[i] - 2.4, FS, MIN[colunas[i][0]] || 5.4, i === 0 || i === pedidoCol));
+    const alt = c => c.l.length * c.fs * PT * 1.15, h = Math.max(4.9, Math.max(...cs.map(alt)) + 1.9);
     precisa(h); pdf.setFillColor(...(k % 2 ? [247, 249, 252] : [255, 255, 255])); pdf.rect(margem, y, largura, h, 'F');
     pdf.setFillColor(232, 240, 252); pdf.rect(xs[pedidoCol], y, widths[pedidoCol], h, 'F');
     pdf.setDrawColor(...borda); pdf.setLineWidth(.15); pdf.line(margem, y + h, 284, y + h);
-    ls.forEach((v, i) => { const direita = !['tag', 'nome', 'local', 'un'].includes(colunas[i][0]), cor = i === saldoCol && l.saldo < 0 || i === pedidoCol && l.excesso ? [182, 36, 36] : i === pedidoCol ? azul : tinta; texto(v, direita ? xs[i + 1] - 1.6 : xs[i] + 1.6, y + 3.9, 7.6, i === 0 || i === pedidoCol, cor, { ...(direita ? { align: 'right' } : {}), lineHeightFactor: 1.12 }); }); y += h;
+    cs.forEach((c, i) => {
+      const direita = !['tag', 'nome', 'local', 'un'].includes(colunas[i][0]), cor = i === saldoCol && l.saldo < 0 || i === pedidoCol && l.excesso ? [182, 36, 36] : i === pedidoCol ? azul : tinta;
+      // Centraliza na altura da linha, para letras de tamanhos diferentes ficarem alinhadas.
+      const base = y + (h - alt(c)) / 2 + c.fs * PT * 0.86;
+      texto(c.l, direita ? xs[i + 1] - 1.2 : xs[i] + 1.2, base, c.fs, i === 0 || i === pedidoCol, cor, { ...(direita ? { align: 'right' } : {}), lineHeightFactor: 1.15 });
+    }); y += h;
   });
   emTabela = false; precisa(9); pdf.setFillColor(235, 240, 248); pdf.rect(margem, y, largura, 7, 'F'); texto('PESO TOTAL ESTIMADO DESTE PEDIDO', margem + 2, y + 4.6, 7.5, true); texto(peso(dados.peso) + ' kg', 282, y + 4.6, 9, true, azul, { align: 'right' }); y += 11;
   const secao = (rotulo, conteudo) => {
