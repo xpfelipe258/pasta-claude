@@ -419,9 +419,10 @@ function solMontarPdf(documento, opcoes = {}) {
   let y, emTabela = false;
   const cab = continua => { y = relPdfCabecalhoTabela(pdf, { titulo: tipoTitulo, codigo: s.codigo, emissor: opcoes.emissor, logo: opcoes.logo, cores: opcoes.cores, continuacao: continua }) + 5; };
   const colunas = [
-    // Larguras somam 271 mm. Números ocupam pouco; a sobra vai para Descrição e Local (sem quebra de linha).
-    ['tag', 'TAG', fixadores ? 16 : 17], ['nome', 'Descrição do item', fixadores ? 42 : 60], ['local', 'Local', 60], ['un', 'Un.', fixadores ? 7 : 8], ['plan', 'Planejado', fixadores ? 15 : 17], ['recebido', fixadores ? 'Recebido' : 'Na obra\n(recebido)', fixadores ? 15 : 18],
-    ...(fixadores ? [['utilizado', 'Utilizado', 15], ['falta', 'Saldo\n(plan. − rec.)', 17], ['saldo', 'Saldo disp.\n(rec. − util.)', 17]] : [['falta', 'Falta\nchegar', 17]]), ['pedido', fixadores ? 'Solicitação' : 'Este\npedido', 18], ['anteriores', 'Já solicitado\n(anterior)', 17], ['apos', 'Falta após\neste pedido', 17], ['peso', 'Peso deste\npedido (kg)', fixadores ? 15 : 22],
+    // Solicitação logo depois da unidade (coluna em destaque). Larguras somam 271 mm.
+    ['tag', 'TAG', fixadores ? 16 : 17], ['nome', 'Descrição do item', fixadores ? 42 : 60], ['local', 'Local', 60], ['un', 'Un.', fixadores ? 7 : 8], ['pedido', 'Solicitação', 18],
+    ['plan', 'Planejado', fixadores ? 15 : 17], ['recebido', 'Recebido', fixadores ? 15 : 18],
+    ...(fixadores ? [['utilizado', 'Utilizado', 15], ['falta', 'Saldo\n(plan. − rec.)', 17], ['saldo', 'Saldo disp.\n(rec. − util.)', 17]] : [['falta', 'Saldo', 17]]), ['anteriores', 'Já solicitado\n(anterior)', 17], ['apos', 'Saldo após a\nsolicitação', 17], ['peso', fixadores ? 'Peso\n(kg)' : 'Peso da\nsolicitação (kg)', fixadores ? 15 : 22],
   ];
   /** Cabe numa linha só: reduz a letra até o mínimo legível; só quebra se nem no mínimo couber. */
   const ajusta = (v, w, base, min, bold) => {
@@ -432,13 +433,14 @@ function solMontarPdf(documento, opcoes = {}) {
     const fq = Math.max(min, 5.6);
     return pdf.getTextWidth(t) <= w ? { l: [t], fs } : { l: quebra(t, w, fq, bold), fs: fq };
   };
-  const PT = 0.3528, FS = 7, MIN = { nome: 5.8, local: 5 };
+  const PT = 0.3528, FS = 7, MIN = { nome: 5.8, local: 5 }, ambar = [245, 158, 11];
   const widths = colunas.map(c => c[2]), pedidoCol = colunas.findIndex(c => c[0] === 'pedido'), saldoCol = colunas.findIndex(c => c[0] === 'saldo'), xs = [margem]; widths.forEach(w => xs.push(xs.at(-1) + w));
   const cabTabela = () => {
     pdf.setFillColor(...azul); pdf.rect(margem, y, largura, 8.6, 'F');
+    pdf.setFillColor(...ambar); pdf.rect(xs[pedidoCol], y, widths[pedidoCol], 8.6, 'F');
     colunas.forEach((c, i) => {
-      const ps = c[1].split('\n'), fs = Math.min(...ps.map(t => ajusta(t, widths[i] - 2.4, 6.6, 5, true).fs));
-      texto(ps, xs[i] + 1.2, y + (ps.length > 1 ? 3.3 : 5.1), fs, true, [255, 255, 255], { lineHeightFactor: 1.15 });
+      const dest = i === pedidoCol, ps = c[1].split('\n'), fs = Math.min(...ps.map(t => ajusta(t, widths[i] - 2.4, dest ? 7.4 : 6.6, 5, true).fs));
+      texto(ps, xs[i] + 1.2, y + (ps.length > 1 ? 3.3 : 5.1), fs, true, dest ? [69, 26, 3] : [255, 255, 255], { lineHeightFactor: 1.15 });
     }); y += 8.6;
   };
   const nova = () => { pdf.addPage(); cab(true); if (emTabela) cabTabela(); };
@@ -463,34 +465,36 @@ function solMontarPdf(documento, opcoes = {}) {
   pdf.setFillColor(243, 246, 250); pdf.rect(margem, y, largura, hi, 'F');
   info.forEach(([k, v, w], i) => { texto(k.toUpperCase(), xx + 2, y + 4, 6, true, cinza); texto(alturas[i], xx + 2, y + 8, 8, false); xx += w; }); y += hi + 3;
   const cards = [
-    ['Itens neste pedido', String(dados.linhas.length), 'TAGs / linhas solicitadas'],
-    ['Peso deste pedido', peso(dados.peso) + ' kg', 'estimativa com pesos cadastrados'],
-    fixadores ? ['Itens sem saldo', String(dados.semSaldo), 'posição disponível igual a zero ou negativa'] : ['Sem recebimento', String(dados.semRecebimento), 'itens deste pedido ainda não recebidos'],
+    ['Itens nesta solicitação', String(dados.linhas.length), 'TAGs / linhas solicitadas'],
+    ['Peso desta solicitação', peso(dados.peso) + ' kg', 'estimativa com pesos cadastrados'],
+    fixadores ? ['Itens sem saldo', String(dados.semSaldo), 'posição disponível igual a zero ou negativa'] : ['Sem recebimento', String(dados.semRecebimento), 'itens desta solicitação ainda não recebidos'],
     ['Com pedido anterior', String(dados.comHistorico), 'conferir o histórico antes de repetir'],
   ];
   cards.forEach(([k, v, sub], i) => { const x = margem + i * 68.5; pdf.setFillColor(246, 248, 252); pdf.rect(x, y, 65.5, 15, 'F'); pdf.setFillColor(...(i === 2 && (fixadores ? dados.semSaldo : dados.semRecebimento) ? [200, 30, 40] : azul)); pdf.rect(x, y, 1, 15, 'F'); texto(k.toUpperCase(), x + 3, y + 4, 6.2, true, cinza); texto(v, x + 3, y + 9, 11, true, azul); texto(sub, x + 3, y + 12.8, 5.7, false, cinza); }); y += 19;
   emTabela = true; cabTabela();
   dados.linhas.forEach((l, k) => {
     const vals = colunas.map(([campo]) => campo === 'peso' ? peso(l.peso) : ['tag', 'nome', 'local', 'un'].includes(campo) ? l[campo] : qtd(l[campo]));
-    const cs = vals.map((v, i) => ajusta(v, widths[i] - 2.4, FS, MIN[colunas[i][0]] || 5.4, i === 0 || i === pedidoCol));
+    const cs = vals.map((v, i) => ajusta(v, widths[i] - 2.4, i === pedidoCol ? 8 : FS, MIN[colunas[i][0]] || 5.4, i === 0 || i === pedidoCol));
     const alt = c => c.l.length * c.fs * PT * 1.15, h = Math.max(4.9, Math.max(...cs.map(alt)) + 1.9);
     precisa(h); pdf.setFillColor(...(k % 2 ? [247, 249, 252] : [255, 255, 255])); pdf.rect(margem, y, largura, h, 'F');
-    pdf.setFillColor(232, 240, 252); pdf.rect(xs[pedidoCol], y, widths[pedidoCol], h, 'F');
     pdf.setDrawColor(...borda); pdf.setLineWidth(.15); pdf.line(margem, y + h, 284, y + h);
+    // Coluna da Solicitação em destaque: fundo âmbar claro com bordas laterais âmbar.
+    pdf.setFillColor(254, 243, 199); pdf.rect(xs[pedidoCol], y, widths[pedidoCol], h, 'F');
+    pdf.setDrawColor(...ambar); pdf.setLineWidth(.5); pdf.line(xs[pedidoCol], y, xs[pedidoCol], y + h); pdf.line(xs[pedidoCol + 1], y, xs[pedidoCol + 1], y + h);
     cs.forEach((c, i) => {
-      const direita = !['tag', 'nome', 'local', 'un'].includes(colunas[i][0]), cor = i === saldoCol && l.saldo < 0 || i === pedidoCol && l.excesso ? [182, 36, 36] : i === pedidoCol ? azul : tinta;
+      const direita = !['tag', 'nome', 'local', 'un'].includes(colunas[i][0]), cor = i === saldoCol && l.saldo < 0 || i === pedidoCol && l.excesso ? [182, 36, 36] : i === pedidoCol ? [69, 26, 3] : tinta;
       // Centraliza na altura da linha, para letras de tamanhos diferentes ficarem alinhadas.
       const base = y + (h - alt(c)) / 2 + c.fs * PT * 0.86;
       texto(c.l, direita ? xs[i + 1] - 1.2 : xs[i] + 1.2, base, c.fs, i === 0 || i === pedidoCol, cor, { ...(direita ? { align: 'right' } : {}), lineHeightFactor: 1.15 });
     }); y += h;
   });
-  emTabela = false; precisa(9); pdf.setFillColor(235, 240, 248); pdf.rect(margem, y, largura, 7, 'F'); texto('PESO TOTAL ESTIMADO DESTE PEDIDO', margem + 2, y + 4.6, 7.5, true); texto(peso(dados.peso) + ' kg', 282, y + 4.6, 9, true, azul, { align: 'right' }); y += 11;
+  emTabela = false; precisa(9); pdf.setFillColor(235, 240, 248); pdf.rect(margem, y, largura, 7, 'F'); texto('PESO TOTAL ESTIMADO DESTA SOLICITAÇÃO', margem + 2, y + 4.6, 7.5, true); texto(peso(dados.peso) + ' kg', 282, y + 4.6, 9, true, azul, { align: 'right' }); y += 11;
   const secao = (rotulo, conteudo) => {
     if (!conteudo) return; precisa(11); texto(rotulo.toUpperCase(), margem, y, 8, true, azul); y += 4;
     for (const l of quebra(conteudo, largura, 7)) { precisa(4); texto(l, margem, y, 7); y += 3.2; } y += 1.5;
   };
-  secao('Leitura das quantidades', fixadores ? 'Planejado e recebido conforme Suprimentos (Materiais e Remessas). Utilizado = consumo físico lançado ou, sem ele, a baixa automática pela produção. Saldo = planejado − recebido (negativo = recebido acima do planejado). Saldo disponível = recebido − utilizado. Solicitação = quantidade informada pelo solicitante, sem cálculo por regras e sem baixar ou reservar estoque. Falta após este pedido = saldo menos solicitação, se entregue.' : 'Na obra = recebido acumulado. Falta chegar = planejado menos recebido (mínimo zero). Falta após este pedido = falta chegar menos este pedido, se ele for entregue.');
-  secao('Histórico de solicitações', 'Já solicitado (anterior) soma outras solicitações Finalizadas e Enviadas da mesma TAG e unidade; exclui este pedido, as ainda em edição (Criadas) e as Canceladas. É histórico, pode conter material já recebido e não foi abatido da falta chegar.');
+  secao('Leitura das quantidades', fixadores ? 'Planejado e recebido conforme Suprimentos (Materiais e Remessas). Utilizado = consumo físico lançado ou, sem ele, a baixa automática pela produção. Saldo = planejado − recebido (negativo = recebido acima do planejado). Saldo disponível = recebido − utilizado. Solicitação = quantidade informada pelo solicitante, sem cálculo por regras e sem baixar ou reservar estoque. Saldo após a solicitação = saldo menos solicitação, se entregue.' : 'Solicitação = quantidade pedida neste documento (coluna em destaque). Recebido = recebido acumulado na obra. Saldo = planejado menos recebido (mínimo zero). Saldo após a solicitação = saldo menos a solicitação, se ela for entregue.');
+  secao('Histórico de solicitações', 'Já solicitado (anterior) soma outras solicitações Finalizadas e Enviadas da mesma TAG e unidade; exclui esta solicitação, as ainda em edição (Criadas) e as Canceladas. É histórico, pode conter material já recebido e não foi abatido do saldo.');
   if (s.local_entrega) secao('Entrega', s.local_entrega);
   secao('Observações', s.obs || 'Nenhuma observação informada.');
   const obsItens = dados.linhas.filter(l => l.obs).map(l => l.tag + ': ' + l.obs).join(' | '); if (obsItens) secao('Observações dos itens', obsItens);
