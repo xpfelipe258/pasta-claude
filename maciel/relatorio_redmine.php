@@ -54,9 +54,13 @@ if ($multipart) {
 }
 if (!is_array($d)) relrm_resp(400, ['erro' => 'Pedido inválido.']);
 $acao = (string)($d['acao'] ?? '');
+$modulo = (string)($d['modulo'] ?? 'relatorio');
+if ($modulo !== 'relatorio' && (strpos($modulo, 'rel_') !== 0 || !in_array($modulo, RME_MODULOS, true))) {
+    relrm_resp(400, ['erro' => 'Tela de envio inválida.']);
+}
 
-$credencial = rmc_credencial($usuario);
-$conectado = $credencial && !($credencial['origem'] === 'sistema' && ($credencial['obra_id'] <= 0 || $credencial['obra_id'] !== (int)$obra));
+$credencial = rmc_credencial_envio($usuario, $obra);   // conexão própria ou, para quem edita, a conta do sistema da obra
+$conectado = (bool)$credencial;
 $leitura = ($usuario['perfil'] ?? '') === 'leitura';
 if ($acao === 'estado') {
     relrm_resp(200, ['ok' => true, 'conectado' => (bool)$conectado && !$leitura, 'leitura' => $leitura]);
@@ -84,7 +88,7 @@ $api = static function ($rota) use ($base, $chave) {
 };
 $uid = (int)$usuario['id'];
 try {
-    $r = rme_acao($acao, $d, $api, 'relatorio', $uid);
+    $r = rme_acao($acao, $d, $api, $modulo, $uid);
     if ($r !== null) relrm_resp(200, $r);
 } catch (InvalidArgumentException $e) { relrm_resp(422, ['erro' => $e->getMessage()]); }
 catch (RuntimeException $e) { relrm_resp(in_array($e->getCode(), [403, 404, 409, 502], true) ? $e->getCode() : 500, ['erro' => $e->getMessage()]); }
@@ -108,12 +112,13 @@ $arquivo = preg_replace('/\.(html?|pdf|png)$/i', '', $arquivo);
 $arquivo = substr($arquivo, 0, 120) . '.pdf';
 
 try {
-    $cfg = rme_config_envio($api, 'relatorio', $uid, $d['config_hash'] ?? null);
+    $avulso = json_decode((string)($d['destino'] ?? ''), true);   // "definir o envio agora": destino só deste envio, conferido de novo aqui
+    $cfg = is_array($avulso) && empty($d['config_hash']) ? rme_destino_validar($api, $avulso) : rme_config_envio($api, $modulo, $uid, $d['config_hash'] ?? null);
 } catch (Throwable $e) {
     relrm_resp(in_array($e->getCode(), [403, 404, 409, 502], true) ? $e->getCode() : 422, ['erro' => $e->getMessage()]);
 }
 // Clique repetido ou nova tentativa da rede (mesmo relatório, destino e observação em até 2 minutos) não cria duas tarefas.
-$chaveUlt = 'relatorio_redmine_ult_' . $uid;
+$chaveUlt = 'relatorio_redmine_ult_' . $modulo . '_' . $uid;
 $assinatura = hash('sha256', $titulo . '|' . $cfg['projeto_id'] . '|' . $obs);
 $ult = json_decode((string)sistema_ler($chaveUlt, ''), true);
 if (is_array($ult) && hash_equals((string)($ult['hash'] ?? ''), $assinatura) && time() - (int)($ult['t'] ?? 0) < 120) {
@@ -151,5 +156,5 @@ if ($st !== 201 || !$id) {
     relrm_resp(502, ['erro' => 'O Redmine não confirmou a criação da tarefa. Confira o projeto antes de reenviar, para não duplicar.']);
 }
 sistema_gravar($chaveUlt, json_encode(['hash' => $assinatura, 't' => time(), 'id' => $id]));
-if (function_exists('registrar_global')) registrar_global('relatorio_redmine', ['obra' => (int)$obra, 'tarefa' => $id, 'titulo' => $titulo]);
+if (function_exists('registrar_global')) registrar_global('relatorio_redmine', ['obra' => (int)$obra, 'tarefa' => $id, 'titulo' => $titulo, 'tela' => $modulo]);
 relrm_resp(201, ['ok' => true, 'id' => $id, 'url' => $base . '/issues/' . $id, 'projeto' => (string)($cfg['projeto_caminho'] ?? $cfg['projeto_nome'] ?? '')]);

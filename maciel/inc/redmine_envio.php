@@ -59,9 +59,11 @@ function rme_opcoes(callable $api, $id)
         'prioridades' => $limpar($api('/enumerations/issue_priorities.json')['issue_priorities'] ?? null), 'usuarios' => $usuarios];
 }
 
+// rdo e solicitacao: envios próprios; relatorio: botão da visualização; rel_*: botão "Enviar ao Redmine" de cada aba (destino salvo por aba).
+const RME_MODULOS = ['rdo', 'solicitacao', 'relatorio', 'rel_bm', 'rel_equip', 'rel_impactos', 'rel_dp', 'rel_inspecao'];
 function rme_chave($modulo, $uid)
 {
-    if (!in_array($modulo, ['rdo', 'solicitacao', 'relatorio'], true) || (int)$uid <= 0) throw new RuntimeException('Usuário ou configuração inválida.', 403);
+    if (!in_array($modulo, RME_MODULOS, true) || (int)$uid <= 0) throw new RuntimeException('Usuário ou configuração inválida.', 403);
     return 'redmine_envio_' . $modulo . '_' . (int)$uid;
 }
 function rme_config_ler($modulo, $uid)
@@ -98,13 +100,21 @@ function rme_campos_validar(callable $api, array $d)
     return $out;
 }
 
-function rme_config_salvar(callable $api, $modulo, $uid, array $d)
+/** Destino conferido no Redmine (projeto acessível + tipo, situação, prioridade e responsável do projeto), sem gravar. */
+function rme_destino_validar(callable $api, array $d)
 {
     $raiz = (int)($d['projeto_raiz_id'] ?? 0); $destino = (int)($d['projeto_id'] ?? 0); $projeto = null;
     foreach (rme_projetos($api) as $p) if ($p['id'] === $destino && $p['raiz_id'] === $raiz) $projeto = $p;
     if (!$projeto) throw new InvalidArgumentException('O subprojeto precisa pertencer ao projeto selecionado e estar acessível à conta conectada.');
     $c = rme_campos_validar($api, $d);
     $c['projeto_raiz_id'] = $raiz; $c['projeto_caminho'] = $projeto['caminho'];
+    return $c;
+}
+
+function rme_config_salvar(callable $api, $modulo, $uid, array $d)
+{
+    $c = rme_destino_validar($api, $d);
+    $destino = $c['projeto_id'];
     $c['salvo_em'] = (new DateTimeImmutable('now', new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d H:i:s');
     sistema_gravar(rme_chave($modulo, $uid), json_encode($c, JSON_UNESCAPED_UNICODE));
     if (function_exists('registrar_global')) registrar_global('redmine_config_envio', ['modulo' => $modulo, 'usuario' => (int)$uid, 'projeto' => $destino]);
@@ -117,6 +127,8 @@ function rme_acao($acao, array $d, callable $api, $modulo, $uid)
     if ($acao === 'projetos') return ['ok' => true, 'projetos' => rme_projetos($api)];
     if ($acao === 'opcoes') return ['ok' => true] + rme_opcoes($api, $d['projeto_id'] ?? 0);
     if ($acao === 'config_salvar') return ['ok' => true, 'config' => rme_config_salvar($api, $modulo, $uid, $d)];
+    if ($acao === 'validar') return ['ok' => true, 'config' => rme_destino_validar($api, $d)];   // "definir o envio agora": confere sem salvar
+    if ($acao === 'config_excluir') { sistema_gravar(rme_chave($modulo, $uid), ''); return ['ok' => true, 'config' => null]; }
     return null;
 }
 

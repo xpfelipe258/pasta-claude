@@ -1,6 +1,7 @@
 'use strict';
 // Configuração comum de destino, com preferências separadas no servidor para cada módulo/obra/usuário.
-async function redmineConfiguracao({ chamar, titulo, padroes, legado = {} }) {
+// agora = true: "definir o envio agora" — confere o destino no Redmine e devolve, sem salvar.
+async function redmineConfiguracao({ chamar, titulo, padroes, legado = {}, agora = false }) {
   const dlg = document.createElement('dialog'); dlg.className = 'sol-dlg rdo-redmine-dialog';
   dlg.style.cssText = 'width:min(820px,94vw);max-width:94vw';
   dlg.innerHTML = `<form class="sol-dlg-f"><h3>${esc(titulo)}</h3>
@@ -12,9 +13,9 @@ async function redmineConfiguracao({ chamar, titulo, padroes, legado = {} }) {
       <label>Prazo padrão em dias<input type="number" name="prazo" min="0" max="365" required></label>
       <label style="grid-column:1/-1">Título da tarefa<input name="assunto" maxlength="255" required></label>
       <label style="grid-column:1/-1">Descrição<textarea name="descricao" rows="3" maxlength="4000" required></textarea></label></div>
-    <p class="nota">${esc(padroes.ajuda)} Configuração salva para seu usuário nesta obra. O PDF será anexado no envio.</p>
+    <p class="nota">${esc(padroes.ajuda)} ${agora ? 'Vale só para este envio: nada fica salvo.' : 'Configuração salva para seu usuário nesta obra.'} O PDF será anexado no envio.</p>
     <p data-rme-status role="status">Carregando configuração…</p>
-    <div class="sol-acoes acoes"><button class="btn" type="button" data-rme-cancelar>Cancelar</button><button class="btn primario" type="submit" disabled>Salvar configuração</button></div></form>`;
+    <div class="sol-acoes acoes"><button class="btn" type="button" data-rme-cancelar>Cancelar</button><button class="btn primario" type="submit" disabled>${agora ? 'Usar este destino e enviar' : 'Salvar configuração'}</button></div></form>`;
   document.body.appendChild(dlg); dlg.showModal();
   const form = dlg.querySelector('form'), salvar = form.querySelector('[type="submit"]'), status = form.querySelector('[data-rme-status]');
   let projetos = [], config = null, versao = 0, destinoCarregado = 0, resposta = null, salvando = false;
@@ -55,7 +56,7 @@ async function redmineConfiguracao({ chamar, titulo, padroes, legado = {} }) {
     // Selects desabilitados não entram em FormData; são copiados explicitamente.
     for (const k of ['projeto_raiz_id','tracker_id','status_id','priority_id','responsavel']) dados[k] = g(k).value;
     dados.projeto_id = destino();
-    try { const r = await chamar('config_salvar', dados); resposta = r.config; dlg.close(); }
+    try { const r = await chamar(agora ? 'validar' : 'config_salvar', dados); resposta = r.config; dlg.close(); }
     catch (e) { if (dlg.open) { status.textContent = e.message; habilitarSeletores(true); salvar.disabled = false; } }
     finally { salvando = false; if (dlg.isConnected) form.querySelector('[data-rme-cancelar]').disabled = false; }
   };

@@ -40,6 +40,14 @@
     return j;
   }
   const podeEditar = () => !!(ST.apoio && ST.apoio.pode_editar);
+  // Enviar ao Redmine (envio automático com destino salvo, ou definido na hora): usa o mesmo relatório do botão Relatório, montado no sistema
+  const rrBotoes = id => P && typeof P.reRedmineClique === 'function' && P.reRedmineVisivel() ? ` <span class="rr-grupo"><button type="button" class="btn rr-btn" data-i="rr" data-id="${id}" title="Envia o relatório desta inspeção ao Redmine">Enviar ao Redmine</button><button type="button" class="btn rr-op" data-i="rr-op" data-id="${id}" title="Configurar o envio automático ou definir o envio agora" aria-label="Opções do envio ao Redmine">⚙</button></span>` : '';
+  function rrDisparo(id) {
+    return async () => {
+      if (!id) { if (ST.sujo || !ST.atual.id) { if (!(await salvar(true))) throw new Error('Salve a inspeção antes de enviar.'); } return gerarRelatorio(ST.atual, ST.fotos, ST.ncs); }
+      const j = await api('abrir', { id }); return gerarRelatorio(normalizar(j.inspecao), j.fotos || [], j.ncs || {});
+    };
+  }
   const cat = g => (ST.apoio && ST.apoio.catalogo && ST.apoio.catalogo[g]) || [];
   const visiveis = (g, b) => cat(g).filter(it => it.ativo !== 0 || (b && b.itens && b.itens[it.k]));
 
@@ -152,7 +160,7 @@
         ${L.map(r => `<tr><td><b class="insp-cod">${esc(r.codigo || '—')}</b></td><td>${br(r.data)}</td><td>${esc(r.empresa)}</td><td class="t">${esc(r.titulo || 'Relatório técnico de SST')}</td><td class="n">${r.equipamentos}</td><td class="n">${r.frentes}</td>
           <td class="n">${r.ok}</td><td class="n">${r.nc ? `${r.nc}${r.nc_abertas ? ` <span style="color:#b91c1c">(${r.nc_abertas} aberta${r.nc_abertas > 1 ? 's' : ''})</span>` : ' (sanada' + (r.nc > 1 ? 's' : '') + ')'}` : '0'}</td><td class="n">${r.fotos}</td>
           <td><span class="insp-sit ${esc(r.situacao)}">${SIT[r.situacao] || esc(r.situacao)}</span></td>
-          <td><button type="button" class="btn" data-i="abrir" data-id="${r.id}">${pe ? 'Abrir' : 'Ver'}</button> <button type="button" class="btn" data-i="rel" data-id="${r.id}">Relatório</button>
+          <td><button type="button" class="btn" data-i="abrir" data-id="${r.id}">${pe ? 'Abrir' : 'Ver'}</button> <button type="button" class="btn" data-i="rel" data-id="${r.id}">Relatório</button>${rrBotoes(r.id)}
           ${pe ? ` <button type="button" class="btn" data-i="copiar" data-id="${r.id}" title="Nova inspeção com os mesmos equipamentos e frentes, sem as marcações e as fotos">Copiar</button> <button type="button" class="btn" data-i="excluir" data-id="${r.id}" style="color:#b91c1c">${ST.excluir === r.id ? 'Confirmar exclusão' : 'Excluir'}</button>` : ''}</td></tr>`).join('')}
         </tbody></table></div>` : `<div class="vazio">Nenhuma inspeção registrada ainda.${pe ? ' Clique em <b>+ Nova inspeção</b> para começar.' : ''}</div>`}`;
   }
@@ -243,7 +251,7 @@
 
       <div class="insp-barra"><span class="st" id="inspSt">${a.id ? 'Salvo' + (a.atualizado_em ? ' em ' + esc(br(a.atualizado_em.slice(0, 10)) + ' ' + a.atualizado_em.slice(11, 16)) : '') : (pe ? 'Preencha a data e a empresa para salvar.' : '')}</span>
         ${pe ? '<button type="button" class="btn" data-i="salvar">Salvar</button>' : ''}
-        <button type="button" class="btn primario" data-i="gerar">Gerar relatório</button></div>`;
+        <button type="button" class="btn primario" data-i="gerar">Gerar relatório</button>${rrBotoes(0)}</div>`;
   }
 
   const capa = () => ST.apoio.capa || { cliente_nome: '', cliente_logo: '' };
@@ -596,7 +604,8 @@
       else if (i === 'logo-tirar') await capaSalvar({ cliente_logo: '' }, 'Logo do cliente removido.');
       else if (i === 'abrir') await abrir(id);
       else if (i === 'copiar') { const j = await api('abrir', { id }); nova(normalizar(j.inspecao)); aviso('Cópia criada com os mesmos equipamentos e frentes. Marque os itens e anexe as fotos de hoje.'); }
-      else if (i === 'rel') { b.disabled = true; const t = b.textContent; b.textContent = 'Montando…'; try { const j = await api('abrir', { id }); await gerarRelatorio(normalizar(j.inspecao), j.fotos || [], j.ncs || {}); } finally { b.disabled = false; b.textContent = t; } }
+      else if (i === 'rr' || i === 'rr-op') { if (!P) return; (i === 'rr' ? P.reRedmineClique : P.reRedmineOpcoes)('rel_inspecao', rrDisparo(id)); }
+      else if (i === 'rel') { if (ev.isTrusted && P && P.reRedmineCancelarPendente) P.reRedmineCancelarPendente(); b.disabled = true; const t = b.textContent; b.textContent = 'Montando…'; try { const j = await api('abrir', { id }); await gerarRelatorio(normalizar(j.inspecao), j.fotos || [], j.ncs || {}); } finally { b.disabled = false; b.textContent = t; } }
       else if (i === 'excluir') {
         if (ST.excluir !== id) { ST.excluir = id; desenharLista(); return; }
         ST.excluir = 0; await api('excluir', { id }, {}); await carregarLista(); desenharLista(); aviso('Inspeção excluída.');
@@ -621,6 +630,7 @@
         agendar(400); desenharEditor();
       }
       else if (i === 'gerar') {
+        if (ev.isTrusted && P && P.reRedmineCancelarPendente) P.reRedmineCancelarPendente();
         if (ST.sujo || !ST.atual.id) { if (!(await salvar(true))) return; }
         b.disabled = true; const t = b.textContent; b.textContent = 'Montando o relatório…';
         try { await gerarRelatorio(ST.atual, ST.fotos, ST.ncs); } finally { b.disabled = false; b.textContent = t; }

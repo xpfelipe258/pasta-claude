@@ -74,7 +74,7 @@ if (in_array($acao, ['salvar', 'criar', 'email', 'excluir', 'mapa', 'mapa_exclui
     sol_resp(403, ['erro' => 'Seu usuário tem acesso somente para consulta.']);
 }
 if (in_array($acao, ['enviar', 'redmine_projetos', 'redmine_opcoes', 'redmine_config', 'redmine_config_salvar'], true) && !$redmine) {
-    sol_resp(403, ['erro' => 'Só a conta do sistema conectada ao Redmine envia a solicitação. Salve o rascunho e peça a ela para enviar.']);
+    sol_resp(403, ['erro' => 'Sua conta não está conectada ao Redmine e a conta do sistema não está liberada para esta obra. Conecte em Configurações › Conexão com o Redmine.']);
 }
 
 try {

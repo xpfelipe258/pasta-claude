@@ -1139,9 +1139,16 @@ function reSincronizarBarra() {   // chamada a cada desenho do Painel: as datas 
 let reUltimo = null;
 function reAbrirPrevia(html, nomeArq, titulo, opcoes = {}) {   // opcoes: { rotuloBaixar, baixar: fn } — baixar personalizado (PDF no servidor, PNG do mapa…)
   document.getElementById('reDlgPrevia')?.remove();
+  const bruto = html;
   if (typeof htmlDatasBR === 'function') html = htmlDatasBR(html);   // datas sempre em dd/mm/aaaa
   if (!opcoes.semTemplate && typeof tplAdaptarRelatorio === 'function') html = tplAdaptarRelatorio(html, titulo);   // todo relatório sai no template Rótula × QPC
   if (typeof htmlSemG200 === 'function') html = htmlSemG200(html);   // obra nova: sem os nomes da G200
+  // Botão "Enviar ao Redmine" de uma aba: o relatório montado vai direto para o Redmine, sem abrir a visualização.
+  const env = RE_ENVIO; RE_ENVIO = null;
+  if (env && Date.now() - env.t < 5 * 60e3 && env.aba === (typeof abaAtual !== 'undefined' ? abaAtual : '')) {
+    reUltimo = { html, nomeArq, titulo, baixar: opcoes.baixar || null };
+    return reRedmineEnviarPronto(env, { html, nomeArq, titulo, bruto, opcoes });
+  }
   const dlg = document.createElement('dialog');
   dlg.id = 'reDlgPrevia'; dlg.className = 're-previa';
   dlg.innerHTML = `<div class="re-previa-topo"><b>${esc(titulo)}</b><span class="nota">Visualização do relatório — confira antes de baixar</span>
@@ -1164,6 +1171,7 @@ async function reRedmineChamar(acao, dados = {}) {
   if (!r.ok || j.erro) throw new Error(j.erro || 'Falha ao falar com o servidor (' + r.status + ').');
   return j;
 }
+const reRRChamar = modulo => (acao, dados = {}) => reRedmineChamar(acao, { ...dados, modulo });
 function reTelaAtual() {
   try {
     const b = typeof abaAtual !== 'undefined' && document.querySelector(`.sidebar-itens [data-aba="${abaAtual}"]`);
@@ -1172,13 +1180,33 @@ function reTelaAtual() {
     return [lim(gt), lim(b)].filter(Boolean).join(' › ');
   } catch (e) { return ''; }
 }
-async function reRedmineConfigurar() {
+async function reRedmineConfigurar(modulo = 'relatorio', agora = false) {
   if (typeof redmineConfiguracao !== 'function') { toast('Atualize o sistema (Ctrl+F5) para carregar o envio ao Redmine.', true); return null; }
-  return redmineConfiguracao({ chamar: reRedmineChamar, titulo: 'Configurar envio dos relatórios ao Redmine', padroes: {
-    assunto: '{titulo} · {obra} · {data}', descricao: 'Relatório "{titulo}" da obra {obra}, gerado no sistema Gestão de Obras. Consulte o PDF anexo.', prazo: 7,
-    ajuda: 'Use {titulo}, {obra} e {data}. Vale para todos os relatórios que você enviar pela visualização (RDO e solicitações têm configuração própria).',
-  } });
+  const tela = RR_TELAS[modulo];
+  return redmineConfiguracao({ chamar: reRRChamar(modulo), agora,
+    titulo: agora ? `Definir o envio agora${tela ? ' · ' + tela.nome : ''}` : tela ? `Envio automático ao Redmine · ${tela.nome}` : 'Configurar envio dos relatórios ao Redmine',
+    padroes: { assunto: '{titulo} · {obra} · {data}', descricao: 'Relatório "{titulo}" da obra {obra}, gerado no sistema Gestão de Obras. Consulte o PDF anexo.', prazo: 7,
+      ajuda: tela ? `Use {titulo}, {obra} e {data}. ${agora ? 'Escolha o destino deste envio.' : `Com o envio automático, o botão "Enviar ao Redmine" de ${tela.nome} manda o relatório direto para este destino, sem perguntar.`}`
+        : 'Use {titulo}, {obra} e {data}. Vale para todos os relatórios que você enviar pela visualização (RDO e solicitações têm configuração própria).' } });
 }
+/** Gera o PDF do relatório e cria a tarefa. env = { modulo, cfg (destino salvo, com hash) | destino (definido agora) }. */
+async function reRedminePost(env, u, obs, progresso) {
+  const { blob } = await relPdfGerar(u.html, u.nomeArq, u.titulo, (n, t) => progresso(`Gerando o PDF… página ${n} de ${t}`), { blob: true });
+  if (!(blob instanceof Blob) || blob.size < 100) throw new Error('Não foi possível gerar o PDF do relatório.');
+  if (blob.size > 15 * 1024 * 1024) throw new Error('O PDF passou de 15 MB. Escolha menos seções ou um período menor.');
+  progresso('Anexando o PDF e criando a tarefa…');
+  const f = new FormData();
+  f.set('acao', 'enviar'); f.set('modulo', env.modulo || 'relatorio'); f.set('titulo', u.titulo || 'Relatório'); f.set('arquivo', u.nomeArq || u.titulo || 'relatorio');
+  f.set('aba', reTelaAtual()); f.set('obs', obs || '');
+  if (env.cfg) f.set('config_hash', env.cfg.hash || ''); else f.set('destino', JSON.stringify(env.destino || {}));
+  f.set('pdf', blob, String(u.nomeArq || 'relatorio').replace(/\.(html?|png)$/i, '') + '.pdf');
+  const r = await fetch('relatorio_redmine.php', { method: 'POST', headers: { 'X-CSRF-Token': window.CSRF_TOKEN || '' }, body: f });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.id) throw new Error(j.erro || 'O Redmine não confirmou a tarefa (' + r.status + ').');
+  return j;
+}
+const reRedmineOk = j => `${j.existente ? 'Este relatório já tinha sido enviado:' : 'Tarefa criada no Redmine:'} <a href="${esc(j.url)}" target="_blank" rel="noopener"><b>#${j.id}</b></a>${j.projeto ? ' · ' + esc(j.projeto) : ''}`;
+const reDestinoTxt = c => c ? `${esc(c.projeto_caminho || c.projeto_nome || '')}<br><b>Responsável:</b> ${esc(c.responsavel_nome || '')} · <b>Tipo:</b> ${esc(c.tracker_id_nome || '')} · <b>Prioridade:</b> ${esc(c.priority_id_nome || '')} · <b>Prazo:</b> ${esc(String(c.prazo ?? ''))} dia(s)` : '';
 async function reRedmineEnviar(btn) {
   if (btn.disabled) return;
   const u = reUltimo; if (!u) return;
@@ -1198,8 +1226,8 @@ async function reRedmineEnviar(btn) {
   const dlg = document.createElement('dialog'); dlg.id = 'reDlgRedmine'; dlg.className = 'sol-dlg';
   dlg.innerHTML = `<form class="sol-dlg-f"><h3>Enviar ao Redmine</h3>
     <p><b>Relatório:</b> ${esc(titulo)}${reTelaAtual() ? ` <small>(${esc(reTelaAtual())})</small>` : ''}</p>
-    <p><b>Destino:</b> ${esc(cfg.projeto_caminho || cfg.projeto_nome || '')}<br><b>Responsável:</b> ${esc(cfg.responsavel_nome || '')} · <b>Tipo:</b> ${esc(cfg.tracker_id_nome || '')} · <b>Prioridade:</b> ${esc(cfg.priority_id_nome || '')}</p>
-    <p><b>Título da tarefa:</b> ${esc(assunto)}<br><b>Prazo:</b> ${esc(String(cfg.prazo))} dia(s) após o envio</p>
+    <p><b>Destino:</b> ${reDestinoTxt(cfg)}</p>
+    <p><b>Título da tarefa:</b> ${esc(assunto)}</p>
     <label>Observação para a tarefa (opcional)<textarea name="obs" rows="2" maxlength="2000" placeholder="ex.: favor conferir as pendências da seção 3"></textarea></label>
     <p class="nota">O PDF é o mesmo do botão "Baixar PDF" e vai anexo na tarefa.</p>
     <p data-rr-st class="sol-aviso" hidden></p>
@@ -1213,20 +1241,10 @@ async function reRedmineEnviar(btn) {
   dlg.querySelector('[data-rr-cfg]').onclick = async () => { if (ocupado) return; dlg.close(); if (await reRedmineConfigurar()) reRedmineEnviar(btn); };
   form.onsubmit = async ev => {
     ev.preventDefault(); if (ocupado) return;
-    ocupado = true; ok.disabled = true; st.hidden = false; st.className = 'sol-aviso'; st.textContent = 'Gerando o PDF…';
+    ocupado = true; ok.disabled = true; st.hidden = false; st.className = 'sol-aviso';
     try {
-      const { blob } = await relPdfGerar(u.html, u.nomeArq, titulo, (n, t) => { st.textContent = `Gerando o PDF… página ${n} de ${t}`; }, { blob: true });
-      if (!(blob instanceof Blob) || blob.size < 100) throw new Error('Não foi possível gerar o PDF do relatório.');
-      if (blob.size > 15 * 1024 * 1024) throw new Error('O PDF passou de 15 MB. Escolha menos seções ou um período menor.');
-      st.textContent = 'Anexando o PDF e criando a tarefa…';
-      const f = new FormData();
-      f.set('acao', 'enviar'); f.set('titulo', titulo); f.set('arquivo', u.nomeArq || titulo); f.set('aba', reTelaAtual()); f.set('obs', form.elements.obs.value); f.set('config_hash', cfg.hash || '');
-      f.set('pdf', blob, String(u.nomeArq || 'relatorio').replace(/\.(html?|png)$/i, '') + '.pdf');
-      const r = await fetch('relatorio_redmine.php', { method: 'POST', headers: { 'X-CSRF-Token': window.CSRF_TOKEN || '' }, body: f });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok || !j.id) throw new Error(j.erro || 'O Redmine não confirmou a tarefa (' + r.status + ').');
-      st.className = 'sol-aviso ok';
-      st.innerHTML = `${j.existente ? 'Este relatório já tinha sido enviado:' : 'Tarefa criada no Redmine:'} <a href="${esc(j.url)}" target="_blank" rel="noopener"><b>#${j.id}</b></a>${j.projeto ? ' · ' + esc(j.projeto) : ''}`;
+      const j = await reRedminePost({ modulo: 'relatorio', cfg }, u, form.elements.obs.value, t => { st.textContent = t; });
+      st.className = 'sol-aviso ok'; st.innerHTML = reRedmineOk(j);
       ok.hidden = true; dlg.querySelector('[data-rr-cfg]').hidden = true;
       toast(`Relatório enviado ao Redmine · tarefa #${j.id}.`);
     } catch (e) { st.className = 'sol-aviso erro'; st.textContent = e.message; ok.disabled = false; }
@@ -1234,6 +1252,110 @@ async function reRedmineEnviar(btn) {
   };
   dlg.showModal();
 }
+
+// ---------------------------------------------------------------- Botão "Enviar ao Redmine" das abas (Medição, Equipamentos, Impactos, Pessoal, Inspeção de frentes)
+// Destino salvo por aba (envio automático = 1 clique, sem perguntar) ou definido na hora (só daquele envio). O relatório é o mesmo
+// do botão de relatório da aba: o período/opções são escolhidos na janela de sempre e o PDF vai direto ao Redmine.
+const RR_TELAS = {
+  rel_bm: { nome: 'Medição (BM)', disparar: () => document.querySelector('#aba-bm [data-bm-imprimir]')?.click() },
+  rel_equip: { nome: 'Equipamentos', disparar: () => document.getElementById('btnRelEquip')?.click(), aviso: 'Escolha o tipo e o período do relatório: ao gerar, ele vai direto para o Redmine.' },
+  rel_impactos: { nome: 'Impactos', disparar: () => document.getElementById('btnRelImp')?.click(), aviso: 'Escolha o período e o relatório: ao gerar, ele vai direto para o Redmine.' },
+  rel_dp: { nome: 'Pessoal (efetivo)', disparar: () => document.getElementById('btnRelDP')?.click(), aviso: 'Escolha o período do relatório: ao gerar, ele vai direto para o Redmine.' },
+  rel_inspecao: { nome: 'Inspeção de frentes' },
+};
+let RE_ENVIO = null;
+function reRedmineBotoes(modulo) {
+  if (!reRedmineVisivel()) return '';
+  return `<span class="rr-grupo"><button type="button" class="btn rr-btn" data-rr-envio="${modulo}" title="Envia o relatório desta aba ao Redmine (com o destino do envio automático)">Enviar ao Redmine</button><button type="button" class="btn rr-op" data-rr-opcoes="${modulo}" title="Configurar o envio automático ou definir o envio agora" aria-label="Opções do envio ao Redmine">⚙</button></span>`;
+}
+async function reRedmineConectado() {
+  const e = await reRedmineChamar('estado');
+  if (!e.conectado) throw new Error(e.leitura ? 'Seu usuário só consulta e não envia relatórios ao Redmine.' : 'Sua conta não está conectada ao Redmine. Conecte em Configurações › Conexão com o Redmine (chave de acesso da API) e tente de novo.');
+}
+/** Clique no botão: com envio automático configurado, envia direto; sem ele, mostra as opções. */
+async function reRedmineClique(modulo, disparar) {
+  try {
+    await reRedmineConectado();
+    const cfg = (await reRRChamar(modulo)('config')).config;
+    if (cfg) return reRedmineIniciar(modulo, { cfg }, disparar);
+    return reRedmineOpcoes(modulo, disparar, null);
+  } catch (e) { toast(e.message, true); }
+}
+async function reRedmineOpcoes(modulo, disparar, cfg) {
+  try {
+    await reRedmineConectado();
+    if (cfg === undefined) cfg = (await reRRChamar(modulo)('config')).config;
+  } catch (e) { return toast(e.message, true); }
+  const tela = RR_TELAS[modulo] || { nome: 'esta aba' };
+  document.getElementById('reDlgRROp')?.remove();
+  const dlg = document.createElement('dialog'); dlg.id = 'reDlgRROp'; dlg.className = 'sol-dlg';
+  dlg.innerHTML = `<div class="sol-dlg-f"><h3>Enviar ao Redmine · ${esc(tela.nome)}</h3>
+    ${cfg ? `<p class="sol-aviso ok"><b>Envio automático ligado.</b> O botão "Enviar ao Redmine" manda direto para:<br>${reDestinoTxt(cfg)}</p>`
+      : '<p class="nota">Nenhum envio automático configurado nesta aba: escolha uma das opções.</p>'}
+    <div class="rr-opcoes">
+      <button type="button" class="btn primario" data-rr="auto">${cfg ? 'Enviar agora (envio automático)' : 'Configurar envio automático'}</button>
+      ${cfg ? '<button type="button" class="btn" data-rr="cfg">Alterar envio automático</button>' : ''}
+      <button type="button" class="btn" data-rr="agora">Definir o envio agora (só desta vez)</button>
+      ${cfg ? '<button type="button" class="btn perigo" data-rr="desligar">Desligar envio automático</button>' : ''}
+      <button type="button" class="btn" data-rr="fechar">Fechar</button></div>
+    <p class="nota">Envio automático: o destino fica salvo para você nesta aba e o botão envia com um clique. Definir agora: escolhe o destino só para este envio, sem salvar.</p></div>`;
+  document.body.appendChild(dlg);
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.addEventListener('click', async ev => {
+    const b = ev.target.closest('[data-rr]'); if (!b) return;
+    const a = b.dataset.rr; dlg.close();
+    try {
+      if (a === 'auto' && cfg) return reRedmineIniciar(modulo, { cfg }, disparar);
+      if (a === 'auto' || a === 'cfg') { const c = await reRedmineConfigurar(modulo, false); if (c) { toast('Envio automático salvo. Enviando o relatório…'); reRedmineIniciar(modulo, { cfg: c }, disparar); } return; }
+      if (a === 'agora') { const d = await reRedmineConfigurar(modulo, true); if (d) reRedmineIniciar(modulo, { destino: d }, disparar); return; }
+      if (a === 'desligar') { await reRRChamar(modulo)('config_excluir'); toast('Envio automático desligado nesta aba.'); }
+    } catch (e) { toast(e.message, true); }
+  });
+  dlg.showModal();
+}
+function reRedmineIniciar(modulo, envio, disparar) {
+  const tela = RR_TELAS[modulo] || {};
+  RE_ENVIO = { modulo, ...envio, t: Date.now(), aba: typeof abaAtual !== 'undefined' ? abaAtual : '' };
+  if (tela.aviso) toast(tela.aviso);
+  try { const r = (disparar || tela.disparar)(); if (r && r.catch) r.catch(e => { RE_ENVIO = null; toast(e.message || String(e), true); }); }
+  catch (e) { RE_ENVIO = null; toast('Não foi possível montar o relatório: ' + (e.message || e), true); }
+}
+/** O relatório da aba ficou pronto: gera o PDF e cria a tarefa, mostrando o andamento e o resultado. */
+async function reRedmineEnviarPronto(env, u) {
+  document.getElementById('reDlgRedmine')?.remove();
+  const dlg = document.createElement('dialog'); dlg.id = 'reDlgRedmine'; dlg.className = 'sol-dlg';
+  const c = env.cfg || env.destino;
+  dlg.innerHTML = `<div class="sol-dlg-f"><h3>Enviando ao Redmine</h3><p><b>Relatório:</b> ${esc(u.titulo)}</p>
+    <p><b>${env.cfg ? 'Envio automático' : 'Destino deste envio'}:</b> ${reDestinoTxt(c)}</p>
+    <p data-rr-st class="sol-aviso">Preparando…</p>
+    <div class="sol-acoes"><button type="button" class="btn" data-rr-ver hidden>Ver o relatório</button><button type="button" class="btn" data-rr-fechar disabled>Fechar</button></div></div>`;
+  document.body.appendChild(dlg);
+  const st = dlg.querySelector('[data-rr-st]'), fechar = dlg.querySelector('[data-rr-fechar]'), ver = dlg.querySelector('[data-rr-ver]');
+  let ocupado = true;
+  dlg.oncancel = ev => { if (ocupado) ev.preventDefault(); };
+  dlg.addEventListener('close', () => dlg.remove());
+  fechar.onclick = () => { if (!ocupado) dlg.close(); };
+  ver.onclick = () => { dlg.close(); reAbrirPrevia(u.bruto, u.nomeArq, u.titulo, u.opcoes); };
+  dlg.showModal();
+  try {
+    const j = await reRedminePost(env, u, '', t => { st.textContent = t; });
+    st.className = 'sol-aviso ok'; st.innerHTML = reRedmineOk(j);
+    toast(`Relatório enviado ao Redmine · tarefa #${j.id}.`);
+  } catch (e) { st.className = 'sol-aviso erro'; st.textContent = e.message; }
+  finally { ocupado = false; fechar.disabled = false; ver.hidden = false; }
+}
+function reRedmineCancelarPendente() { RE_ENVIO = null; }   // usado pela inspeção de frentes (quadro interno)
+function reRRPreencher() { document.querySelectorAll('[data-rr-slot]').forEach(el => { if (!el.dataset.rrFeito) { el.innerHTML = reRedmineBotoes(el.dataset.rrSlot); el.dataset.rrFeito = '1'; } }); }
+{ const t = setInterval(() => { if (typeof D !== 'undefined' && D && D.usuario) { clearInterval(t); reRRPreencher(); } }, 400); }
+document.addEventListener('click', ev => {
+  const t = ev.target;
+  if (!t.closest) return;
+  // clique de verdade no botão de relatório da aba = relatório para ver na tela (cancela um envio que ficou pendente)
+  if (ev.isTrusted && t.closest('#btnRelEquip, #btnRelImp, #btnRelDP, [data-bm-imprimir], #btnRelLanc, #btnRelEmpresas, [data-rel-suprim]')) RE_ENVIO = null;
+  const e = t.closest('[data-rr-envio]'), o = t.closest('[data-rr-opcoes]');
+  if (e) { ev.preventDefault(); reRedmineClique(e.dataset.rrEnvio); }
+  else if (o) { ev.preventDefault(); reRedmineOpcoes(o.dataset.rrOpcoes); }
+}, true);
 // Todo relatório baixado sai em PDF (pdf_relatorio.js): gera a partir do mesmo documento da visualização
 async function reBaixarPdf(btn) {
   const u = reUltimo, rot = btn ? btn.textContent : '';

@@ -567,14 +567,14 @@ function sol_redmine_config()
 {
     // Conexão própria do usuário (Configurações › Conexão com o Redmine) ou a conta do sistema do arquivo privado.
     $u = usuario_atual();
-    $c = $u ? rmc_credencial($u) : null;
+    $c = $u ? rmc_credencial_envio($u, obra_atual_id()) : null;
     return ['chave' => $c['chave'] ?? '', 'origem' => $c['origem'] ?? ''];
 }
 
-/** Só quem está conectado ao Redmine envia (a tarefa sai em nome da conta conectada). */
+/** Envia quem tem a própria conexão ou, para quem edita, a conta do sistema liberada para a obra (o texto registra quem enviou). */
 function sol_redmine_vinculado(array $u)
 {
-    return rmc_credencial($u) !== null;
+    return rmc_credencial_envio($u, obra_atual_id()) !== null;   // editor sem chave própria usa a conta do sistema da obra
 }
 
 function sol_redmine($rota, $metodo = 'GET', $corpo = null, $tipo = 'application/json')
@@ -649,7 +649,7 @@ function sol_enviar($obraId, array $u, array $d)
     $variaveis = ['{codigo}' => $s['codigo'], '{titulo}' => $s['titulo'], '{tipo}' => ($s['tipo'] ?? '') === 'fixadores' ? 'fixadores' : 'material', '{obra}' => $nomeObra, '{data}' => $hoje->format('d/m/Y')];
     $descricaoEnvio = rme_texto($cfg['descricao'], $variaveis, 4000);
     $issue = ['project_id' => $projeto, 'subject' => rme_texto($cfg['assunto'], $variaveis, 255),
-        'description' => mb_substr($descricaoEnvio . "\n\n" . sol_descricao($s, obra_atual() ?: []), 0, 64000),
+        'description' => mb_substr($descricaoEnvio . "\n\n" . sol_descricao($s, obra_atual() ?: []) . "\n\nEnviada ao Redmine por " . (string)($u['nome'] ?? $u['login'] ?? '') . '.', 0, 64000),
         'tracker_id' => $cfg['tracker_id'], 'status_id' => $cfg['status_id'], 'priority_id' => $cfg['priority_id'], 'assigned_to_id' => $cfg['responsavel']];
     $issue['due_date'] = $s['prazo'] ?: $hoje->modify('+' . $cfg['prazo'] . ' days')->format('Y-m-d');
     $issue['start_date'] = min($issue['due_date'], $hoje->format('Y-m-d'));
@@ -730,7 +730,7 @@ function sol_cancelar($obraId, array $u, array $d)
         throw new RuntimeException('Esta solicitação ' . ($r['situacao'] === 'cancelada' ? 'já está cancelada' : 'está em envio ou em conferência') . '.', 409);
     }
     if (!sol_redmine_vinculado($u)) {
-        throw new RuntimeException('Só quem está conectado ao Redmine cancela uma solicitação já enviada (o pedido de cancelamento vira uma tarefa).', 403);
+        throw new RuntimeException('Sua conta não está conectada ao Redmine e a conta do sistema não está liberada para esta obra (o pedido de cancelamento vira uma tarefa).', 403);
     }
     $tidOriginal = (int)$r['redmine_id'];
     try { $pdf = sol_pdf_registrado($obraId, $id)['pdf']; } catch (Throwable $e) { $pdf = null; }   // envio antigo sem PDF registrado: o pedido vai sem anexo

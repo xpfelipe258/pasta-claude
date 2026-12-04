@@ -35,6 +35,7 @@ const TUT_TOPICOS = [
   { id: 'glossario', mod: 'ini', aba: 'tutorial', titulo: 'Palavras usadas no sistema (glossário)', novo: '2026-11-17',
     resumo: 'O significado, em linguagem simples, das palavras que aparecem nas telas.',
     termos: [
+      ['Envio automático (Redmine)', 'Destino salvo numa aba (Medição, Equipamentos, Impactos, Pessoal, Inspeção de frentes): o botão "Enviar ao Redmine" manda o relatório direto, com um clique. Na engrenagem ⚙ dá para alterar, desligar ou definir o envio só daquela vez.'],
       ['Solicitação FINALIZADA', 'Solicitação de material ou fixadores com o PDF registrado ("Finalizar solicitação"). Só ela pode ser enviada ao Redmine. Antes disso ela é CRIADA (em edição).'],
       ['Solicitação CANCELADA', 'Pedido cancelado com motivo. Se já tinha sido enviado, o sistema abre uma nova tarefa no Redmine, no mesmo destino, pedindo o cancelamento.'],
       ['Enviar ao Redmine (relatórios)', 'Botão da visualização dos relatórios que cria uma tarefa no Redmine com o PDF do relatório anexo, no destino que você configurou.'],
@@ -201,6 +202,7 @@ const TUT_TOPICOS = [
     quem: 'Técnico de segurança (SESMT) e engenharia', quando: 'Todo dia, antes de liberar as frentes de içamento e montagem.',
     resumo: 'O técnico marca cada item da inspeção como OK, não conforme ou não se aplica, anexa as fotos e o relatório técnico de SST e liberação das frentes sai pronto.',
     passos: [
+      { t: 'Na lista e na barra da inspeção há "Enviar ao Redmine": envia o relatório daquela inspeção. A engrenagem ⚙ configura o envio automático (destino salvo, um clique) ou define o envio só desta vez.', novo: '2026-12-04' },
       { t: 'Abra SESMT GERAL › Ocorrências e clique na sub-aba "Inspeção de frentes". Depois clique em "+ Nova inspeção".' },
       { t: 'Preencha a data, a empresa executante, o contratante e o local. Tudo é salvo sozinho enquanto você digita.' },
       { t: 'Escolha o responsável técnico do SESMT e o da engenharia nas listas. Se o nome não estiver lá, use "+ Cadastrar novo…": ele fica salvo e toda inspeção nova já vem com os últimos responsáveis, a empresa executante e o apoio usados (em qualquer computador ou celular); é só trocar se mudar. A gestão tira nomes da lista em "Itens do checklist".' },
@@ -386,12 +388,13 @@ const TUT_TOPICOS = [
       { t: 'A solicitação é salva sozinha como CRIADA e ganha o código ROT-SOL-…. Dá para mudar quantidade, peso e observação, tirar itens e acrescentar mais até o envio.', alvo: '#solCorpo' },
       { t: 'Toda nova solicitação usa o layout atual do PDF por padrão ao clicar em Finalizar solicitação, sem uma etapa ou botão de atualização. Na lista, o ícone de olho abre o PDF registrado. Nessa janela, Baixar PDF salva o arquivo com o código de registro (ex.: ROT-SOL-202601.pdf), inclusive ao usar o download do visualizador, e Abrir envio por e-mail permite informar destinatários e enviar o documento em anexo, mantendo a situação. "Enviar ao Redmine" (só para a FINALIZADA) anexa o mesmo PDF à tarefa no projeto escolhido e muda a situação para ENVIADA. Se os dados mudarem durante a geração, o sistema pede uma nova conferência antes de enviar. A solicitação fica travada e vai para "Solicitações registradas", com o número da tarefa e o link.', alvo: '#solCorpo' },
       { t: 'Antes do envio, use Configurar envio ao Redmine no cabeçalho. Escolha projeto e subprojeto, tipo, situação, prioridade, responsável, prazo padrão e modelos de título e descrição. O responsável precisa pertencer ao destino escolhido. A data necessária da solicitação prevalece sobre o prazo padrão. A configuração de solicitações vale para materiais e fixadores e é separada da configuração do RDO. Na confirmação de envio, confira o caminho completo do destino e o responsável; Alterar configuração permite revisá-los. Salvar a configuração não envia uma tarefa.', alvo: '[data-sol="redmine-config"]' },
-      { t: 'Só quem está conectado ao Redmine (Configurações › Conexão com o Redmine) envia ou cancela uma solicitação enviada. Os demais montam e deixam a solicitação FINALIZADA.' },
+      { t: 'Quem edita Suprimentos finaliza, envia e cancela. O envio usa a conexão própria (Configurações › Conexão com o Redmine) ou, sem ela, a conta do sistema liberada para a obra; a tarefa registra quem enviou. Quem só consulta não vê esses botões.', novo: '2026-12-04' },
     ] },
 
   { id: 'equip', mod: 'fin', aba: 'equip', titulo: 'Equipamentos e combustível',
     resumo: 'Cadastro de equipamentos (mensais e diários), uso diário e abastecimento.',
     passos: [
+      { t: '"Enviar ao Redmine" (ao lado do botão de relatório) manda o relatório desta aba ao Redmine. Na engrenagem ⚙: "Configurar envio automático" salva o destino (projeto, responsável, prazo, título) e, daí em diante, o botão envia com um clique, sem perguntar; "Definir o envio agora" escolhe o destino só daquela vez; "Desligar envio automático" volta a perguntar. Se o relatório pede período ou tipo, a janela de sempre abre e, ao gerar, o PDF vai direto ao Redmine (com o link da tarefa).', alvo: '[data-rr-envio="rel_equip"]', aba: 'equip', novo: '2026-12-04' },
       { t: 'Os cartões resumem custo, dias de uso e combustível do período.', alvo: '#eqTiles' },
       { t: 'Filtre por empresa, equipamento ou tipo de uso.', alvo: '#eqFiltros' },
       { t: '"Relatório de equipamentos" permite escolher só abastecimento, só equipamento ou os dois.', alvo: '#btnRelEquip' },
@@ -404,6 +407,7 @@ const TUT_TOPICOS = [
   { id: 'bm', mod: 'fin', aba: 'bm', titulo: 'Medição (BM)', novo: '2026-12-03',
     resumo: 'O boletim de medição de cada empresa: catálogo de atividades, quantidades, valores e descontos.',
     passos: [
+      { t: '"Enviar ao Redmine" (ao lado do botão de relatório) manda o relatório desta aba ao Redmine. Na engrenagem ⚙: "Configurar envio automático" salva o destino (projeto, responsável, prazo, título) e, daí em diante, o botão envia com um clique, sem perguntar; "Definir o envio agora" escolhe o destino só daquela vez; "Desligar envio automático" volta a perguntar. Se o relatório pede período ou tipo, a janela de sempre abre e, ao gerar, o PDF vai direto ao Redmine (com o link da tarefa).', alvo: '[data-rr-envio="rel_bm"]', aba: 'bm', novo: '2026-12-04' },
       { t: 'Alimentação nos descontos: o BM desconta sozinho a alimentação do efetivo lançado em Gestão › Pessoal no período do BM (R$ 22,50 por pessoa de segunda a quinta e no sábado; R$ 28,40 na sexta). A GLOBO AÇOS não tem esse desconto. Ao fechar o BM, o valor fica congelado; BMs fechados antes desta regra continuam sem alimentação.' },
       { t: 'Transferir saldo para outra empresa (Períodos e deduções, só o administrador da obra): depois do último BM fechado, o saldo do catálogo de uma empresa (contratado menos o que foi medido até esse BM) passa para outra empresa. Marque as atividades (ou Selecionar todas) e a quantidade de cada uma: o padrão é todo o saldo, e dá para passar só uma parte. A transferência aparece em "Descontos e aditivos" das duas empresas; clique na linha para ver as atividades e os valores. Ela não desconta do BM.', alvo: '[data-bm-transf]', aba: 'bm', novo: '2026-11-27' },
       { t: 'Na empresa que recebe, a atividade IGUAL (mesmo código, ex.: 3.1.1-01, e mesma unidade) ganha a quantidade e o valor SOMADOS, no preço dela; a atividade que ela não tem entra como atividade NOVA com o mesmo código (ex.: CMM-3.3.7-01). Na empresa que cede, a quantidade e o valor saem do catálogo. Assim Lançamentos, Planejamento e Dashboard cliente contam a atividade uma vez só, e o plano que apontava para a atividade da empresa que cedeu passa para a que recebeu. O que já foi medido nos BMs não muda.', aba: 'bm', novo: '2026-12-01' },
@@ -448,6 +452,7 @@ const TUT_TOPICOS = [
   { id: 'impactos', mod: 'ges', aba: 'impactos', titulo: 'Impactos',
     resumo: 'Registro de tudo que atrasa ou para a obra, com responsável, tempo perdido e solução.',
     passos: [
+      { t: '"Enviar ao Redmine" (ao lado do botão de relatório) manda o relatório desta aba ao Redmine. Na engrenagem ⚙: "Configurar envio automático" salva o destino (projeto, responsável, prazo, título) e, daí em diante, o botão envia com um clique, sem perguntar; "Definir o envio agora" escolhe o destino só daquela vez; "Desligar envio automático" volta a perguntar. Se o relatório pede período ou tipo, a janela de sempre abre e, ao gerar, o PDF vai direto ao Redmine (com o link da tarefa).', alvo: '[data-rr-envio="rel_impactos"]', aba: 'impactos', novo: '2026-12-04' },
       { t: '"+ Novo impacto": marque primeiro a(s) empresa(s); o serviço oferece só os serviços delas. No setor "Fornecedor" informe qual fornecedor.', alvo: '#btnNovoImp' },
       { t: 'O formulário mostra o efeito cascata nas atividades seguintes do fluxo.', alvo: '#filtroImp' },
       { t: 'Para solucionar, informe a data, "Como foi solucionado" e "Solucionado por". Reabrir apaga esses dados.' },
@@ -457,6 +462,7 @@ const TUT_TOPICOS = [
   { id: 'dp', mod: 'ges', aba: 'dp', titulo: 'Efetivo (DP)', novo: '2026-12-03',
     resumo: 'Quantas pessoas trabalharam por dia, empresa e função.',
     passos: [
+      { t: '"Enviar ao Redmine" (ao lado do botão de relatório) manda o relatório desta aba ao Redmine. Na engrenagem ⚙: "Configurar envio automático" salva o destino (projeto, responsável, prazo, título) e, daí em diante, o botão envia com um clique, sem perguntar; "Definir o envio agora" escolhe o destino só daquela vez; "Desligar envio automático" volta a perguntar. Se o relatório pede período ou tipo, a janela de sempre abre e, ao gerar, o PDF vai direto ao Redmine (com o link da tarefa).', alvo: '[data-rr-envio="rel_dp"]', aba: 'dp', novo: '2026-12-04' },
       { t: 'Escolha a empresa e lance o efetivo de cada dia na tabela.', alvo: '#segDpEmp' },
       { t: 'O resumo consolidado usa o PICO do período por cargo, não a soma dos dias. No relatório, os cargos ficam nas linhas e as empresas nas colunas.', alvo: '#dpResumo' },
       { t: '"Relatório de efetivo" gera o PDF.', alvo: '#btnRelDP' },
@@ -469,7 +475,7 @@ const TUT_TOPICOS = [
     passos: [
       { t: 'Clique no botão do relatório (por exemplo, "Relatório das empresas"). As caixas de data ao lado definem o período.', alvo: '#btnRelEmpresas' },
       { t: 'Na visualização, confira o documento. "Baixar PDF" gera o arquivo; "Imprimir" abre o diálogo do navegador; "Fechar" sai sem baixar.' },
-      { t: '"Enviar ao Redmine" (na mesma visualização, em todas as abas e sub-abas que têm relatório) cria uma tarefa no Redmine com o mesmo PDF anexo. Na primeira vez, escolha o destino (projeto, subprojeto, tipo, situação, prioridade, responsável, prazo, título e descrição); fica salvo para os próximos. Você pode escrever uma observação para a tarefa. Precisa estar conectado em Configurações › Conexão com o Redmine.', novo: '2026-12-04' },
+      { t: '"Enviar ao Redmine" (na mesma visualização, em todas as abas e sub-abas que têm relatório) cria uma tarefa no Redmine com o mesmo PDF anexo. Na primeira vez, escolha o destino (projeto, subprojeto, tipo, situação, prioridade, responsável, prazo, título e descrição); fica salvo para os próximos. Você pode escrever uma observação para a tarefa. Precisa estar conectado em Configurações › Conexão com o Redmine; quem edita e não tem chave própria envia pela conta do sistema da obra (a tarefa registra quem enviou).', novo: '2026-12-04' },
       { t: 'A geração do PDF pode levar alguns segundos em relatórios grandes: aguarde o aviso de conclusão.' },
       { t: 'Capa: relatório PARA O CLIENTE (RDO do cliente, registro do período do cliente, inspeção de frentes, não conformidades, impactos do cliente) sai com a sua empresa ("Gestão") e o logo do cliente. Relatório DA GESTÃO (RDO gestão, BM, produção, equipamentos, projeção, suprimentos…) sai só com a sua empresa ("Emitido por", uso interno).', novo: '2026-11-30' },
       { t: 'Para trocar os logos: Configurações › painel "Logos dos relatórios desta obra" (só o administrador da obra; também em Administração › Obra): envie o logo da própria empresa (padrão: emblema da Rótula) e o logo do cliente (ex.: LYON; sem ele vale o logo da obra). Vale para todos os relatórios da obra, na hora.', novo: '2026-11-30' },

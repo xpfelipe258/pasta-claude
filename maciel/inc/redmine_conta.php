@@ -93,6 +93,27 @@ function rmc_credencial(array $u)
     return null;
 }
 
+/**
+ * Credencial para os envios de Suprimentos (solicitações) e dos relatórios: a conexão própria do usuário ou, sem ela,
+ * a conta do sistema do arquivo privado para qualquer usuário com edição (não leitura), só na obra liberada para ela
+ * (RDO_REDMINE_OBRA_ID, ou a obra principal dela). A tarefa sai pela conta do sistema e registra no texto quem enviou.
+ */
+function rmc_credencial_envio(array $u, $obraId)
+{
+    $c = rmc_credencial($u);
+    if ($c && $c['origem'] === 'usuario') return $c;
+    if (($u['perfil'] ?? '') === 'leitura') return null;
+    $ini = rmc_ini();
+    if (!function_exists('curl_init') || !rmc_chave_valida($ini['chave'])) return null;
+    $obraId = (int)$obraId;
+    $liberada = (int)$ini['obra_id'];
+    if ($liberada > 0 && $obraId !== $liberada) {
+        $origem = $obraId > 0 ? (int)(q_global('SELECT origem_obra_id FROM obras WHERE id = ?', [$obraId])->fetchColumn() ?: 0) : 0;
+        if ($origem !== $liberada) return null;
+    }
+    return ['chave' => $ini['chave'], 'origem' => 'sistema', 'obra_id' => $liberada > 0 ? $liberada : $obraId];
+}
+
 function rmc_usuario_atual_redmine($chave)
 {
     $curl = curl_init(rmc_base() . '/users/current.json');

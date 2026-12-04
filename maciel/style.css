@@ -2240,3 +2240,10 @@ tr.sol-det table { margin: 6px 0 10px; }
 .sol-reg td .btn { margin: 1px 0; }
 .sol-env-lista { padding: 5px 9px; }
 .sol-aviso.ok { background: #dcfce7; color: #14532d; border: 1px solid #86efac; }
+
+/* Botão "Enviar ao Redmine" das abas (2026-12-04) */
+.rr-grupo { display: inline-flex; gap: 0; vertical-align: middle; margin-left: 6px; }
+.rr-grupo .rr-btn { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.rr-grupo .rr-op { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left-width: 0; padding-left: 9px; padding-right: 9px; }
+.rr-opcoes { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
+.rr-opcoes .btn { text-align: left; }
