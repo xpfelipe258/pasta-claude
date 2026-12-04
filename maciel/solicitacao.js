@@ -282,7 +282,7 @@ function solEdicaoHtml() {
       ${ro ? '' : `<button type="button" class="btn" data-sol="criar" title="Salva a solicitação, registra o PDF, marca como FINALIZADA e volta para a lista"${a.itens.length && !SOL.pdfOcupado ? '' : ' disabled'}>Finalizar solicitação</button>`}
       ${SOL.podeEnviar ? `<button type="button" class="btn primario" data-sol="enviar"${solEnviavel(a) ? ' title="Envia a solicitação FINALIZADA ao Redmine"' : ' disabled title="Finalize a solicitação para liberar o envio ao Redmine"'}>Enviar ao Redmine</button>`
         : ro ? '' : '<span class="nota sol-nota-env">Só a conta conectada ao Redmine envia. Finalize a solicitação; ela envia depois.</span>'}
-      ${!ro && a.id && a.situacao === 'criada' ? `<button type="button" class="btn" data-sol="reabrir" data-id="${a.id}" title="Volta para CRIADA (o PDF registrado deixa de valer)">Voltar para CRIADA</button>` : ''}
+      ${!ro && a.id && a.situacao === 'criada' ? `<button type="button" class="btn" data-sol="reabrir" data-id="${a.id}" title="Volta para CRIADA (o PDF registrado deixa de valer)" aria-label="Voltar para CRIADA" style="padding:5px 9px;vertical-align:middle"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block"><path d="M3 10a9 9 0 1 1 2.7 8.3"/><path d="M3 4v6h6"/></svg></button>` : ''}
       <span class="sol-sep"></span>
       <button type="button" class="btn" data-sol="fechar">Fechar</button>
       ${!ro && a.id ? `<button type="button" class="btn perigo" data-sol="excluir">${SOL.confExcluir ? 'Confirmar: excluir a solicitação' : 'Excluir'}</button>` : ''}
@@ -712,7 +712,7 @@ function solRegistradasHtml() {
         ${cn && cn.redmine_id ? `<br><a class="sol-tarefa canc" href="${esc(cn.redmine_url)}" target="_blank" rel="noopener" title="Tarefa que pede o cancelamento do pedido">Cancelamento #${cn.redmine_id}</a>` : ''}</td>
       <td class="sol-acoes-cel"><div class="sol-acoes-lin">
         ${editavel && SOL.podeEditar ? `<button type="button" class="btn" data-sol="abrir" data-id="${s.id}">Editar</button>` : ''}
-        ${s.situacao === 'criada' && SOL.podeEditar ? `<button type="button" class="btn" data-sol="reabrir" data-id="${s.id}" title="Volta para CRIADA para editar de novo (o PDF registrado deixa de valer; finalize de novo depois)">Voltar para CRIADA</button>` : ''}
+        ${s.situacao === 'criada' && SOL.podeEditar ? `<button type="button" class="btn" data-sol="reabrir" data-id="${s.id}" title="Volta para CRIADA para editar de novo (o PDF registrado deixa de valer; finalize de novo depois)" aria-label="Voltar para CRIADA" style="padding:5px 9px;vertical-align:middle"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block"><path d="M3 10a9 9 0 1 1 2.7 8.3"/><path d="M3 4v6h6"/></svg></button>` : ''}
         ${s.situacao === 'rascunho' && SOL.podeEditar ? `<button type="button" class="btn" data-sol="finalizar-lista" data-id="${s.id}" title="Gera o PDF e marca como FINALIZADA (qualquer usuário com edição em Suprimentos pode finalizar, não só quem criou)"${s.itens.length ? '' : ' disabled'}>Finalizar</button>` : ''}
         <button type="button" class="btn" data-sol="ver-pdf" data-id="${s.id}" title="${s.pdf_disponivel ? 'Visualizar PDF, baixar ou enviar por e-mail' : 'Crie a solicitação para registrar o PDF'}" aria-label="Visualizar PDF de ${esc(s.codigo)}"${s.pdf_disponivel ? '' : ' disabled'} style="padding:5px 9px;vertical-align:middle">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true" style="display:block"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
@@ -806,7 +806,7 @@ function solLigar(box) {
     else if (ac === 'enviar-lista') solEnvioAbrir(+b.dataset.id);
     else if (ac === 'cancelar') solCancelarAbrir(+b.dataset.id);
     else if (ac === 'reabrir') {
-      if (!b.dataset.conf) { b.dataset.conf = '1'; b.textContent = 'Confirmar: voltar para CRIADA'; b.classList.add('perigo'); return; }
+      if (!b.dataset.conf) { b.dataset.conf = '1'; b.title = 'Confirmar: voltar para CRIADA (clique novamente)'; b.setAttribute('aria-label', b.title); b.classList.add('perigo'); return; }
       b.disabled = true;
       try {
         const id = +b.dataset.id, j = await solApi('reabrir', { id }), s = j.solicitacao;
