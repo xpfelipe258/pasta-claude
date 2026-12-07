@@ -6700,6 +6700,11 @@ function renderBMBoletim(box) {
     <td class="n">${rs(tot.ant)}</td><td class="n">${rs(tot.per)}</td><td class="n">${rs(tot.acum)}</td><td class="n"><b>${rs(Math.max(0, tot.contrato - tot.acum - bmTransfTotal(emp)))}</b></td></tr></tfoot></table></div></div>`;
 
   const dd = r.ded, med = tot.per;
+  let linhasEquipamentos = "";
+  if (typeof bmDescontoEquipLinhas === "function") {
+    try { linhasEquipamentos = bmDescontoEquipLinhas(emp, p, dd); }
+    catch (err) { console.error("Detalhamento de equipamentos no boletim", err); }
+  }
   const linhaDesc = d => {
     const v = bmValorDeducao(d, med), pct = d.percentual != null && d.percentual !== '';
     return `<tr><td>(−) ${esc(cap(d.tipo || 'Outros'))}${d.descricao ? ': ' + esc(d.descricao.replace(/^\[planilha\]\s*/, '')) : ''} ${pct ? `<span class="nota">${nf(d.percentual, 1)}% do medido</span>` : ''}
@@ -6713,9 +6718,10 @@ function renderBMBoletim(box) {
     <tr><td>(−) Já medido em BMs anteriores${anteriores.length ? ' <span class="nota">' + anteriores.map(x => 'BM' + x.n).join(' + ') + '</span>' : ''}</td><td class="n">${rs(tot.ant)}</td></tr>
     <tr class="linha-total"><td><b>Medição do BM${p.n}</b></td><td class="n"><b>${rs(med)}</b></td></tr>` +
     (dd.sinalAuto || !p.fechado ? `<tr><td>(−) Sinal de contrato ${p.fechado ? `<b>${nf(dd.sinalPercentual, 1)}%</b>` : `<input type="number" class="sinal-cel" step="0.1" min="0" max="100" style="width:72px;text-align:right" value="${esc(String(dd.sinalPercentual))}" data-edit-sinal-bm="${p.n}" title="% de sinal de contrato deste BM: digite e saia da célula para gravar (vazio volta a repetir o do BM anterior)"${document.body.classList.contains('somente-leitura') ? ' disabled' : ''}> %`} <span class="nota">do valor medido no BM${p.sinalPropria ? '' : ' · repetido do BM anterior (padrão 10%)'}${p.fechado ? '' : ' · edite aqui ou em Períodos e deduções'}</span></td><td class="n">${rs(-dd.sinalAuto)}</td></tr>` : '') +
-    (dd.equip - dd.mensalEquip > 0 ? `<tr><td>(−) Equipamentos <span class="nota">${dd.usos == null ? 'valor do fechamento' : dd.usos + ' lançamento(s) em Equipamentos, ' + bmJanelaTxt(p)}</span></td><td class="n">${rs(-(dd.equip - dd.mensalEquip))}</td></tr>` : '') +
+    (linhasEquipamentos || ((dd.equip - dd.mensalEquip > 0 ? `<tr><td>(−) Equipamentos <span class="nota">${dd.usos == null ? 'valor do fechamento' : dd.usos + ' lançamento(s) em Equipamentos, ' + bmJanelaTxt(p)}</span></td><td class="n">${rs(-(dd.equip - dd.mensalEquip))}</td></tr>` : '') +
     (dd.mensalEquip ? dd.eqMensList.map(e => `<tr><td>(−) ${esc(e.equipamento)} — locação mensal <span class="nota" title="Cada mês de locação é cobrado uma só vez, no BM que tem aquele mês como referência">${dd.mesesLoc}× ${rs2(e.valor)} · ${esc(bmMesNome(p.refMes))} · responsável ${esc(e.responsavel)}</span></td><td class="n">${rs(-(e.valor * dd.mesesLoc))}</td></tr>`).join('') : '') +
     (dd.comb ? `<tr><td>(−) Combustível <span class="nota">${nf(dd.litros, 1)} L</span></td><td class="n">${rs(-dd.comb)}</td></tr>` : '') +
+      (dd.equip + dd.comb > 0 ? `<tr class="linha-total"><td><b>(−) Total de equipamentos e abastecimento</b></td><td class="n"><b>${rs(-(dd.equip + dd.comb))}</b></td></tr>` : ""))) +
     (dd.alim ? `<tr><td>(−) Alimentação <span class="nota">${dd.alimPessoas != null ? nf(dd.alimPessoas, 0) + ' pessoas·dia lançadas no efetivo (Gestão › Pessoal), ' + bmJanelaTxt(p) : 'valor do fechamento'} · seg a qui e sáb R$ 15,85 + R$ 6,65 · sex R$ 21,75 + R$ 6,65 por pessoa</span></td><td class="n">${rs(-dd.alim)}</td></tr>` : '') +
     (dd.almocoManual && dd.alim ? `<tr><td class="nota">Atenção: ${dd.almocoManual} desconto(s) manual(is) de almoço/alimentação neste BM <span class="nota">a alimentação já é descontada automaticamente pelo efetivo; exclua o lançamento manual para não descontar duas vezes</span></td><td class="n">—</td></tr>` : '') +
     (dd.usosIgnoradosLocacao ? `<tr><td class="nota">Uso de equipamento locado desconsiderado <span class="nota">${dd.usosIgnoradosLocacao} lançamento(s) de equipamento com locação mensal já descontada — só o uso diário dos demais equipamentos soma</span></td><td class="n">—</td></tr>` : '') +
@@ -6724,6 +6730,7 @@ function renderBMBoletim(box) {
     (dd.manuais.length ? dd.manuais.map(linhaDesc).join('') : (!dd.sinalAuto && !(dd.equip - dd.mensalEquip) && !dd.mensalEquip && !dd.comb && !dd.alim && !dd.sinalManualIgnorado ? '<tr><td class="vazio" colspan="2">Nenhum desconto lançado neste BM. Use "+ Desconto".</td></tr>' : '')) +
     `</tbody><tfoot><tr><td><b>Valor a faturar</b></td><td class="n"><b>${rs(r.faturar[R])}</b></td></tr></tfoot></table></div></div>`;
   box.innerHTML = h;
+  box.querySelectorAll("tr.bm-subl > td:first-child").forEach(td => td.style.paddingLeft = "28px");
   box.querySelectorAll('[data-bm-manual]').forEach(inp => inp.addEventListener('change', async () => {
     try { await postar(API + 'bm/manual', { empresa: emp, codigo: inp.dataset.bmManual, bm: Number(inp.dataset.bmN), acumulado: inp.value.replace(',', '.') }); await carregar(); toast('Avanço do BM gravado'); }
     catch (err) { toast(err.message, true); }

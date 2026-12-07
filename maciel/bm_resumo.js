@@ -46,7 +46,8 @@ function bmEquipMaquinas(emp, p, dd) {
     m.linhas.push({ ...l, c, lt, cb, nota });
     m.custo += c; m.litros += lt; m.comb += cb; if (l.data) { m.dias.add(l.data); if (c > 0) m.diasCusto.add(l.data); }
   });
-  (dd.eqMensList || []).forEach(e => { const m = pega(e.equipamento, e.responsavel || emp); m.cobranca = 'MENSAL'; m.mensal = (e.valor || 0) * meses; m.mesesMensal = meses; m.valorMes = e.valor || 0; });
+  const mensais = (dd.eqMensList || []).length ? dd.eqMensList : (p.fechado && meses > 0 && typeof bmEquipamentosLocados === 'function' ? bmEquipamentosLocados(emp) : []);
+  mensais.forEach(e => { const m = pega(e.equipamento, e.responsavel || emp); m.cobranca = 'MENSAL'; m.mensal = (e.valor || 0) * meses; m.mesesMensal = meses; m.valorMes = e.valor || 0; });
   (bmTab('equipamentos') || []).forEach(e => { const m = maq.get(e.equipamento); if (!m) return; if (!m.cobranca) m.cobranca = e.cobranca || ''; if (!m.valorCad) m.valorCad = Number(e.valor) || 0; });
   maq.forEach(m => { m.plataforma = bmEhPlataforma(m.nome); m.equipTot = m.custo + m.mensal; m.total = m.custo + m.comb + m.mensal; });
   const lista = [...maq.values()].sort((a, b) => b.total - a.total || a.nome.localeCompare(b.nome));
@@ -69,7 +70,7 @@ function bmDescontoEquipLinhas(emp, p, dd) {
   const E = bmEquipMaquinas(emp, p, dd), totalBm = Math.round((dd.equip + dd.comb) * 100) / 100;
   if (!(totalBm > 0)) return p.fechado && E.gTot > 0 ? '<tr><td colspan="2" class="sub">Equipamentos e abastecimento: nenhum desconto congelado no fechamento deste BM.</td></tr>' : '';
   // linha principal em negrito com o total; os custos de cada equipamento vêm logo abaixo como sublinhas
-  let h = `<tr class="bm-desc-tot"><td><b>(−) Total de equipamentos e abastecimento</b> <span class="sub">equipamentos ${rs2(dd.equip)} + abastecimento ${rs2(dd.comb)}${dd.litros ? ' (' + nf(dd.litros, 1) + ' L)' : ''}</span></td><td class="n"><b>${rs(-totalBm)}</b></td></tr>`;
+  let h = `<tr class="bm-desc-tot"><td><b>(−) Total de equipamentos e abastecimento</b> <span class="sub">equipamentos ${rs2(dd.equip)} + abastecimento ${rs2(dd.comb)}${dd.litros ? ' (' + nf(dd.litros, 1) + ' L)' : ''}${p.fechado ? ' · detalhe pelos lançamentos e cadastro atuais; total do fechamento preservado' : ''}</span></td><td class="n"><b>${rs(-totalBm)}</b></td></tr>`;
   E.lista.filter(m => m.total > 0).forEach(m => {
     const partes = [];
     if (m.mensal) partes.push(`locação mensal ${m.mesesMensal}× ${rs2(m.valorMes)}`);
@@ -78,7 +79,7 @@ function bmDescontoEquipLinhas(emp, p, dd) {
     h += `<tr class="bm-subl"><td>${m.plataforma ? 'Plataforma ' : ''}${esc(m.nome)} <span class="sub">— ${partes.join(' + ')}</span></td><td class="n">${rs(-m.total)}</td></tr>`;
   });
   const dif = Math.round((totalBm - E.gTot) * 100) / 100;
-  if (Math.abs(dif) >= 0.01) h += `<tr class="bm-subl"><td>Ajuste ${p.fechado ? 'do fechamento do BM (valores congelados × uso lançado hoje)' : 'de arredondamento'}</td><td class="n">${rs(-dif)}</td></tr>`;
+  if (Math.abs(dif) >= 0.01) h += `<tr class="bm-subl"><td>Ajuste ${p.fechado ? 'do fechamento do BM (valores congelados × lançamentos e cadastro atuais)' : 'de arredondamento'}</td><td class="n">${rs(-dif)}</td></tr>`;
   return h;
 }
 
