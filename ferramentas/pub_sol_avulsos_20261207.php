@@ -62,7 +62,7 @@ if ($result['status'] === 'concluida') {
         require_once $manifest['target'] . '/inc/solicitacoes.php';
         require_once $manifest['target'] . '/inc/modelo.php';
         sol_catalogo_garantir();
-        $matches = q("SELECT m.obra_id,o.nome AS obra,m.codigo,m.material,m.unidade,m.saldo_inicial FROM materiais m JOIN obras o ON o.id=m.obra_id WHERE UPPER(m.codigo) IN (?,?) ORDER BY m.obra_id LIMIT 100", ['MAT-001','MAT001'])->fetchAll(PDO::FETCH_ASSOC);
+        $matches = q_global("SELECT m.obra_id,o.nome AS obra,m.codigo,m.material,m.unidade,m.saldo_inicial FROM materiais m JOIN obras o ON o.id=m.obra_id WHERE UPPER(m.codigo) IN (?,?) ORDER BY m.obra_id LIMIT 100", ['MAT-001','MAT001'])->fetchAll(PDO::FETCH_ASSOC);
         $auditoria = ['data'=>date('c'),'status'=>'concluida','tabela_avulsos'=>'criada ou já existente','materiais'=>[]];
         $normalizar = function($v) { return preg_replace('/[^A-Z0-9]/', '', strtoupper((string)$v)); };
         foreach ($matches as $m) {
@@ -77,6 +77,19 @@ if ($result['status'] === 'concluida') {
             $auditoria['materiais'][] = ['obra_id'=>(int)$m['obra_id'],'obra'=>$m['obra'],'codigo'=>$m['codigo'],'nome'=>$m['material'],'unidade'=>$m['unidade'],'no_estoque_planilha'=>$achado!==null,'planejado'=>$planejado,'recebido_planilha'=>$recebido,'falta_planilha'=>max(0,$planejado-$recebido),'filtro_antigo_ocultava'=>max(0,$planejado-$recebido)<=0,'cadastro_atual_disponivel'=>count(array_filter(sol_materiais_cadastrados((int)$m['obra_id']),function($x)use($normalizar,$m){return $normalizar($x['codigo'])===$normalizar($m['codigo']);}))>0];
         }
         ps_json($manifest['target'].'/dados_obras/auditoria_mat001_avulsos_20261207.json',$auditoria);
+        $result['commit_auditoria'] = $revision;
+        $logPath = $manifest['target'].'/dados_obras/registro_commits.txt';
+        $logHandle = fopen($logPath,'c+');
+        if (!$logHandle || !flock($logHandle,LOCK_EX)) throw new RuntimeException('Registro de auditoria indisponível.');
+        try {
+            $logText = stream_get_contents($logHandle);
+            if (strpos($logText,$revision)===false) {
+                fseek($logHandle,0,SEEK_END);
+                $line = date('Y-m-d H:i:s').' | '.$revision.' | Solicitações: auditoria MAT-001 com consulta administrativa por obra'."\n";
+                if (fwrite($logHandle,$line)!==strlen($line)) throw new RuntimeException('Falha no registro da auditoria.');
+                fflush($logHandle);
+            }
+        } finally { flock($logHandle,LOCK_UN);fclose($logHandle); }
         $result['auditoria_mat001'] = ['status'=>'concluida','registros'=>count($matches),'relatorio'=>'auditoria_mat001_avulsos_20261207.json'];
     } catch (Throwable $e) {
         $result['auditoria_mat001'] = ['status'=>'erro','classe'=>get_class($e),'mensagem'=>'Falha na conferência pós-publicação; consultar diagnóstico do servidor.'];
