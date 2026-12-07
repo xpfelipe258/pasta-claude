@@ -1,15 +1,8 @@
 'use strict';
 // ------------------------------------------------------------------------------------------------
 // RELATÓRIOS DE SUPRIMENTOS — botões "Relatório executivo" (1 página, gargalos) e "Relatório geral" (completo), abas Materiais, Remessas, Consumo físico e Inventário.
-// Uma visão logística completa, até a data de referência:
-//  1. Resumo executivo e pontos de atenção
-//  2. Remessas: datas prevista × NF × chegada na obra, com FARÓIS de prazo (no prazo / atraso leve / atrasada / a chegar / vencida)
-//  3. Logística: trânsito NF → obra, peso recebido, pontualidade por mês, curva de recebimento e programação do que falta chegar
-//  4. Planejado × chegou × falta chegar (por etapa, produto, local e item a item, em quantidade e peso)
-//  5. Acuracidade dos itens (inventário: consumo virtual × físico, perda real)
-//  6. Maior uso de itens (consumo por peso e por quantidade)
-//  7. Capacidade (quantas unidades de produção o saldo de cada item sustenta) e cobertura de estoque em semanas
-//  8. Impactos causados pelo setor de Suprimentos (impactos lançados + remessas em atraso)
+// RELATÓRIO GERAL — sete tópicos: Remessas, Logística, Planejados, Acuracidade, Maior uso, Capacidade e Impactos.
+// Planejados: Geral, Por local e todos os fixadores. Capacidade: pré-montagem e montagem por local, IFC + estoque real.
 // Depende de app.js (estoque, regras de baixa, impactos), rel_empresa.js (reAbrirPrevia) e template_doc.js.
 // ------------------------------------------------------------------------------------------------
 
@@ -190,7 +183,10 @@ const RS_CSS = `<style>
 .rs-barra i.vd{background:#16a34a}.rs-barra i.am{background:#d99a00}.rs-barra i.vm{background:#dc2626}
 .rs-aten li{margin:3px 0}.rs-aten{padding-left:20px}
 td.c,th.c{text-align:center}
+.rs-curto{break-inside:avoid;page-break-inside:avoid}h3{break-after:avoid;page-break-after:avoid}h3+table{break-before:avoid}
+
 table.rs-rem{font-size:10.5px}table.rs-rem td .nota{font-size:9.5px}
+figure.rs-ifc{margin:10px 0;break-inside:avoid}figure.rs-ifc img{width:100%;max-height:95mm;object-fit:contain}figure.rs-ifc figcaption{font-weight:700;margin-bottom:4px}.rs-capa-nota{font-size:10px}
 </style>`;
 const rsFr = (cls, txt) => `<span class="fr ${cls}">${esc(txt)}</span>`;
 const rsTabela = (cab, linhas, vazio = 'Sem dados.') => `<table><thead><tr>${cab.map(c => `<th${/^\s*[#>]?\s*n:/.test(c) ? ' class="n"' : ''}>${esc(String(c).replace(/^\s*[#>]?\s*n:/, ''))}</th>`).join('')}</tr></thead><tbody>${linhas.length ? linhas.join('') : `<tr><td colspan="${cab.length}" class="vazio">${vazio}</td></tr>`}</tbody></table>`;
@@ -278,103 +274,168 @@ function rsGrupo(itens, chave) {
   return [...m.values()].sort((a, b) => b.kgFalta - a.kgFalta || b.falta - a.falta || a.nome.localeCompare(b.nome, 'pt'));
 }
 function rsSecPlanejado(D, opc) {
-  opc = opc || { visoes: { total: true, tipo: true, etapa: true, produto: true, local: true, item: true }, agrupar: 'etapa' };
-  const vis = opc.visoes || {};
-  const itens = D.itens.filter(i => i.plan > 0 || i.chegou > 0);
-  const linhaGrupo = o => { const p = o.plan ? o.chegou / o.plan : null, pp = o.kgPlan ? o.kgChegou / o.kgPlan : null; return `<tr><td><b>${esc(o.nome)}</b></td><td class="n">${nf(o.n)}</td><td class="n">${nf(o.plan)}</td><td class="n">${nf(o.chegou)}</td><td class="n ${o.falta ? 'neg' : ''}">${nf(o.falta)}</td><td>${rsBarraPct(p, rsClsPct(p))}</td><td class="n">${rsPct(p, 0)}</td><td class="n">${o.kgPlan ? nf(o.kgPlan / 1000, 1) : '—'}</td><td class="n">${o.kgChegou ? nf(o.kgChegou / 1000, 1) : '—'}</td><td class="n ${o.kgFalta ? 'neg' : ''}">${o.kgFalta ? nf(o.kgFalta / 1000, 1) : '—'}</td><td class="n">${nf(o.completos)} / ${nf(o.n)}</td></tr>`; };
-  const cab = ['Grupo', 'n:Itens', 'n:Planejado (un)', 'n:Chegou (un)', 'n:Falta chegar (un)', 'Avanço', 'n:% un', 'n:Peso plan. (t)', 'n:Peso chegou (t)', 'n:Falta chegar (t)', 'n:Itens completos'];
-  const porTipo = rsGrupo(itens, i => i.tipo === 'FIXADOR' ? 'Fixadores' : 'Estrutura');
-  const tot = itens.length ? linhaGrupo({ nome: 'TOTAL', n: itens.length, plan: soma0(itens, i => i.plan), chegou: soma0(itens, i => Math.min(i.chegou, i.plan || i.chegou)), falta: soma0(itens, i => i.falta), kgPlan: soma0(itens, i => i.kgPlan), kgChegou: soma0(itens, i => i.kgChegou ? Math.min(i.kgChegou, i.kgPlan || i.kgChegou) : 0), kgFalta: soma0(itens, i => i.kgFalta), completos: itens.filter(i => i.st === 'COMPLETO').length }) : '';
-  // detalhe item a item: agrupado por etapa, local ou tipo (opção do filtro), o que mais falta primeiro
-  const chaveAgr = { etapa: i => i.etapa, local: i => i.local, produto: i => i.produto, tipo: i => (i.tipo === 'FIXADOR' ? 'Fixadores' : 'Estrutura'), nenhum: () => 'Todos os itens' }[opc.agrupar] || (i => i.etapa);
-  const rotAgr = { etapa: 'Etapa', local: 'Local', produto: 'Produto', tipo: 'Tipo', nenhum: '' }[opc.agrupar] || 'Etapa';
-  const porEtapa = new Map(); itens.forEach(i => { const k = (chaveAgr(i) && chaveAgr(i) !== '—') ? chaveAgr(i) : '(sem informação)'; if (!porEtapa.has(k)) porEtapa.set(k, []); porEtapa.get(k).push(i); });
-  const farolSt = { COMPLETO: 'vd', PARCIAL: 'am', 'NÃO CHEGOU': 'vm', 'SEM PLANEJADO': 'nd' };
-  // o título das colunas acompanha cada grupo: repete logo abaixo da linha do grupo (etapa, local, tipo…)
-  const cabItem = `<tr class="rs-cab"><th>TAG</th><th>Produto / material</th><th>Local</th><th class="n">Planejado</th><th class="n">Chegou</th><th class="n">Falta chegar</th><th class="n">%</th><th class="n">Falta (t)</th><th>Avanço</th><th>Situação</th><th>Status logístico</th></tr>`;
-  const det = [...porEtapa.entries()].sort((a, b) => a[0].localeCompare(b[0], 'pt')).map(([et, l]) => `<tr class="grupo"><td colspan="11"><b>${esc(et)}</b> — ${nf(l.length)} item(ns) · planejado ${nf(soma0(l, i => i.plan))} · chegou ${nf(soma0(l, i => Math.min(i.chegou, i.plan || i.chegou)))} · falta ${nf(soma0(l, i => i.falta))}</td></tr>` + cabItem + l.sort((a, b) => (b.kgFalta || 0) - (a.kgFalta || 0) || b.falta - a.falta || a.tag.localeCompare(b.tag)).map(i => `<tr><td><b>${esc(i.tag)}</b></td><td>${esc(i.produto)}<div class="nota">${esc(i.material)}</div></td><td>${esc(i.local)}</td><td class="n">${nf(i.plan)}</td><td class="n">${nf(i.chegou)}</td>
-      <td class="n ${i.falta ? 'neg' : ''}">${i.falta ? nf(i.falta) : i.exc ? '+' + nf(i.exc) : '0'}</td><td class="n">${rsPct(i.pct, 0)}</td><td class="n">${i.kgFalta ? nf(i.kgFalta / 1000, 2) : '—'}</td><td>${rsBarraPct(i.pct, rsClsPct(i.pct))}</td><td>${rsFr(farolSt[i.st] || 'nd', i.st)}</td><td class="sub">${esc(i.statusLog)}</td></tr>`).join('')).join('');
-  const nota = `<p>“Chegou” soma as quantidades recebidas em todas as remessas; “falta chegar” = planejado − chegou (sem negativo). Quantidade excedente aparece com +. Peso = quantidade × peso unitário do cadastro (itens sem peso cadastrado não entram nas colunas de toneladas).</p>`;
-  const cabTxt = tit => `<thead><tr>${cab.map(c => `<th${c.startsWith('n:') ? ' class="n"' : ''}>${esc(c.replace(/^n:/, '').replace('Grupo', tit))}</th>`).join('')}</tr></thead>`;
-  const tabGrupo = (tit, linhas) => `<table>${cabTxt(tit)}<tbody>${linhas.join('') || `<tr><td colspan="${cab.length}" class="vazio">Sem itens.</td></tr>`}</tbody></table>`;
-  const resumos = [
-    vis.total ? `<h3>Total</h3>${tabGrupo('Total', tot ? [tot] : [])}` : '',
-    vis.tipo ? `<h3>Por tipo (estrutura × fixadores)</h3>${tabGrupo('Tipo', porTipo.map(linhaGrupo))}` : '',
-    vis.etapa ? `<h3>Por etapa</h3>${tabGrupo('Etapa', rsGrupo(itens, i => i.etapa).map(linhaGrupo))}` : '',
-    vis.produto ? `<h3>Por produto (famílias com maior falta de peso primeiro)</h3>${tabGrupo('Produto', rsGrupo(itens, i => i.produto).map(linhaGrupo))}` : '',
-    vis.local ? `<h3>Por local</h3>${tabGrupo('Local', rsGrupo(itens, i => i.local).map(linhaGrupo))}` : '',
-  ].join('');
-  const itemAItem = vis.item ? `<h3>Item a item — planejado × chegou × falta chegar${rotAgr ? ` <span class="nota">(agrupado por ${rotAgr.toLowerCase()})</span>` : ''}</h3>
-    <table>${det ? '' : `<thead>${cabItem}</thead>`}<tbody>${det || '<tr><td colspan="11" class="vazio">Sem itens.</td></tr>'}</tbody></table>` : '';
-  return nota + resumos + itemAItem;
+  const vis=(opc&&opc.visoes)||{geral:true,local:true,fixadores:true},itens=D.itens;
+  const resumo=(lista,chave)=>rsGrupo(lista,chave).map(o=>`<tr><td><b>${esc(o.nome)}</b></td><td class="n">${nf(o.n)}</td><td class="n">${nf(o.plan)}</td><td class="n">${nf(o.chegou)}</td><td class="n ${o.falta?'neg':''}">${nf(o.falta)}</td><td class="n">${rsPct(o.plan?o.chegou/o.plan:null,0)}</td></tr>`);
+  const cab=['Grupo','n:TAGs','n:Planejado','n:Recebido no planejado','n:Saldo a receber','n:Atendimento'];
+  let h='<p class="nota">Posição acumulada. Saldo a receber = máximo entre zero e planejado menos recebido. O atendimento é limitado ao planejado; a lista de fixadores mostra todo o recebido, inclusive excedentes.</p>';
+  if(vis.geral!==false)h+='<h3>Geral</h3>'+rsTabela(cab,resumo(itens,i=>i.tipo==='FIXADOR'?'Fixadores':'Materiais de estrutura, montagem e pré-montagem'));
+  if(vis.local!==false)h+='<h3>Por local</h3>'+rsTabela(cab,resumo(itens,i=>i.local||'Local não informado'));
+  if(vis.fixadores!==false){
+    const fix=itens.filter(i=>i.tipo==='FIXADOR').sort((a,b)=>a.tag.localeCompare(b.tag,'pt',{numeric:true}));
+    h+='<h3>Fixadores — todos os itens</h3>'+rsTabela(['TAG','Fixador','Local','n:Planejado','n:Recebido','n:Saldo a receber','n:Saldo disponível'],
+      fix.map(i=>`<tr><td><b>${esc(i.tag)}</b></td><td>${esc(i.material||i.produto)}</td><td>${esc(i.local)}</td><td class="n">${nf(i.plan)}</td><td class="n">${nf(i.chegou)}</td><td class="n">${nf(i.falta)}</td><td class="n ${i.chegou-i.consumo<0?'neg':''}">${nf(i.chegou-i.consumo)}</td></tr>`),'Nenhum fixador nos locais selecionados.');
+  }
+  return h;
 }
 
 function rsSecAcuracidade(D) {
-  const a = D.acu, av = a.avaliados;
-  if (!av.length) return '<p class="nota">Nenhum item com inventário físico lançado até a data de referência. A acuracidade só é calculada quando há inventário físico (Consumo físico › inventário) para comparar com o consumo virtual.</p>';
-  const media = soma0(av, i => i.inv.acuracidade || 0) / av.length;
-  const perda = soma0(av, i => Math.max(0, i.inv.perda_real || 0));
-  const fr = i => { const s = rsNorm(i.inv.status); return s === 'CONFORME' ? 'vd' : s === 'ATENCAO' ? 'am' : s === 'CRITICO' ? 'vm' : 'nd'; };
-  const linha = i => `<tr><td><b>${esc(i.tag)}</b></td><td>${esc(i.produto)}</td><td class="n">${nf(i.plan)}</td><td class="n">${nf(i.chegou)}</td><td class="n">${nf(i.inv.consumo_virtual)}</td><td class="n">${nf(i.inv.consumo_fisico)}</td><td class="n">${nf(i.inv.estoque_virtual_atual)}</td><td class="n">${nf(i.inv.estoque_fisico)}</td><td class="n ${i.inv.perda_real < 0 ? 'neg' : ''}">${nf(i.inv.perda_real)}</td><td class="n">${nf((i.inv.taxa_perda || 0) * 100, 1)}%</td><td class="n"><b>${nf(i.inv.acuracidade * 100, 1)}%</b></td><td>${rsFr(fr(i), i.inv.status)}</td><td class="sub">${esc(i.inv.acao || '')}</td></tr>`;
-  const cab = ['TAG', 'Produto', 'n:Planejado', 'n:Chegou', 'n:Consumo virtual', 'n:Consumo físico', 'n:Estoque virtual', 'n:Estoque físico', 'n:Perda real', 'n:% perda', 'n:Acuracidade', 'Status', 'Ação'];
-  const porProd = new Map(); av.forEach(i => { const o = porProd.get(i.produto) || { n: 0, s: 0, crit: 0 }; o.n++; o.s += i.inv.acuracidade || 0; if (rsNorm(i.inv.status) === 'CRITICO') o.crit++; porProd.set(i.produto, o); });
-  const linhasProd = [...porProd.entries()].map(([k, o]) => ({ k, n: o.n, m: o.s / o.n, crit: o.crit })).sort((x, y) => x.m - y.m).slice(0, 15).map(o => `<tr><td>${esc(o.k)}</td><td class="n">${nf(o.n)}</td><td class="n">${nf(o.m * 100, 1)}%</td><td class="n">${nf(o.crit)}</td></tr>`);
-  return `<div class="cards"><div class="card az"><div class="rot">Itens avaliados</div><div class="val">${nf(av.length)}</div><div class="sub">com inventário físico lançado</div></div>
-    <div class="card ${media >= .98 ? 'vd' : media >= .95 ? 'am' : 'vm'}"><div class="rot">Acuracidade média</div><div class="val">${nf(media * 100, 1)}%</div><div class="sub">meta ≥ 98%</div></div>
-    <div class="card vd"><div class="rot">Conformes</div><div class="val">${nf(a.conformes.length)}</div><div class="sub">≥ 98%</div></div>
-    <div class="card am"><div class="rot">Atenção</div><div class="val">${nf(a.atencao.length)}</div><div class="sub">95% a 98%</div></div>
-    <div class="card vm"><div class="rot">Críticos</div><div class="val">${nf(a.criticos.length)}</div><div class="sub">&lt; 95%</div></div>
-    <div class="card nd"><div class="rot">Perda real acumulada</div><div class="val">${nf(perda)}</div><div class="sub">unidades (soma das perdas positivas)</div></div></div>
-    <p>Acuracidade = quanto o estoque físico contado confere com o estoque virtual (recebido − consumo pelas regras de baixa). Consumo virtual é calculado pela produção lançada; consumo físico, pelas retiradas lançadas em Consumo físico.</p>
-    <h3>Itens críticos e em atenção (pior acuracidade primeiro)</h3>${rsTabela(cab, [...a.criticos, ...a.atencao].map(linha), 'Nenhum item crítico ou em atenção.')}
-    <h3>Acuracidade média por produto (15 menores)</h3>${rsTabela(['Produto', 'n:Itens avaliados', 'n:Acuracidade média', 'n:Críticos'], linhasProd)}
-    <h3>Itens conformes</h3>${rsTabela(cab, a.conformes.map(linha), 'Nenhum item conforme.')}`;
+  const av=D.acu.avaliados;
+  if(!av.length)return '<p class="nota">Sem contagem física registrada para comparar. Registre o inventário para apurar a acuracidade.</p>';
+  const media=soma0(av,i=>Number(i.inv.acuracidade)||0)/av.length;
+  const divergentes=av.filter(i=>Math.abs((Number(i.inv.estoque_fisico)||0)-(Number(i.inv.estoque_virtual_atual)||0))>1e-9||rsNorm(i.inv.status)!=='CONFORME')
+    .sort((a,b)=>(a.inv.acuracidade||0)-(b.inv.acuracidade||0));
+  return `<div class="cards"><div class="card az"><div class="rot">Itens contados</div><div class="val">${nf(av.length)}</div></div>
+    <div class="card ${media>=.98?'vd':media>=.95?'am':'vm'}"><div class="rot">Acuracidade média</div><div class="val">${rsPct(media)}</div></div>
+    <div class="card ${divergentes.length?'am':'vd'}"><div class="rot">Para conferir</div><div class="val">${nf(divergentes.length)}</div><div class="sub">${nf(av.length-divergentes.length)} sem divergência</div></div></div>
+    <p class="nota">Apenas divergências abaixo. Diferença = contado menos virtual. Verde ≥ 98%; amarelo de 95% a menos de 98%; vermelho abaixo de 95%.</p>`+
+    rsTabela(['TAG · item','n:Virtual','n:Contado','n:Diferença','n:Acuracidade','Conferência'],
+      divergentes.map(i=>{const v=Number(i.inv.estoque_virtual_atual)||0,f=Number(i.inv.estoque_fisico)||0,a=Number(i.inv.acuracidade)||0;
+        return `<tr><td><b>${esc(i.tag)}</b> · ${esc(i.produto)}</td><td class="n">${nf(v)}</td><td class="n">${nf(f)}</td><td class="n ${f-v<0?'neg':''}">${nf(f-v)}</td><td class="n">${rsFr(a>=.98?'vd':a>=.95?'am':'vm',rsPct(a))}</td><td>${esc(i.inv.acao||'Conferir contagem e lançamentos')}</td></tr>`;}),'Nenhuma divergência entre o estoque contado e o virtual.');
 }
 
+function rsRetiradas(D) {
+  const cf=estConsumoComCadastros(),datas=consSemanasDatas(cf),map=new Map(),itens=new Map(D.itens.map(i=>[matChaveTag(i.tag),i]));
+  const empresas=typeof relConsEmpresas==='function'?relConsEmpresas():cf.empresas||[];
+  for(const m of cf.itens||[]){
+    const item=itens.get(matChaveTag(m.tag));if(!item)continue;
+    for(const [s,val] of Object.entries(m.consumo_semanas||{})){
+      const dt=datas.get(s);if(dt&&dt.data>D.ref)continue;
+      for(const emp of empresas){
+        const q=Number(val&&val[emp]);if(!(q>0))continue;
+        const k=item.tag+'|'+emp,o=map.get(k)||{tag:item.tag,nome:item.material||item.produto,empresa:emp,qtd:0,semData:false};
+        o.qtd+=q;if(!dt)o.semData=true;map.set(k,o);
+      }
+    }
+  }
+  return [...map.values()].sort((a,b)=>b.qtd-a.qtd||a.tag.localeCompare(b.tag)).slice(0,5);
+}
 function rsSecUso(D) {
-  const comCons = D.itens.filter(i => i.consumo > 0);
-  if (!comCons.length) return '<p class="nota">Ainda não há consumo lançado nem calculado pelas regras de baixa.</p>';
-  const estr = comCons.filter(i => i.tipo !== 'FIXADOR'), fixs = comCons.filter(i => i.tipo === 'FIXADOR');
-  const totKg = soma0(estr, i => i.kgCons) || 0, totQtdFix = soma0(fixs, i => i.consumo) || 0;
-  const linha = (i, ref, usaPeso) => `<tr><td><b>${esc(i.tag)}</b></td><td>${esc(i.produto)}<div class="nota">${esc(i.material)}</div></td><td>${esc(i.etapa)}</td><td class="n"><b>${nf(i.consumo)}</b></td><td class="n">${i.kgCons ? nf(i.kgCons / 1000, 2) : '—'}</td><td class="n">${i.plan ? nf(i.consumo / i.plan * 100, 0) + '%' : '—'}</td><td class="n">${ref ? nf((usaPeso ? i.kgCons : i.consumo) / ref * 100, 1) + '%' : '—'}</td><td>${i.consFisico > 0 ? 'físico' : 'virtual'}</td></tr>`;
-  const cab = ['#', 'TAG', 'Produto / material', 'Etapa', 'n:Consumo (un)', 'n:Peso (t)', 'n:% do planejado', 'n:% do total', 'Origem do consumo'];
-  const rank = (lista, ref, usaPeso) => lista.map((i, k) => `<tr><td class="c">${k + 1}</td>${linha(i, ref, usaPeso).slice(4)}`);
-  const topE = [...estr].sort((a, b) => (b.kgCons || 0) - (a.kgCons || 0) || b.consumo - a.consumo).slice(0, 20);
-  const topF = [...fixs].sort((a, b) => b.consumo - a.consumo).slice(0, 20);
-  // curva ABC pelo peso consumido da estrutura
-  let acum = 0; const abc = [...estr].filter(i => i.kgCons).sort((a, b) => b.kgCons - a.kgCons).map(i => { acum += i.kgCons; return { ...i, acum: acum / (totKg || 1) }; });
-  const cls = x => (x.acum <= .8 ? 'A' : x.acum <= .95 ? 'B' : 'C');
-  const nA = abc.filter(x => cls(x) === 'A').length, nB = abc.filter(x => cls(x) === 'B').length, nC = abc.filter(x => cls(x) === 'C').length;
-  const porProd = new Map(); comCons.forEach(i => { const o = porProd.get(i.produto) || { n: 0, un: 0, kg: 0 }; o.n++; o.un += i.consumo; o.kg += i.kgCons || 0; porProd.set(i.produto, o); });
-  const linhasProd = [...porProd.entries()].sort((a, b) => b[1].kg - a[1].kg || b[1].un - a[1].un).slice(0, 20).map(([k, o]) => `<tr><td>${esc(k)}</td><td class="n">${nf(o.n)}</td><td class="n">${nf(o.un)}</td><td class="n">${o.kg ? nf(o.kg / 1000, 2) : '—'}</td></tr>`);
-  const cf = estConsumoComCadastros(), empr = (typeof relConsEmpresas === 'function' ? relConsEmpresas() : cf.empresas || []);
-  const datas = consSemanasDatas(cf), per = consSemanasPeriodos(cf);
-  const mapPeso = new Map(D.itens.map(i => [matChaveTag(i.tag), i.pu]));
-  const semanas = (cf.semanas || []).map(s => { let itensN = 0, qtd = 0, kg = 0; (cf.itens || []).forEach(m => { const d = m.consumo_semanas && m.consumo_semanas[s]; if (!d) return; const q = soma0(empr, e => Number(d[e]) || 0); if (q > 0) { itensN++; qtd += q; const pu = mapPeso.get(matChaveTag(m.tag)); if (pu) kg += q * pu; } }); const p = per[s]; const dd = datas.get(s);
-    return { s, itensN, qtd, kg, ini: p && p.ini ? p.ini : (dd ? dd.bruta : null), fim: p && p.fim ? p.fim : null }; }).filter(x => x.qtd > 0);
-  return `<p>Uso = retirada física lançada em Consumo físico; quando não há retirada, vale o consumo virtual calculado pelas regras de baixa. Estrutura é ordenada pelo peso consumido e fixadores pela quantidade (unidades diferentes não se somam).</p>
-    <div class="cards"><div class="card az"><div class="rot">Itens com consumo</div><div class="val">${nf(comCons.length)}</div><div class="sub">${nf(estr.length)} de estrutura · ${nf(fixs.length)} fixadores</div></div>
-    <div class="card nd"><div class="rot">Peso de estrutura consumido</div><div class="val">${rsT(totKg)}</div><div class="sub">${totKg && D.kgPlanEstr ? rsPct(totKg / D.kgPlanEstr, 0) + ' do planejado' : 'itens com peso cadastrado'}</div></div>
-    <div class="card nd"><div class="rot">Fixadores consumidos</div><div class="val">${nf(totQtdFix)}</div><div class="sub">unidades</div></div>
-    <div class="card nd"><div class="rot">Curva ABC (peso)</div><div class="val">A ${nf(nA)} · B ${nf(nB)} · C ${nf(nC)}</div><div class="sub">A = 80% do peso · B = até 95%</div></div></div>
-    <h3>Estrutura — 20 itens de maior uso (por peso consumido)</h3>${rsTabela(cab, rank(topE, totKg, true))}
-    <h3>Fixadores — 20 itens de maior uso (por quantidade)</h3>${rsTabela(cab, rank(topF, totQtdFix, false))}
-    <h3>Uso por família de produto (20 maiores)</h3>${rsTabela(['Produto', 'n:Itens', 'n:Consumo (un)', 'n:Peso (t)'], linhasProd)}
-    ${semanas.length ? `<h3>Retiradas por semana (Consumo físico)</h3>${rsTabela(['Semana', 'Período', 'n:Itens retirados', 'n:Quantidade', 'n:Peso (t)'], semanas.map(x => `<tr><td>${esc(x.s)}</td><td>${x.ini ? fdA(x.ini) + (x.fim && x.fim !== x.ini ? ' a ' + fdA(x.fim) : '') : '—'}</td><td class="n">${nf(x.itensN)}</td><td class="n">${nf(x.qtd)}</td><td class="n">${x.kg ? nf(x.kg / 1000, 2) : '—'}</td></tr>`))}` : ''}`;
+  const usados=D.itens.filter(i=>i.consumo>0),rank=lista=>lista.sort((a,b)=>b.consumo-a.consumo||a.tag.localeCompare(b.tag)).slice(0,5);
+  const tabela=lista=>rsTabela(['#','TAG','Item','n:Utilizado','Origem'],rank(lista).map((i,k)=>`<tr><td>${k+1}</td><td><b>${esc(i.tag)}</b></td><td>${esc(i.material||i.produto)}</td><td class="n"><b>${nf(i.consumo)}</b></td><td>${i.consFisico>0?'Retirada física':'Baixa pela produção'}</td></tr>`),'Sem uso registrado.');
+  const ret=rsRetiradas(D);
+  return '<p class="nota">Cinco maiores quantidades acumuladas em cada grupo. Usa a retirada física; sem retirada, a baixa calculada pela produção. O painel de responsáveis considera apenas retiradas físicas registradas.</p>'+
+    '<div class="rs-curto"><h3>5 materiais mais utilizados — estrutura, montagem e pré-montagem</h3>'+tabela(usados.filter(i=>i.tipo!=='FIXADOR'))+'</div>'+
+    '<div class="rs-curto"><h3>5 fixadores mais utilizados</h3>'+tabela(usados.filter(i=>i.tipo==='FIXADOR'))+'</div>'+
+    '<h3>Itens mais retirados e por quem</h3>'+rsTabela(['TAG','Item','Empresa que retirou','Pessoa','n:Retirado'],
+      ret.map(i=>`<tr><td><b>${esc(i.tag)}</b></td><td>${esc(i.nome)}</td><td>${esc(i.empresa)}</td><td>Não registrada</td><td class="n">${nf(i.qtd)}${i.semData?'*':''}</td></tr>`),'Nenhuma retirada com empresa identificada.')+
+    '<p class="nota">Pessoa: o histórico do Consumo físico registra a empresa, sem identificar quem retirou. * Inclui semana sem data; confirme o período no cadastro.</p>';
 }
 
-function rsSecCapacidade(D) {
-  const servs = D.cap;
-  if (!servs.length) return '<p class="nota">As regras de baixa desta obra não ligam materiais a serviços (nada a calcular). A cobertura por consumo médio está no quadro abaixo.</p>' + rsCobTabela(D);
-  const blocos = servs.map(s => {
-    const lin = s.linhas.map(l => `<tr><td><b>${esc(l.codigo)}</b></td><td>${esc(l.descricao)}</td><td class="n">${l.pu ? nf(l.pu, l.pu % 1 ? 2 : 0) : '—'}</td><td class="n">${nf(l.saldoV)}</td><td class="n">${nf(l.saldoR)}${l.inventarioFisico ? '' : '<span class="nota"> (calc.)</span>'}</td><td class="n">${l.capV == null ? '—' : nf(l.capV)}</td><td class="n">${l.capR == null ? '—' : nf(l.capR)}</td><td class="n"><b>${l.cap == null ? '—' : nf(l.cap)}</b></td><td>${rsFr(l.nivel === 'verde' ? 'vd' : l.nivel, l.status)}</td></tr>`);
-    return `<h3>${esc(s.nome)} — pode produzir ${s.possivel == null ? '—' : nf(s.possivel)} unidade(s)${s.gargalo ? ` · limitante ${esc(s.gargalo.codigo)}` : ''}</h3>${s.descricao ? `<p class="nota">${esc(s.descricao)}</p>` : ''}
-      ${rsTabela(['TAG', 'Descrição', 'n:Por unidade', 'n:Saldo virtual', 'n:Saldo físico', 'n:Capacidade virtual', 'n:Capacidade física', 'n:Capacidade', 'Situação'], lin)}`;
-  }).join('');
-  return `<p>Capacidade de um item = quantas unidades do serviço o saldo atual sustenta (saldo ÷ consumo por unidade da regra de baixa); vale o menor entre o saldo virtual (recebido − consumo calculado) e o saldo físico (último inventário lançado, ou o calculado pelas retiradas). A capacidade do serviço é a do item limitante (gargalo). Atenção até ${RS_CAP_ATENCAO} unidades; crítico quando o saldo não cobre nem 1 unidade.</p>
-    <div class="cards">${servs.map(s => `<div class="card ${!s.gargalo ? 'nd' : s.gargalo.nivel === 'verde' ? 'vd' : s.gargalo.nivel}"><div class="rot">Posso produzir — ${esc(s.nome)}</div><div class="val">${s.possivel == null ? '—' : nf(s.possivel)}</div><div class="sub">${s.gargalo ? 'limitado por ' + esc(s.gargalo.codigo) : 'sem regra'} · ${nf(s.criticos)} críticos · ${nf(s.atencao)} atenção</div></div>`).join('')}</div>
-    ${blocos}${rsCobTabela(D)}`;
+
+function rsLocalCapacidade(texto) {
+  const t=rsNorm(texto);
+  if(t.includes('ECLUSA'))return 'Eclusa';
+  if(t.includes('PORTARIA'))return 'Portaria';
+  if(t.includes('GALPAO')||/\bFASE [12]\b/.test(t))return 'Galpão principal';
+  return '';
 }
+
+function rsJoistsCatalogoLocal(local) {
+  const pre=t=>/PRE[ -]?MONTAGEM/.test(rsNorm(t)),joist=t=>/JOIST/.test(rsNorm(t));
+  const doLocal=x=>rsLocalCapacidade((x.frente||'')+' '+(x.servico||x.atividade||x.nome||'')+' '+(x.item_desc||''))===local;
+  let clientes=[];
+  try{if(typeof clienteComFontes==='function')clientes=(M.cliente||[]).map(clienteComFontes).filter(x=>x.qtd>0&&doLocal(x)&&(!x.unidade||/^(UN|UND|UNIDADE|UNIDADES)$/i.test(x.unidade)));}
+  catch(e){console.warn('Suprimentos: quantidade de joists do catálogo',e);}
+  const preClientes=clientes.filter(x=>pre(x.servico));
+  if(preClientes.length)return {qtd:soma0(preClientes,x=>x.qtd),origem:'Catálogo / produção'};
+  const joists=clientes.filter(x=>joist(x.servico)&&!/VIGA|SUPORTE/.test(rsNorm(x.servico)));
+  if(joists.length)return {qtd:soma0(joists,x=>x.qtd),origem:'Catálogo / produção'};
+  if(typeof bmTab==='function'){
+    const ats=bmTab('bm_atividades').filter(a=>doLocal(a)&&pre(a.atividade)&&joist(a.atividade)&&/^(UN|UND|UNIDADE|UNIDADES)$/i.test(a.unidade||''));
+    if(ats.length)return {qtd:soma0(ats,a=>a.qtd),origem:'Catálogo / produção'};
+  }
+  return {qtd:0,origem:'IFC'};
+}
+
+function rsKitPeca(p,regras) {
+  const nome=rsNorm(p.nome),tag=rsNorm(p.tag);
+  const defs=regras.consumo_por_servico||{};
+  for(const def of Object.values(defs)){
+    if(!def||typeof def!=='object')continue;
+    const colecoes=[def.por_peca,...Object.values(def.por_etapa||{})].filter(Boolean);
+    for(const c of colecoes)for(const [tipo,itens] of Object.entries(c)){
+      if(rsNorm(tipo)===nome&&Array.isArray(itens)&&itens.length)
+        return itens.map(i=>({tag:matChaveTag(i.codigo),q:Number(i.quantidade)||0})).filter(i=>i.q>0);
+    }
+  }
+  const crit=Object.values(regras.criterio_por_letra||{}).find(c=>rsNorm(c.viga)===tag);
+  if(crit){
+    const ev=(regras.eventos||[]).find(e=>e.codigo===crit.evento_viga);
+    if(ev&&ev.baixa&&ev.baixa.length)return ev.baixa.map(i=>({tag:matChaveTag(i.codigo),q:Number(i.quantidade)||0})).filter(i=>i.q>0);
+  }
+  // Só composição exata. Não usa rateio médio de parafusos como confirmação de montagem.
+  return null;
+}
+function rsSaldoCapacidade(i) {
+  const virtual=Number(i.saldo)||0, fisico=i.inv&&typeof ultimoInventarioFisicoItem==='function'?ultimoInventarioFisicoItem(i.inv):null;
+  return Math.max(0,Math.min(virtual,fisico?Number(fisico.valor)||0:Number(i.saldoFisico)||0));
+}
+function rsCapacidadeLocais(D,fonte) {
+  const pecas=(fonte.pecas||[]).filter(p=>!/(PARAF|PORCA|ARRUELA|CHUMBADOR|FIXADOR)/.test(rsNorm(p.nome)));
+  
+  const estoque=()=>new Map(D.itensTodos.map(i=>[matChaveTag(i.tag),rsSaldoCapacidade(i)]));
+  const rows=[];
+  for(const local of ['Eclusa','Portaria','Galpão principal']){
+    const locais=pecas.filter(p=>rsLocalCapacidade(p.fase+' '+p.grupo+' '+p.atividade)===local);
+    for(const etapa of ['Pré-montagem','Montagem']){
+      const pre=etapa==='Pré-montagem';
+      const todos=pre?locais.filter(p=>(/JOIST/.test(rsNorm(p.nome))&&!/SUPORTE/.test(rsNorm(p.nome)))||/PRE.?MONTAGEM/.test(rsNorm(p.atividade))):locais;
+      const demanda=pre&&!todos.length?rsJoistsCatalogoLocal(local):{qtd:todos.length,origem:'IFC'}, total=demanda.qtd;
+      const feitos=pre?soma0((M.empresas||[]),e=>soma0((e.servicos||[]).filter(s=>/PRE.?MONTAGEM/.test(rsNorm(s.nome))&&rsLocalCapacidade(s.frente+' '+s.nome)===local),s=>typeof producaoServicoValor==='function'?producaoServicoValor(e,s,'0000-01-01',D.ref):0)):todos.filter(p=>p.status>=4).length;
+      const pendentes=pre?Math.max(0,total-feitos):todos.filter(p=>p.status<4).length;
+      const disp=estoque(),faltas=new Map();let possivel=0,semRegra=0,prontas=0;
+      if(pre){
+        const def=(D.regras.consumo_por_servico||{}).PREMONTAGEM;
+        const kit=def&&Array.isArray(def.itens)?def.itens.map(i=>({tag:matChaveTag(i.codigo),q:Number(i.por_unidade)||0})).filter(i=>i.q>0):[];
+        if(total&&kit.length){
+          possivel=Math.min(pendentes,...kit.map(i=>Math.floor((disp.get(i.tag)||0)/i.q)));
+          for(const i of kit){const falta=Math.max(0,pendentes*i.q-(disp.get(i.tag)||0));if(falta>0)faltas.set(i.tag,falta);}
+        }else if(pendentes)semRegra=pendentes;
+      }else{
+        const pend=todos.filter(p=>p.status<4).sort((a,b)=>b.pos.localeCompare(a.pos,'pt',{numeric:true})||a.guid.localeCompare(b.guid));
+        for(const p of pend){
+          if(p.status!==3){faltas.set(p.tag,(faltas.get(p.tag)||0)+1);continue;}
+          prontas++;
+          const kit=rsKitPeca(p,D.regras);
+          if(!kit){semRegra++;continue;}
+          const falta=kit.filter(k=>(disp.get(k.tag)||0)<k.q);
+          if(falta.length){falta.forEach(k=>faltas.set(k.tag,(faltas.get(k.tag)||0)+Math.max(0,k.q-(disp.get(k.tag)||0))));continue;}
+          possivel++;kit.forEach(k=>disp.set(k.tag,(disp.get(k.tag)||0)-k.q));
+        }
+      }
+      const semIfc=!total||!locais.length,afetada=faltas.size>0,nivel=semIfc||semRegra&&possivel===0?'nd':afetada?(possivel>0?'am':'vm'):'vd';
+      rows.push({local,etapa,total,origem:demanda.origem,semIfc,pendentes,prontas,possivel:semIfc||semRegra&&possivel===0?null:possivel,semRegra,faltas:[...faltas.keys()],nivel,afetada});
+    }
+  }
+  return {rows,semLocal:pecas.filter(p=>!rsLocalCapacidade(p.fase+' '+p.grupo+' '+p.atividade)).length};
+}
+function rsSecCapacidade(D) {
+  const fonte=D.ifc||{pecas:[],modelos:[],avisos:['Leitura do IFC indisponível.']},calc=rsCapacidadeLocais(D,fonte);
+  const frentes=calc.rows.filter(r=>r.afetada&&!r.semIfc);
+  const rot=r=>r.nivel==='vm'?'SEM MATERIAL':r.nivel==='am'?'ATENÇÃO':r.nivel==='vd'?'ATENDIDA':'VÍNCULO PENDENTE';
+  let h='<p class="nota">Capacidade por material, em conjuntos/peças. Pré-montagem de joists: quantidade do catálogo/produção quando o IFC só contém os suportes. Usa remessas recebidas e apontamentos reais; peças içadas ou torqueadas não entram novamente na demanda de montagem. Pré-montagem usa os componentes da composição cadastrada. Cada frente é uma alternativa sobre o estoque compartilhado: não some as capacidades entre locais.</p>';
+  h+='<h3>Frentes afetadas pela falta de material</h3>'+rsTabela(['Local','Etapa','Farol','Materiais a verificar'],
+    frentes.map(r=>`<tr><td><b>${esc(r.local)}</b></td><td>${esc(r.etapa)}</td><td>${rsFr(r.nivel,rot(r))}</td><td>${esc(r.faltas.slice(0,5).join(', '))}${r.faltas.length>5?' e mais '+(r.faltas.length-5):''}</td></tr>`),'Nenhuma falta identificada nas frentes que possuem vínculo IFC e composição.');
+  h+='<h3>Capacidade de pré-montagem e montagem por local</h3>'+rsTabela(['Local','Etapa','n:Previsto','Origem','n:Pendente','n:Capacidade agora','Leitura'],
+    calc.rows.map(r=>`<tr><td><b>${esc(r.local)}</b></td><td>${esc(r.etapa)}</td><td class="n">${r.total?nf(r.total):'—'}</td><td>${esc(r.origem)}</td><td class="n">${r.total?nf(r.pendentes):'—'}</td><td class="n"><b>${r.possivel===null?'—':nf(r.possivel)}</b></td><td>${rsFr(r.nivel,rot(r))}${r.semIfc?'<span class="nota"> Sem local/unidade IFC vinculada.</span>':r.semRegra?'<span class="nota"> '+nf(r.semRegra)+' peça(s) com fixação/composição a vincular; fora da capacidade confirmada.</span>':''}</td></tr>`));
+  if(calc.semLocal)h+='<p class="nota">'+nf(calc.semLocal)+' peça(s) sem local reconhecido no IFC/grupo. Não foram atribuídas automaticamente a Eclusa, Portaria ou Galpão.</p>';
+  h+='<div class="rs-curto"><h3>IFC — materiais na obra</h3><p class="nota">Modelo completo: azul = no canteiro; verde = içado/torqueado; cinza = sem chegada na obra. A imagem é a posição real na referência do relatório, sem previsão simulada.</p>';
+  for(const m of fonte.modelos||[])h+='<figure class="rs-ifc"><figcaption>'+esc(m.nome)+'</figcaption>'+(m.imagem?'<img src="'+m.imagem+'" alt="Modelo IFC com a situação dos materiais na obra">':'<p class="nota">Imagem indisponível; consulte o Modelo 3D da obra.</p>')+'</figure>';
+  h+='</div>';
+  if(fonte.avisos&&fonte.avisos.length)h+='<p class="aviso">'+fonte.avisos.map(esc).join('<br>')+'</p>';
+  return h;
+}
+
 function rsCobTabela(D) {
   const cob = D.cob;
   if (!cob.length) return '';
@@ -431,6 +492,7 @@ async function rsDados(filtro) {
 }
 async function rsHtml(f) {
   f = f || rsFiltroPadrao();
+  f = {...f, secoes:f.secoes||{}, visoes:f.versao===2?f.visoes:{geral:true,local:true,fixadores:true}};
   const filtro = { locais: f.locais && f.locais.length ? new Set(f.locais.map(rsNorm)) : null, tipo: f.tipo || 'todos' };
   const D = await rsDados(filtro);
   if (typeof D.cap === 'string') D.cap = [];   // rsTry devolveu aviso em HTML
@@ -438,38 +500,36 @@ async function rsHtml(f) {
   await tplLogosCarregar();
   const sec = (t, h) => `<h2>${t}</h2>${h}`;
   const quer = k => f.secoes[k] !== false;
+  if (quer('capacidade')) D.ifc = typeof m3dSuprimentosFonte === 'function' ? await m3dSuprimentosFonte(D.ref) : {pecas:[],modelos:[],avisos:['O leitor do Modelo 3D não está disponível. Atualize a página.']};
   const opc = { visoes: f.visoes, agrupar: f.agrupar || 'etapa' };
   const filtrado = !!(filtro.locais || filtro.tipo !== 'todos');
   const textoFiltro = [filtro.locais ? `Local: ${[...f.locais].sort((a, b) => a.localeCompare(b, 'pt')).join(', ')}` : 'Todos os locais', filtro.tipo === 'estrutura' ? 'Só estrutura' : filtro.tipo === 'fixador' ? 'Só fixadores' : 'Estrutura e fixadores'].join(' · ');
-  const avisoFiltro = filtrado ? `<p class="nota"><b>Filtros aplicados:</b> ${esc(textoFiltro)}. Valem para os itens (resumo, planejado × chegou, acuracidade, maior uso e cobertura). ${quer('remessas') || quer('logistica') ? 'As remessas e a logística mostram todas as remessas da obra; a capacidade por serviço usa todos os itens (um serviço depende de itens de vários locais).' : 'A capacidade por serviço usa todos os itens (um serviço depende de itens de vários locais).'}</p>` : '';
+  const avisoFiltro = filtrado ? `<p class="nota"><b>Filtros aplicados:</b> ${esc(textoFiltro)}. Valem para os itens (resumo, planejado × chegou, acuracidade, maior uso). ${quer('remessas') || quer('logistica') ? 'As remessas e a logística mostram todas as remessas da obra; a capacidade por local usa todos os itens (um serviço depende de itens de vários locais).' : 'A capacidade por serviço usa todos os itens (um serviço depende de itens de vários locais).'}</p>` : '';
   const partes = [
-    ['resumo', () => sec('Resumo executivo', rsTry('resumo', () => rsSecResumo(D)))],
     ['remessas', () => sec('1. Remessas — datas e faróis de prazo', rsTry('remessas', () => rsSecRemessas(D)))],
     ['logistica', () => sec('2. Logística — trânsito, pontualidade, recebimento e programação', rsTry('logística', () => rsSecLogistica(D)))],
-    ['planejado', () => sec('3. Planejado × chegou × falta chegar', rsTry('planejado', () => rsSecPlanejado(D, opc)))],
+    ['planejado', () => sec('3. Planejados', rsTry('planejado', () => rsSecPlanejado(D, opc)))],
     ['acuracidade', () => sec('4. Acuracidade dos itens', rsTry('acuracidade', () => rsSecAcuracidade(D)))],
     ['uso', () => sec('5. Maior uso de itens', rsTry('uso', () => rsSecUso(D)))],
-    ['capacidade', () => sec('6. Capacidade de produção e cobertura de cada item', rsTry('capacidade', () => rsSecCapacidade(D)))],
+    ['capacidade', () => sec('6. Capacidade de produção', rsTry('capacidade', () => rsSecCapacidade(D)))],
     ['impactos', () => sec('7. Impactos causados pelo setor de Suprimentos', rsTry('impactos', () => rsSecImpactos(D)))],
-    ['notas', () => sec('Notas e critérios', rsNotas(D))],
   ].filter(([k]) => quer(k)).map(([, fn]) => fn());
   const soItem = quer('planejado') && partes.length === 1;
   const corpo = avisoFiltro + partes.join('');
-  return tplDocumento({ titulo: 'Relatório geral de Suprimentos', subtitulo: `${soItem ? 'Item a item · ' : ''}${filtrado ? textoFiltro + ' · ' : ''}posição em ${fdA(D.ref)} (data de referência)`, meta: soItem ? 'Planejado × chegou × falta chegar, item a item' : 'Remessas e faróis de prazo · logística · planejado × chegou × falta · acuracidade · maior uso · capacidade · impactos de Suprimentos', corpo, css: RS_CSS });
+  return tplDocumento({ titulo: 'Relatório geral de Suprimentos', subtitulo: `${soItem ? 'Planejados · ' : ''}${filtrado ? textoFiltro + ' · ' : ''}posição em ${fdA(D.ref)} (data de referência)`, meta: soItem ? 'Planejados por local, geral e fixadores' : 'Remessas e faróis de prazo · logística · planejado × chegou × falta · acuracidade · maior uso · capacidade · impactos de Suprimentos', corpo, css: RS_CSS });
 }
 
 // ---------------------------------------------------------------- filtro do relatório geral (o que entra, local e tipo)
-const RS_SECOES = [['resumo', 'Resumo executivo'], ['remessas', '1. Remessas — datas e faróis'], ['logistica', '2. Logística'], ['planejado', '3. Planejado × chegou × falta chegar'], ['acuracidade', '4. Acuracidade'], ['uso', '5. Maior uso de itens'], ['capacidade', '6. Capacidade e cobertura'], ['impactos', '7. Impactos de Suprimentos'], ['notas', 'Notas e critérios']];
-const RS_VISOES = [['total', 'Total'], ['tipo', 'Por tipo'], ['etapa', 'Por etapa'], ['produto', 'Por produto'], ['local', 'Por local'], ['item', 'Item a item']];
+
+const RS_SECOES = [['remessas','1. Remessas'],['logistica','2. Logística'],['planejado','3. Planejados'],['acuracidade','4. Acuracidade'],['uso','5. Maior uso'],['capacidade','6. Capacidade de produção'],['impactos','7. Impactos']];
+const RS_VISOES = [['geral','Geral'],['local','Por local'],['fixadores','Todos os fixadores']];
 function rsFiltroPadrao() {
-  const base = { secoes: {}, visoes: { total: true, tipo: true, etapa: true, produto: true, local: true, item: true }, agrupar: 'etapa', locais: null, tipo: 'todos' };
+  const base={versao:2,secoes:{},visoes:{geral:true,local:true,fixadores:true},locais:null,tipo:'todos'};
   try {
-    const salvo = JSON.parse(localStorage.getItem('rsFiltro') || 'null');
-    if (salvo && typeof salvo === 'object') {
-      const vi = salvo.visoes || (salvo.resumos !== undefined ? { total: salvo.resumos, tipo: salvo.resumos, etapa: salvo.resumos, produto: salvo.resumos, local: salvo.resumos, item: salvo.item !== false } : base.visoes);   // escolha salva na versão anterior
-      return { ...base, ...salvo, visoes: { ...base.visoes, ...vi }, secoes: { ...(salvo.secoes || {}) } };
-    }
-  } catch (e) { /* sem filtro salvo */ }
+    const s=JSON.parse(localStorage.getItem('rsFiltro')||'null');
+    if(s&&s.versao===2)return {...base,...s,secoes:{...(s.secoes||{})},visoes:{...base.visoes,...s.visoes}};
+    if(s)return {...base,locais:s.locais||null,tipo:s.tipo||'todos'};
+  }catch(e){}
   return base;
 }
 // locais agrupados sem diferenciar maiúsculas/acentos ("galpão" e "Galpão" são o mesmo local); o rótulo é a grafia mais usada
@@ -488,17 +548,16 @@ function rsFiltroAbrir() {
   const salvos = f.locais ? new Set(f.locais.map(rsNorm)) : null, marcado = l => !salvos || salvos.has(rsNorm(l));
   dlg.querySelector('form').innerHTML = `<div class="bloco-cab"><h2>Relatório geral de Suprimentos — o que entra</h2></div>
     <div class="rs-filtro">
+
       <fieldset><legend>Atalhos</legend>
-        <button type="button" class="btn" data-rs-atalho="item-galpao">Só item a item do galpão</button>
-        <button type="button" class="btn" data-rs-atalho="item">Só item a item (todos os locais)</button>
-        <button type="button" class="btn" data-rs-atalho="produto">Só por produto</button>
-        <button type="button" class="btn" data-rs-atalho="etapa">Só por etapa</button>
-        <button type="button" class="btn" data-rs-atalho="local">Só por local</button>
-        <button type="button" class="btn" data-rs-atalho="tudo">Relatório completo</button></fieldset>
+        <button type="button" class="btn" data-rs-atalho="tudo">Relatório completo</button>
+        <button type="button" class="btn" data-rs-atalho="geral">Planejados — geral</button>
+        <button type="button" class="btn" data-rs-atalho="local">Planejados — por local</button>
+        <button type="button" class="btn" data-rs-atalho="fixadores">Lista de fixadores</button></fieldset>
       <fieldset><legend>Seções do relatório</legend><div class="rs-grade">${RS_SECOES.map(([k, t]) => `<label><input type="checkbox" data-rs-sec="${k}" ${f.secoes[k] === false ? '' : 'checked'}> ${esc(t)}</label>`).join('')}</div>
         <div class="rs-sub"><b>Seção 3 — como mostrar:</b>
           ${RS_VISOES.map(([k, t]) => `<label><input type="checkbox" data-rs-vis="${k}" ${f.visoes[k] === false ? '' : 'checked'}> ${t}</label>`).join('')}</div>
-        <div class="rs-sub"><label>Item a item agrupado por <select id="rsAgrupar">${[['etapa', 'etapa'], ['produto', 'produto'], ['local', 'local'], ['tipo', 'tipo (estrutura/fixador)'], ['nenhum', 'não agrupar']].map(([v, t]) => `<option value="${v}" ${f.agrupar === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div></fieldset>
+</fieldset>
       <fieldset><legend>Tipo de item</legend><label><input type="radio" name="rsTipo" value="todos" ${f.tipo === 'todos' ? 'checked' : ''}> Estrutura e fixadores</label> <label><input type="radio" name="rsTipo" value="estrutura" ${f.tipo === 'estrutura' ? 'checked' : ''}> Só estrutura</label> <label><input type="radio" name="rsTipo" value="fixador" ${f.tipo === 'fixador' ? 'checked' : ''}> Só fixadores</label></fieldset>
       <fieldset><legend>Local <span class="nota">(marque os que quer ver)</span></legend>
         <div class="rs-locais-barra"><button type="button" class="btn" data-rs-loc="todos">Todos</button> <button type="button" class="btn" data-rs-loc="nenhum">Nenhum</button> <button type="button" class="btn" data-rs-loc="galpao">Só galpão</button></div>
@@ -510,7 +569,7 @@ function rsFiltroAbrir() {
 function rsFiltroLer(dlg) {
   const secoes = {}; dlg.querySelectorAll('[data-rs-sec]').forEach(c => { secoes[c.dataset.rsSec] = c.checked; });
   const caixas = [...dlg.querySelectorAll('[data-rs-local]')], marcadas = caixas.filter(c => c.checked).map(c => c.value);
-  return { secoes, visoes: Object.fromEntries([...dlg.querySelectorAll('[data-rs-vis]')].map(c => [c.dataset.rsVis, c.checked])), agrupar: dlg.querySelector('#rsAgrupar').value,
+  return { versao:2, secoes, visoes: Object.fromEntries([...dlg.querySelectorAll('[data-rs-vis]')].map(c => [c.dataset.rsVis, c.checked])), 
     tipo: (dlg.querySelector('input[name=rsTipo]:checked') || {}).value || 'todos', locais: marcadas.length === caixas.length ? null : marcadas, _nenhumLocal: !marcadas.length };
 }
 document.addEventListener('click', e => {
@@ -521,7 +580,7 @@ document.addEventListener('click', e => {
   if (at) {
     const k = at.dataset.rsAtalho, soSec3 = k !== 'tudo';
     dlg.querySelectorAll('[data-rs-sec]').forEach(c => { c.checked = !soSec3 || c.dataset.rsSec === 'planejado'; });
-    const vis = { 'item-galpao': ['item'], item: ['item'], produto: ['produto'], etapa: ['etapa'], local: ['local'] }[k];   // 'tudo' = todas as formas
+    const vis = { geral:['geral'],fixadores:['fixadores'],local:['local'] }[k];   // 'tudo' = todas as formas
     dlg.querySelectorAll('[data-rs-vis]').forEach(c => { c.checked = !vis || vis.includes(c.dataset.rsVis); });
     dlg.querySelectorAll('[data-rs-local]').forEach(c => { c.checked = k === 'item-galpao' ? /galp/i.test(c.value) : (k === 'tudo' || k === 'item' || c.checked); });
     return;
@@ -535,7 +594,7 @@ document.addEventListener('submit', e => {
   const dlg = document.getElementById('dlgRelSup'), f = rsFiltroLer(dlg);
   if (f._nenhumLocal) return toast('Marque pelo menos um local.', true);
   if (!Object.values(f.secoes).some(Boolean)) return toast('Marque pelo menos uma seção.', true);
-  if (f.secoes.planejado && !Object.values(f.visoes).some(Boolean)) return toast('Na seção 3, marque pelo menos uma forma de mostrar (total, por produto, item a item…).', true);
+  if (f.secoes.planejado && !Object.values(f.visoes).some(Boolean)) return toast('Na seção 3, marque Geral, Por local ou Todos os fixadores.', true);
   delete f._nenhumLocal;
   try { localStorage.setItem('rsFiltro', JSON.stringify(f)); } catch (err) { /* sem armazenamento */ }
   dlg.close();

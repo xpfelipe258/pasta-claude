@@ -609,8 +609,8 @@ function m3dPlanos() {   // perto/longe acompanham a distância: evita "serrilha
 }
 
 /** Instâncias de um item selecionável (conjunto = todas as peças dele; peça = só ela). */
-function m3dInstDe(item, fn) {
-  const d = M3.d, rz = d.e.pai[item] < 0;
+function m3dInstDe(item, fn, ctx = M3) {
+  const d = ctx.d, rz = d.e.pai[item] < 0;
   const c = rz ? d.cRz : d.cEl, l = rz ? d.lRz : d.lEl;
   for (let k = c[item]; k < c[item + 1]; k++) fn(l[k]);
 }
@@ -983,9 +983,9 @@ function m3dPesosRaiz() {
   return (d.pesoRz = p);
 }
 /** TAG de carga da peça montável: a marca; peça sem marca no modelo (telha "nd07"…) usa o nome do tipo. */
-function m3dChaveCarga(i) {
-  const m = m3dTxt('marca', i).trim();
-  return (!m || /^nd\d*/i.test(m) ? (m3dTxt('nome', i).trim() || 'PEÇA') : m).toUpperCase();
+function m3dChaveCarga(i, ctx = M3) {
+  const m = m3dTxt('marca', i, ctx).trim();
+  return (!m || /^nd\d*/i.test(m) ? (m3dTxt('nome', i, ctx).trim() || 'PEÇA') : m).toUpperCase();
 }
 function m3dIsoBr(t) {
   t = String(t || '').trim();
@@ -1019,13 +1019,13 @@ function m3dAbaAssinatura() {
   return a.length + '|' + a.reduce((m, x) => Math.max(m, +x.linha || +x.id || 0), 0) + '|' + a.reduce((m, x) => (x.data > m ? x.data : m), '');
 }
 const M3D_SEM_DATA = '2000-01-01';
-async function m3dLerAba() {
-  M3._abaSig = m3dAbaAssinatura();
-  M3.aba = null;
-  const d = M3.d, apts0 = (typeof T !== 'undefined' && T && T.apontamentos) || [];
+async function m3dLerAba(ctx = M3) {
+  ctx._abaSig = m3dAbaAssinatura();
+  ctx.aba = null;
+  const d = ctx.d, apts0 = (typeof T !== 'undefined' && T && T.apontamentos) || [];
   // vigas lidas do banco pelo servidor (não depende do que a tela já carregou) + apontamentos carregados na tela
-  const apts = apts0.map(a => a.data ? a : Object.assign({}, a, { data: M3D_SEM_DATA })).concat((M3.vigasAba || []).map(([k, dt, emp]) => { const [eixo, letra] = k.split('|'); return { tipo: 'VIGA', eixo, letra, data: dt || M3D_SEM_DATA, empresa: emp, _srv: 1 }; }));
-  if (!d || !apts.length || M3.juntos) return;
+  const apts = apts0.map(a => a.data ? a : Object.assign({}, a, { data: M3D_SEM_DATA })).concat((ctx.vigasAba || []).map(([k, dt, emp]) => { const [eixo, letra] = k.split('|'); return { tipo: 'VIGA', eixo, letra, data: dt || M3D_SEM_DATA, empresa: emp, _srv: 1 }; }));
+  if (!d || !apts.length || ctx.juntos) return;
   // apontamento sem data (registros antigos/importados) conta como montado desde sempre, marcado como "sem data"
   const data = new Array(d.n).fill(''), orig = new Array(d.n).fill('');
   const marcar = (i, dia, txt) => { if (!data[i] || dia < data[i]) { data[i] = dia; orig[i] = txt; } };
@@ -1050,12 +1050,12 @@ async function m3dLerAba() {
       const vigasEixo = new Map(), suportes = [], vcEixo = new Map(), contravPecas = [];
       for (let i = 0; i < d.n; i++) {
         if (d.e.pai[i] >= 0 || d.cRz[i + 1] <= d.cRz[i]) continue;
-        const p = m3dPosParse(m3dTxt('pos', i));
+        const p = m3dPosParse(m3dTxt('pos', i, ctx));
         if (!p) continue;
-        const nome = m3dTxt('nome', i).toUpperCase(), fase = m3dTxt('fase', i);
+        const nome = m3dTxt('nome', i, ctx).toUpperCase(), fase = m3dTxt('fase', i, ctx);
         const mm = p.est.map(x => est[x]).filter(x => x !== undefined), meio = mm.length ? (Math.min(...mm) + Math.max(...mm)) / 2 : null;
         // viga de cobertura = marca VCnn do projeto (no IFC 3 das 13 vigas de cada eixo vêm com o nome "CHAPA")
-        if (p.e1 === p.e2 && /^VC\d+$/.test(m3dTxt('marca', i).trim().toUpperCase()) && /^1\.1\.1/.test(fase)) {
+        if (p.e1 === p.e2 && /^VC\d+$/.test(m3dTxt('marca', i, ctx).trim().toUpperCase()) && /^1\.1\.1/.test(fase)) {
           if (!vcEixo.has(p.e1)) vcEixo.set(p.e1, []);
           vcEixo.get(p.e1).push([i, p.est.join('-'), meio]);
         }
@@ -1093,14 +1093,14 @@ async function m3dLerAba() {
       // cada eixo são ordenadas pela posição real (centro da peça) de A para H; eixo com as 13 vigas recebe as letras na ordem
       // (A, B, BC, C… H); eixo incompleto usa a letra mais próxima pela régua medida nos eixos completos.
       const ptsLoc = [];
-      M3._vigasMapa = m3dVigasPorLocacao(vcEixo, ordem, posLetra, (k, i) => {
+      ctx._vigasMapa = m3dVigasPorLocacao(vcEixo, ordem, posLetra, (k, i) => {
         poe(k, i);
-        const [e, L] = k.split('|'), c = m3dCentroRaiz(i);
+        const [e, L] = k.split('|'), c = m3dCentroRaiz(i, ctx);
         if (c && eix[e] !== undefined) ptsLoc.push([c, eix[e], posLetra(L)]);
-      });
+      }, ctx);
       // joists: o modelo não tem a joist, só os suportes dela; cada suporte vai para a rua e a posição de joist mais próximas
-      m3dGravarMapaVigas(vigaDe);
-      const cal = suportes.length || cel.has('TELHA') ? m3dCalibrar(eix, est, vigasEixo, ptsLoc) : null;
+      if (!ctx.somenteLeituraRelatorio) m3dGravarMapaVigas(vigaDe);
+      const cal = suportes.length || cel.has('TELHA') ? m3dCalibrar(eix, est, vigasEixo, ptsLoc, ctx) : null;
       const joistDe = new Map();
       if (cal && rg && rg.layout_joists) {
         const slots = [];
@@ -1110,7 +1110,7 @@ async function m3dLerAba() {
         });
         const eixosPrinc = Object.keys(eix).filter(k => !/a$/.test(k)).sort();
         suportes.forEach(i => {
-          const c = m3dCentroRaiz(i), q = cal(c);
+          const c = m3dCentroRaiz(i, ctx), q = cal(c);
           if (!q) return;
           let r = 0;
           while (r < eixosPrinc.length - 2 && q[0] > eix[eixosPrinc[r + 1]]) r++;
@@ -1123,7 +1123,7 @@ async function m3dLerAba() {
       }
       // telhas da cobertura: faixa de 0,485 m a partir do eixo 01
       const telhaDe = new Map();
-      if (cal && cel.has('TELHA')) cel.get('TELHA').forEach(i => { const q = cal(m3dCentroRaiz(i)); if (!q) return; const k = Math.max(1, Math.floor(q[0] / 485) + 1); if (!telhaDe.has(k)) telhaDe.set(k, []); telhaDe.get(k).push(i); });
+      if (cal && cel.has('TELHA')) cel.get('TELHA').forEach(i => { const q = cal(m3dCentroRaiz(i, ctx)); if (!q) return; const k = Math.max(1, Math.floor(q[0] / 485) + 1); if (!telhaDe.has(k)) telhaDe.set(k, []); telhaDe.get(k).push(i); });
       const contaTf = new Map();
       outros.forEach(a => {
         const t = String(a.tipo).toUpperCase(), dia = a.data;
@@ -1151,8 +1151,8 @@ async function m3dLerAba() {
     }
   }
   const n = data.filter(Boolean).length;
-  M3.aba = n ? { data, orig, n } : null;
-  M3._real = null;
+  ctx.aba = n ? { data, orig, n } : null;
+  ctx._real = null;
 }
 /** Grava no servidor o mapa eixo|letra → GUID da viga (uma vez por modelo e versão do mapa), para o servidor e outras telas. */
 function m3dGravarMapaVigas(vigaDe) {
@@ -1189,10 +1189,10 @@ function m3dPtsLocados(eix, est) {
   return pts;
 }
 /** Liga as vigas de cobertura dos eixos 02…19 às letras do Apontar montagem pela ordem real ao longo do eixo (A → H). */
-function m3dVigasPorLocacao(vcEixo, ordem, posLetra, poe) {
+function m3dVigasPorLocacao(vcEixo, ordem, posLetra, poe, ctx = M3) {
   const eixos = [...vcEixo.keys()].filter(e => e !== '01' && e !== '20');
   const cent = new Map();
-  eixos.forEach(e => vcEixo.get(e).forEach(([i]) => { const c = m3dCentroRaiz(i); if (c) cent.set(i, c); }));
+  eixos.forEach(e => vcEixo.get(e).forEach(([i]) => { const c = m3dCentroRaiz(i, ctx); if (c) cent.set(i, c); }));
   // direção A → H: das pontas de cada eixo (média), orientada pelo código de posição (meio em mm cresce de A para H)
   let dir = [0, 0, 0];
   eixos.forEach(e => {
@@ -1243,16 +1243,16 @@ function m3dVigasPorLocacao(vcEixo, ordem, posLetra, poe) {
   return resumo;
 }
 /** Centro (coordenadas da cena) de uma peça montável: média dos centros dos seus componentes. */
-function m3dCentroRaiz(r) {
-  const d = M3.d;
+function m3dCentroRaiz(r, ctx = M3) {
+  const d = ctx.d;
   let x = 0, y = 0, z = 0, n = 0;
-  m3dInstDe(r, i => { x += d.centro[i * 4]; y += d.centro[i * 4 + 1]; z += d.centro[i * 4 + 2]; n++; });
+  m3dInstDe(r, i => { x += d.centro[i * 4]; y += d.centro[i * 4 + 1]; z += d.centro[i * 4 + 2]; n++; }, ctx);
   return n ? [x / n, y / n, z / n] : null;
 }
 /** Ajusta (mínimos quadrados) a cena 3D à malha do projeto usando as vigas de cobertura, cuja posição no projeto é conhecida pelo código. */
-function m3dCalibrar(eix, est, vigasEixo, ptsLoc) {
+function m3dCalibrar(eix, est, vigasEixo, ptsLoc, ctx = M3) {
   const pts = ptsLoc && ptsLoc.length >= 12 ? ptsLoc.slice() : [];   // vigas locadas por quantidade e posição real (exato)
-  if (!pts.length) vigasEixo.forEach((lista, e) => lista.forEach(([i, , meio]) => { if (eix[e] !== undefined && meio !== null) { const c = m3dCentroRaiz(i); if (c) pts.push([c, eix[e], meio]); } }));
+  if (!pts.length) vigasEixo.forEach((lista, e) => lista.forEach(([i, , meio]) => { if (eix[e] !== undefined && meio !== null) { const c = m3dCentroRaiz(i, ctx); if (c) pts.push([c, eix[e], meio]); } }));
   if (pts.length < 12) return null;
   const resolver = alvo => {   // a·x + b·y + c·z + d = alvo
     const A = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]], B = [0, 0, 0, 0];
@@ -1270,7 +1270,7 @@ function m3dCalibrar(eix, est, vigasEixo, ptsLoc) {
   if (!ka || !kb) return null;
   const f = c => c ? [ka[0] * c[0] + ka[1] * c[1] + ka[2] * c[2] + ka[3], kb[0] * c[0] + kb[1] * c[1] + kb[2] * c[2] + kb[3]] : null;
   const erro = pts.reduce((s, p) => { const q = f(p[0]); return Math.max(s, Math.abs(q[0] - p[1])); }, 0);
-  M3._calErro = erro;
+  ctx._calErro = erro;
   return erro < 3000 ? f : null;   // mais de 3 m de erro no eixo = modelo fora da malha: não liga joists e telhas
 }
 // ---------------------------------------------------------------- eixos do projeto no 3D (01…20 na horizontal, A…H na vertical)
@@ -1388,8 +1388,8 @@ async function m3dLerSolicitadas() {
   M3._realV = (M3._realV || 0) + 1;
 }
 /** Cargas por TAG (Suprimentos › Remessas): [nota fiscal, chegada na obra, quantidade]; e a ordem em que as peças de cada TAG são usadas. */
-function m3dPrepararCarga() {
-  const d = M3.d, porTag = new Map(), rem = (typeof EP !== 'undefined' && EP && EP.remessas) || null;
+function m3dPrepararCarga(ctx = M3) {
+  const d = ctx.d, porTag = new Map(), rem = (typeof EP !== 'undefined' && EP && EP.remessas) || null;
   if (rem) {
     const datas = rem.datas || {};
     (rem.itens || []).forEach(it => {
@@ -1409,36 +1409,36 @@ function m3dPrepararCarga() {
   let nComCarga = 0;
   for (let i = 0; i < d.n; i++) {
     if (d.e.pai[i] >= 0 || d.cRz[i + 1] <= d.cRz[i]) continue;
-    const t = m3dChaveCarga(i);
+    const t = m3dChaveCarga(i, ctx);
     if (!porTag.has(t)) continue;
     if (!pecas.has(t)) pecas.set(t, []);
     pecas.get(t).push(i);
     nComCarga++;
   }
   pecas.forEach(l => l.sort((a, b) => {
-    const eixoA = Number(m3dEixoDe(a)) || 0, eixoB = Number(m3dEixoDe(b)) || 0;
-    return eixoB - eixoA || m3dTxt('pos', a).localeCompare(m3dTxt('pos', b), 'pt-BR', { numeric: true })
+    const eixoA = Number(m3dEixoDe(a, ctx)) || 0, eixoB = Number(m3dEixoDe(b, ctx)) || 0;
+    return eixoB - eixoA || m3dTxt('pos', a, ctx).localeCompare(m3dTxt('pos', b, ctx), 'pt-BR', { numeric: true })
       || String(d.e.guid[a]).localeCompare(String(d.e.guid[b]));
   }));
-  M3.carga = { porTag, pecas, n: nComCarga, disponivel: !!rem };
-  M3._real = null;
+  ctx.carga = { porTag, pecas, n: nComCarga, disponivel: !!rem };
+  ctx._real = null;
 }
 /** Situação real de cada peça montável numa data (M3.dia, nunca depois de hoje): 0 sem dado · 1 fábrica · 2 a caminho · 3 canteiro · 4 içada · 5 torqueada · 6 atrasada. */
-function m3dStatusReal(diaConsulta) {
-  const d = M3.d, hj = diaConsulta || m3dHoje(), dia = diaConsulta || (M3.dia && M3.dia < hj ? M3.dia : hj);
-  if (M3._real && M3._real.dia === dia && M3._real.v === M3._realV) return M3._real;
-  const st = new Uint8Array(d.n), ap = M3.ap || { ic: [], tq: [] }, ab = M3.aba;
-  const fimDe = new Array(M3.grupos.length);
-  M3.grupos.forEach((g, k) => { fimDe[k] = g.status === 'concluido' ? '' : (g.fim || ''); });
+function m3dStatusReal(diaConsulta, ctx = M3) {
+  const d = ctx.d, hj = diaConsulta || m3dHoje(), dia = diaConsulta || (ctx.dia && ctx.dia < hj ? ctx.dia : hj);
+  if (ctx._real && ctx._real.dia === dia && ctx._real.v === ctx._realV) return ctx._real;
+  const st = new Uint8Array(d.n), ap = ctx.ap || { ic: [], tq: [] }, ab = ctx.aba;
+  const fimDe = new Array(ctx.grupos.length);
+  ctx.grupos.forEach((g, k) => { fimDe[k] = g.status === 'concluido' ? '' : (g.fim || ''); });
   for (let i = 0; i < d.n; i++) {
     if (d.e.pai[i] >= 0) continue;
     if (ap.tq[i] && ap.tq[i] <= dia) st[i] = 5;
     else if (ab && ab.data[i] && ab.data[i] <= dia) st[i] = 5;   // montada pela aba Apontar montagem
     else if (ap.ic[i] && ap.ic[i] <= dia) st[i] = 4;
   }
-  if (M3.carga) M3.carga.pecas.forEach((lista, tag) => {
+  if (ctx.carga) ctx.carga.pecas.forEach((lista, tag) => {
     let chegou = 0, caminho = 0;
-    M3.carga.porTag.get(tag).forEach(([nf, ch, q]) => { if (ch && ch <= dia) chegou += q; else if (nf && nf <= dia) caminho += q; });
+    ctx.carga.porTag.get(tag).forEach(([nf, ch, q]) => { if (ch && ch <= dia) chegou += q; else if (nf && nf <= dia) caminho += q; });
     let usadas = 0;
     lista.forEach(i => { if (st[i] >= 4) usadas++; });
     let livre = Math.max(0, chegou - usadas), cam = caminho;
@@ -1463,8 +1463,8 @@ function m3dStatusReal(diaConsulta) {
   }
   // cor = situação mostrada: a peça de uma solicitação (ROT-SOL) que ainda não saiu da fábrica fica amarela (7)
   const cor = st.slice();
-  if (M3.solPecas) M3.solPecas.forEach((s, r) => { if (s.dia <= dia && pre[r] <= 1 && (st[r] <= 1 || st[r] === 6)) cor[r] = 7; });
-  return (M3._real = { st, pre, cor, dia, v: M3._realV });
+  if (ctx.solPecas) ctx.solPecas.forEach((s, r) => { if (s.dia <= dia && pre[r] <= 1 && (st[r] <= 1 || st[r] === 6)) cor[r] = 7; });
+  return (ctx._real = { st, pre, cor, dia, v: ctx._realV });
 }
 function m3dSelRaizes(filtro) {
   const d = M3.d, out = [];
@@ -2050,7 +2050,7 @@ function m3dBarraCampo() {
 }
 
 // ---------------------------------------------------------------- filtros rápidos (chips): situação, etapa, eixo
-function m3dEixoDe(i) { const m = m3dTxt('pos', i).match(/^(\d+)/); return m ? m[1].padStart(2, '0') : ''; }
+function m3dEixoDe(i, ctx = M3) { const m = m3dTxt('pos', i, ctx).match(/^(\d+)/); return m ? m[1].padStart(2, '0') : ''; }
 function m3dChipsPassa(i, R) {
   const c = M3.chips;
   if (c.st.size && !c.st.has(R.cor[i])) return false;
@@ -2111,7 +2111,7 @@ function m3dPesoTotal() {
   return (M3._pesoTot = t);
 }
 function m3dFmtPeso(kg) { return !kg ? 'peso não informado no IFC' : kg >= 1000 ? `${nf(kg / 1000, 1)} t` : `${nf(kg, 0)} kg`; }
-function m3dTxt(col, i) { const d = M3.d, c = d.e[col]; return c ? d.s[c[i]] || '' : ''; }
+function m3dTxt(col, i, ctx = M3) { const d = ctx.d, c = d.e[col]; return c ? d.s[c[i]] || '' : ''; }
 function m3dRotulo(i) { return m3dTxt('marca', i) || m3dTxt('nome', i) || m3dTxt('cls', i) || M3.d.e.guid[i]; }
 
 function m3dPainelSel() {
@@ -2726,4 +2726,151 @@ function m3dSelGrupo(g) {   // seleciona as peças da frente no modo atual (peç
   m3dPintar();
   m3dPainelSel();
   m3dVistaPadrao('enq');
+}
+
+// ---------------------------------------------------------------- leitura isolada para o relatório de Suprimentos (não altera cena, seleção ou dados)
+function m3dRelatorioIndice(d) {
+  const a=d.a, gCaixas=[], centros=[], limites={min:[Infinity,Infinity,Infinity],max:[-Infinity,-Infinity,-Infinity]};
+  let ov=0;
+  for(let g=0;g<a.gvert.length;g++){
+    const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
+    for(let v=ov;v<ov+a.gvert[g];v++)for(let k=0;k<3;k++){const x=a.pos[v*3+k];min[k]=Math.min(min[k],x);max[k]=Math.max(max[k],x);}
+    gCaixas.push({min,max});ov+=a.gvert[g];
+  }
+  const cEl=new Uint32Array(d.n+1),cRz=new Uint32Array(d.n+1),centro=new Float32Array(d.nInst*4);
+  for(let i=0;i<d.nInst;i++){
+    const b=gCaixas[a.igeo[i]],o=i*12,mid=b.min.map((x,k)=>(x+b.max[k])/2);
+    for(let k=0;k<3;k++)centro[i*4+k]=a.imat[o+k]*mid[0]+a.imat[o+3+k]*mid[1]+a.imat[o+6+k]*mid[2]+a.imat[o+9+k];
+    for(let c=0;c<8;c++)for(let k=0;k<3;k++){
+      const x=a.imat[o+k]*((c&1)?b.max[0]:b.min[0])+a.imat[o+3+k]*((c&2)?b.max[1]:b.min[1])+a.imat[o+6+k]*((c&4)?b.max[2]:b.min[2])+a.imat[o+9+k];
+      limites.min[k]=Math.min(limites.min[k],x);limites.max[k]=Math.max(limites.max[k],x);
+    }
+    cEl[a.iel[i]+1]++;cRz[d.raiz[a.iel[i]]+1]++;
+  }
+  for(let i=0;i<d.n;i++){cEl[i+1]+=cEl[i];cRz[i+1]+=cRz[i];}
+  const lEl=new Uint32Array(d.nInst),lRz=new Uint32Array(d.nInst),pE=cEl.slice(),pR=cRz.slice();
+  for(let i=0;i<d.nInst;i++){lEl[pE[a.iel[i]]++]=i;lRz[pR[d.raiz[a.iel[i]]]++]=i;}
+  Object.assign(d,{centro,cEl,cRz,lEl,lRz,iel:a.iel,limitesRelatorio:limites});
+  return d;
+}
+function m3dRelatorioContexto(d, mod, grupos, apont) {
+  m3dRelatorioIndice(d);
+  const ctx={d,modeloId:mod.id,grupos:grupos.grupos||[],juntos:false,somenteLeituraRelatorio:true,
+    ap:{fa:[],ca:[],ic:[],tq:[],inf:[],por:{},n:0},vigasAba:apont.vigas_aba||[],_realV:0};
+  d.grupoDeEl=new Int32Array(d.n).fill(-1);
+  ctx.grupos.forEach((g,k)=>(g.guids||[]).forEach(guid=>{const i=d.guidDe.get(guid);if(i!==undefined)d.grupoDeEl[d.raiz[i]]=k;}));
+  (apont.itens||[]).forEach(([g,et,dia,emp,inf,por])=>{
+    const i=d.guidDe.get(g);if(i===undefined)return;
+    const r=d.raiz[i],k=et===4?'fa':et===2?'tq':et===3?'ca':'ic';
+    ctx.ap[k][r]=dia;ctx.ap.n++;
+  });
+  return ctx;
+}
+function m3dRelatorioPecas(ctx,dia) {
+  m3dPrepararCarga(ctx);
+  const d=ctx.d,R=m3dStatusReal(dia,ctx),out=[];
+  for(let i=0;i<d.n;i++){
+    if(d.e.pai[i]>=0||d.cRz[i+1]<=d.cRz[i]||!d.e.guid[i])continue;
+    const grupo=ctx.grupos[d.grupoDeEl[i]];
+    out.push({guid:d.e.guid[i],modelo:ctx.modeloId,tag:m3dChaveCarga(i,ctx),nome:m3dTxt('nome',i,ctx),
+      fase:m3dTxt('fase',i,ctx),pos:m3dTxt('pos',i,ctx),grupo:grupo?grupo.nome:'',
+      atividade:grupo?grupo.atividade:'',status:R.pre[i],farol:R.st[i],indice:i});
+  }
+  return {pecas:out,R};
+}
+async function m3dRelatorioImagem(ctx,R) {
+  const TH=await import('./vendor/m3d/three.m3d.js?v='+M3D_VER),d=ctx.d,a=d.a;
+  const canvas=document.createElement('canvas');let rend,mesh,mat;
+  try {
+    rend=new TH.WebGLRenderer({canvas,antialias:true,preserveDrawingBuffer:true,alpha:false});
+    rend.setSize(1680,760,false);rend.setClearColor(0xf1f5f9,1);
+    const cena=new TH.Scene();cena.add(new TH.HemisphereLight(0xffffff,0x718096,2));
+    const luz=new TH.DirectionalLight(0xffffff,2);luz.position.set(1,2,1);cena.add(luz);
+    const nv=soma0(Array.from(a.gvert),x=>x),ni=soma0(Array.from(a.gidx),x=>x);
+    mat=new TH.MeshLambertMaterial({side:TH.DoubleSide});
+    mesh=new TH.BatchedMesh(d.nInst,nv,ni,mat);mesh.perObjectFrustumCulled=false;mesh.sortObjects=false;
+    const ids=[],geos=[];let ov=0,oi=0;
+    for(let g=0;g<a.gvert.length;g++){
+      const geo=new TH.BufferGeometry();
+      geo.setAttribute('position',new TH.BufferAttribute(a.pos.subarray(ov*3,(ov+a.gvert[g])*3),3));
+      geo.setAttribute('normal',new TH.BufferAttribute(a.nor.subarray(ov*3,(ov+a.gvert[g])*3),3,true));
+      geo.setIndex(new TH.BufferAttribute(a.idx.subarray(oi,oi+a.gidx[g]),1));
+      ids[g]=mesh.addGeometry(geo);geo.dispose();ov+=a.gvert[g];oi+=a.gidx[g];
+      if(g%700===699)await new Promise(r=>setTimeout(r,0));
+    }
+    const m=new TH.Matrix4(),cor=new TH.Color();
+    for(let i=0;i<d.nInst;i++){
+      const t=a.imat,o=i*12;
+      m.set(t[o],t[o+3],t[o+6],t[o+9],t[o+1],t[o+4],t[o+7],t[o+10],t[o+2],t[o+5],t[o+8],t[o+11],0,0,0,1);
+      const id=mesh.addInstance(ids[a.igeo[i]]);mesh.setMatrixAt(id,m);
+      const st=R.pre[d.raiz[a.iel[i]]];cor.setHex(st>=4?0x16a34a:st===3?0x2563eb:0xbac2cd);mesh.setColorAt(id,cor);
+    }
+    cena.add(mesh);
+    const b=d.limitesRelatorio,min=new TH.Vector3(...b.min),max=new TH.Vector3(...b.max),centro=min.clone().add(max).multiplyScalar(.5);
+    const raio=Math.max(1,min.distanceTo(max)/2),aspect=1680/760;
+    const cam=new TH.PerspectiveCamera(35,aspect,Math.max(.001,raio/1000),raio*30);
+    cam.position.copy(centro).add(new TH.Vector3(1,.8,1).normalize().multiplyScalar(raio*3));
+    cam.lookAt(centro);cam.updateMatrixWorld();
+    const box=new TH.Box3(min,max),pts=[];
+    for(let c=0;c<8;c++)pts.push(new TH.Vector3((c&1)?max.x:min.x,(c&2)?max.y:min.y,(c&4)?max.z:min.z).project(cam));
+    const sx=Math.max(...pts.map(p=>Math.abs(p.x))),sy=Math.max(...pts.map(p=>Math.abs(p.y)));
+    cam.zoom=.92/Math.max(sx,sy,.01);cam.updateProjectionMatrix();
+    rend.render(cena,cam);return canvas.toDataURL('image/png');
+  } finally {if(mesh)mesh.dispose();if(mat)mat.dispose();if(rend){rend.dispose();rend.forceContextLoss();}canvas.remove();}
+}
+
+function m3dRelatorioConciliarCarga(contextos,dia) {
+  const porGuid=new Map(),origens=[];
+  contextos.forEach(ctx=>{
+    for(let i=0;i<ctx.d.n;i++){
+      if(ctx.d.e.pai[i]>=0||ctx.d.cRz[i+1]<=ctx.d.cRz[i]||!ctx.d.e.guid[i])continue;
+      const guid=ctx.d.e.guid[i];if(!porGuid.has(guid)){porGuid.set(guid,origens.length);origens.push({ctx,i,guid});}
+    }
+  });
+  const n=origens.length,s=[],e={pai:Array(n).fill(-1),guid:[],marca:[],nome:[],pos:[]};
+  const grupos=[],grupoDeEl=new Int32Array(n).fill(-1),ap={fa:[],ca:[],ic:[],tq:[]},aba={data:[]};
+  const texto=t=>{s.push(t);return s.length-1;};
+  origens.forEach(({ctx,i,guid},j)=>{
+    e.guid[j]=guid;e.marca[j]=texto(m3dChaveCarga(i,ctx));e.nome[j]=texto(m3dTxt('nome',i,ctx));e.pos[j]=texto(m3dTxt('pos',i,ctx));
+    for(const k of ['fa','ca','ic','tq'])ap[k][j]=ctx.ap[k]&&ctx.ap[k][i]||'';
+    aba.data[j]=ctx.aba&&ctx.aba.data[i]||'';
+    const g=ctx.grupos[ctx.d.grupoDeEl[i]];if(g){grupoDeEl[j]=grupos.length;grupos.push(g);}
+  });
+  const ctx={d:{n,e,s,cRz:new Uint32Array(Array.from({length:n+1},(_,i)=>i)),grupoDeEl},ap,aba,grupos,_realV:0};
+  m3dPrepararCarga(ctx);const R=m3dStatusReal(dia,ctx),porModelo=[];
+  for(const modelo of contextos){
+    const r={pre:new Uint8Array(modelo.d.n),st:new Uint8Array(modelo.d.n)};
+    // A mesma remessa não se repete entre IFCs.
+    for(let i=0;i<modelo.d.n;i++){const j=porGuid.get(modelo.d.e.guid[i]);if(j===undefined)continue;r.pre[i]=R.pre[j];r.st[i]=R.st[j];}
+    porModelo.push(r);
+  }
+  return porModelo;
+}
+async function m3dSuprimentosFonte(dia,opcoes={}) {
+  const out={pecas:[],modelos:[],avisos:[],ref:dia},vistos=new Set(),fontes=[];
+  let estado;
+  try{estado=await m3dGet('acao=estado');}catch(e){out.avisos.push('IFC indisponível: '+e.message);return out;}
+  if(!estado.modelos.length){out.avisos.push('Nenhum IFC cadastrado nesta obra.');return out;}
+  // Revisões mais recentes têm prioridade quando o mesmo GUID existe em vários IFCs.
+  for(const mod of estado.modelos.slice().sort((a,b)=>b.id-a.id)){
+    if(!mod.cache){out.avisos.push(mod.nome+': abra o IFC no Modelo 3D uma vez para concluir a conversão.');continue;}
+    try{
+      const [r,grupos,apont]=await Promise.all([
+        fetch(M3D_URL+'?acao=cache&id='+mod.id+'&tipo=geo',{cache:'no-store'}),
+        m3dGet('acao=grupos&modelo='+mod.id),m3dGet('acao=apont&modelo='+mod.id)]);
+      if(!r.ok)throw Error('Não foi possível ler a geometria convertida.');
+      const d=m3dLerGeo(await m3dDescompactar(await r.arrayBuffer())),ctx=m3dRelatorioContexto(d,mod,grupos,apont);
+      await m3dLerAba(ctx);fontes.push({mod,ctx});
+    }catch(e){out.avisos.push(mod.nome+': '+e.message);}
+  }
+  const reconciliados=m3dRelatorioConciliarCarga(fontes.map(f=>f.ctx),dia);
+  for(let k=0;k<fontes.length;k++){
+    const {mod,ctx}=fontes[k],R=reconciliados[k],pecas=m3dRelatorioPecas(ctx,dia).pecas;
+    pecas.forEach(p=>{p.status=R.pre[p.indice];p.farol=R.st[p.indice];});
+    const unicas=pecas.filter(p=>{if(vistos.has(p.guid))return false;vistos.add(p.guid);return true;});
+    out.pecas.push(...unicas);let imagem='';
+    if(opcoes.imagem!==false)try{imagem=await m3dRelatorioImagem(ctx,R);}catch(e){out.avisos.push(mod.nome+': imagem 3D indisponível neste aparelho ('+e.message+').');}
+    out.modelos.push({id:mod.id,nome:mod.nome,imagem,pecas:unicas.length});
+  }
+  return out;
 }

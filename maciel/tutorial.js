@@ -36,6 +36,7 @@ const TUT_TOPICOS = [
   { id: 'glossario', mod: 'ini', aba: 'tutorial', titulo: 'Palavras usadas no sistema (glossário)', novo: '2026-11-17',
     resumo: 'O significado, em linguagem simples, das palavras que aparecem nas telas.',
     termos: [
+      ['Capacidade de produção por material', 'Quantidade que os materiais recebidos e as composições cadastradas permitem executar, limitada às peças do IFC por local; a pré-montagem de joists sem conjunto próprio no IFC usa a quantidade do catálogo/produção. Não é uma taxa de produtividade. Sem vínculo confirmado, a quantidade não é liberada.'],
       ['Período do relatório no Redmine', 'Em Pessoal e Equipamentos, as datas e os filtros são escolhidos antes do destino do envio. A tarefa recebe um PDF novo do período confirmado, mesmo quando já existe um destino salvo.'],
       ['Detalhamento de equipamentos no BM', 'Lista dos custos por máquina em Descontos e valor a faturar: uso ou locação e abastecimento. As linhas detalham a soma em negrito; não são novos descontos. No BM fechado, o total registrado permanece preservado.'],
       ['Atividades com produção (RDO)', 'Quantidade de atividades com avanço salvo em Lançamentos na data escolhida. Empresa + código da atividade identificam cada atividade. Códigos iguais em empresas diferentes contam separadamente.'],
@@ -338,6 +339,19 @@ const TUT_TOPICOS = [
       { t: 'Quer só experimentar? Abra a "Obra de demonstração" na Central de obras: ela tem um galpão completo com dados fictícios e um tour guiado.' },
     ],
     dica: 'O IFC enviado em Documentos da obra também vira o modelo 3D: não precisa enviar duas vezes.' },
+
+
+  { id:'relsup',mod:'sup',aba:'estmat',titulo:'Relatório geral de Suprimentos',novo:'2026-12-07',
+    resumo:'Sete tópicos para conferir remessas, materiais e frentes de montagem.',
+    quem:'Suprimentos, planejamento e gestão',quando:'Na conferência dos recebimentos e na programação de montagem.',
+    passos:[
+      {t:'Clique em Relatório geral. Escolha os tópicos, os locais e o tipo de material.',alvo:'[data-rel-suprim="geral"]'},
+      {t:'Planejados tem apenas Geral, Por local e Todos os fixadores. O saldo disponível dos fixadores é recebido menos utilizado.'},
+      {t:'Acuracidade mostra os indicadores e somente os itens com divergência para conferir. Maior uso traz cinco materiais, cinco fixadores e as empresas que mais retiraram.'},
+      {t:'Capacidade separa Pré-montagem e Montagem em Eclusa, Portaria e Galpão principal. Usa peças do IFC, remessas e apontamentos reais; joists sem conjunto próprio no IFC usam a quantidade do catálogo/produção, com faróis nas frentes com falta de material.'},
+      {t:'A imagem do IFC mostra o modelo completo: azul no canteiro, verde içado/torqueado e cinza sem chegada. Sem local ou composição vinculada, a capacidade fica pendente; esses itens não entram na capacidade confirmada.'},
+      {t:'As capacidades de locais diferentes usam o mesmo estoque. Compare as alternativas; não some as quantidades. O histórico antigo identifica a empresa que retirou, sem registrar a pessoa.'}
+    ] },
 
   { id: 'estmat', mod: 'sup', aba: 'estmat', titulo: 'Materiais',
     resumo: 'O cadastro de tudo o que a obra compra: cada item tem uma TAG, local, quantidade planejada e situação.',
