@@ -19,6 +19,7 @@ function sol_garantir()
         return;
     }
     $feito = true;
+    sol_catalogo_garantir();
     $driver = sol_driver();
     $pk = $driver === 'sqlite' ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : 'INT AUTO_INCREMENT PRIMARY KEY';
     $longo = $driver === 'sqlite' ? 'TEXT' : 'MEDIUMTEXT';
@@ -69,6 +70,100 @@ function sol_garantir()
             // índice já existe
         }
     }
+}
+
+
+/** Catálogo próprio da obra: modelos reutilizáveis de itens avulsos, sem movimentar estoque. */
+function sol_catalogo_garantir()
+{
+    $pk = sol_driver() === 'sqlite' ? 'INTEGER PRIMARY KEY AUTOINCREMENT' : 'INT AUTO_INCREMENT PRIMARY KEY';
+    $fim = sol_driver() === 'mysql' ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4' : '';
+    bd()->exec("CREATE TABLE IF NOT EXISTS sup_itens_solicitar (id $pk, obra_id INT NOT NULL, chave VARCHAR(64) NOT NULL,
+        tag VARCHAR(60) NULL, nome VARCHAR(200) NOT NULL, un VARCHAR(12) NOT NULL, tipo VARCHAR(12) NOT NULL DEFAULT 'materiais',
+        peso_unit DECIMAL(18,3) NOT NULL DEFAULT 0, local VARCHAR(120) NULL,
+        criado_por VARCHAR(120) NULL, criado_em VARCHAR(19) NULL, atualizado_por VARCHAR(120) NULL, atualizado_em VARCHAR(19) NULL,
+        UNIQUE (obra_id, chave))$fim");
+}
+function sol_unidade($valor)
+{
+    $u = rtrim(mb_strtolower(sol_texto($valor, 40)), '.');
+    $aliases = [''=>'un','pc'=>'un','pcs'=>'un','pç'=>'un','pçs'=>'un','peça'=>'un','peças'=>'un','peca'=>'un','pecas'=>'un','und'=>'un','unid'=>'un','unidade'=>'un','unidades'=>'un','un'=>'un',
+        'l'=>'L','lt'=>'L','lts'=>'L','litro'=>'L','litros'=>'L',
+        'kg'=>'kg','kgs'=>'kg','quilo'=>'kg','quilos'=>'kg','quilograma'=>'kg','quilogramas'=>'kg',
+        'pct'=>'pct','pcte'=>'pct','pacote'=>'pct','pacotes'=>'pct',
+        'cx'=>'cx','caixa'=>'cx','caixas'=>'cx','par'=>'par','pares'=>'par',
+        'm2'=>'m²','m²'=>'m²','m3'=>'m³','m³'=>'m³','metro'=>'m','metros'=>'m',
+        't'=>'t','ton'=>'t','tonelada'=>'t','toneladas'=>'t','g'=>'g','grama'=>'g','gramas'=>'g'];
+    $u = $aliases[$u] ?? $u;
+    if (mb_strlen($u) > 12 || !preg_match('/^[\p{L}\p{N}²³\/._ -]+$/u', $u)) {
+        throw new InvalidArgumentException('Unidade inválida. Informe até 12 caracteres, como L, kg, un ou pct.');
+    }
+    return $u;
+}
+function sol_catalogo_chave($nome, $un, $tipo)
+{
+    $n = strtr(mb_strtoupper($nome), ['Á'=>'A','À'=>'A','Â'=>'A','Ã'=>'A','É'=>'E','Ê'=>'E','Í'=>'I','Ó'=>'O','Ô'=>'O','Õ'=>'O','Ú'=>'U','Ü'=>'U','Ç'=>'C']);
+    return hash('sha256', $tipo . '|' . $n . '|' . $un);
+}
+function sol_catalogo_formatar(array $r)
+{
+    return ['id'=>(int)$r['id'],'tag'=>(string)$r['tag'],'nome'=>(string)$r['nome'],'un'=>(string)$r['un'],
+        'peso_unit'=>(float)$r['peso_unit'],'local'=>(string)($r['local']??''),'tipo'=>(string)$r['tipo']];
+}
+
+function sol_materiais_cadastrados($obraId)
+{
+    return q_global('SELECT codigo, material, unidade, tipo_material, local, etapa, saldo_inicial FROM materiais WHERE obra_id = ? ORDER BY codigo', [(int)$obraId])->fetchAll();
+}
+
+function sol_catalogo_listar($obraId)
+{
+    return array_map('sol_catalogo_formatar', q_global('SELECT * FROM sup_itens_solicitar WHERE obra_id = ? ORDER BY nome, un, id', [(int)$obraId])->fetchAll());
+}
+function sol_catalogo_salvar($obraId, array $u, array $d)
+{
+    $nome = sol_texto($d['nome']??'', 200);
+    if ($nome === '' || mb_strtoupper($nome) === 'ITEM AVULSO') throw new InvalidArgumentException('Informe o nome do item de canteiro.');
+    $un = sol_unidade($d['un']??'un');
+    $tipo = ($d['tipo']??'materiais') === 'fixadores' ? 'fixadores' : 'materiais';
+    $peso = sol_num($d['peso_unit']??0);
+    if (!is_finite($peso)||$peso<0||$peso>1000000) throw new InvalidArgumentException('Peso unitário inválido.');
+    $local = sol_texto($d['local']??'',120);
+    $id = (int)($d['id']??0);
+    $chave = sol_catalogo_chave($nome,$un,$tipo);
+    $quem = (string)($u['nome']??$u['login']??''); $agora = sol_agora();
+    $existente = q_global('SELECT * FROM sup_itens_solicitar WHERE obra_id = ? AND chave = ?', [(int)$obraId,$chave])->fetch();
+    if ($existente && (int)$existente['id'] !== $id) {
+        if ($id) throw new RuntimeException('Já existe um item com este nome e unidade. Use o item cadastrado.',409);
+        return sol_catalogo_formatar($existente);
+    }
+    if ($id) {
+        $r = q_global('SELECT * FROM sup_itens_solicitar WHERE obra_id = ? AND id = ?', [(int)$obraId,$id])->fetch();
+        if (!$r) throw new RuntimeException('Item de canteiro não encontrado nesta obra.',404);
+        try {
+            q_global('UPDATE sup_itens_solicitar SET chave = ?, nome = ?, un = ?, tipo = ?, peso_unit = ?, local = ?, atualizado_por = ?, atualizado_em = ? WHERE obra_id = ? AND id = ?',
+                [$chave,$nome,$un,$tipo,round($peso,3),$local,$quem,$agora,(int)$obraId,$id]);
+        } catch (PDOException $e) {
+            $dup = q_global('SELECT id FROM sup_itens_solicitar WHERE obra_id = ? AND chave = ?', [(int)$obraId,$chave])->fetch();
+            if ($dup) throw new RuntimeException('Já existe um item com este nome e unidade.',409);
+            throw $e;
+        }
+    } else {
+        bd()->beginTransaction();
+        try {
+            q_global('INSERT INTO sup_itens_solicitar (obra_id,chave,tag,nome,un,tipo,peso_unit,local,criado_por,criado_em,atualizado_por,atualizado_em) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+                [(int)$obraId,$chave,'',$nome,$un,$tipo,round($peso,3),$local,$quem,$agora,$quem,$agora]);
+            $id = (int)bd()->lastInsertId();
+            q_global('UPDATE sup_itens_solicitar SET tag = ? WHERE obra_id = ? AND id = ?', ['AVU-'.str_pad((string)$id,4,'0',STR_PAD_LEFT),(int)$obraId,$id]);
+            bd()->commit();
+        } catch (PDOException $e) {
+            if (bd()->inTransaction()) bd()->rollBack();
+            $dup = q_global('SELECT * FROM sup_itens_solicitar WHERE obra_id = ? AND chave = ?', [(int)$obraId,$chave])->fetch();
+            if ($dup) return sol_catalogo_formatar($dup);
+            throw $e;
+        } catch (Throwable $e) { if (bd()->inTransaction()) bd()->rollBack(); throw $e; }
+    }
+    return sol_catalogo_formatar(q_global('SELECT * FROM sup_itens_solicitar WHERE obra_id = ? AND id = ?', [(int)$obraId,$id])->fetch());
 }
 
 function sol_agora()
@@ -203,9 +298,10 @@ function sol_itens_validos($lista)
             throw new InvalidArgumentException('Item ' . ($n + 1) . ' (' . ($tag ?: $nome) . '): peso unitário inválido.');
         }
         $origem = in_array($it['origem'] ?? '', ['cadastro', 'ifc', 'mapeamento', 'manual'], true) ? $it['origem'] : 'manual';
-        $chave = $tag . '|' . mb_strtoupper($nome);
+        $un = sol_unidade($it['un'] ?? 'un');
+        $chave = $tag . '|' . mb_strtoupper($nome) . '|' . $un;
         $linha = [
-            'tag' => $tag, 'nome' => $nome, 'un' => sol_texto($it['un'] ?? 'un', 12) ?: 'un',
+            'tag' => $tag, 'nome' => $nome, 'un' => $un,
             'peso_unit' => round($peso, 3), 'qtd' => round($qtd, 3), 'origem' => $origem,
             'local' => sol_texto($it['local'] ?? '', 120), 'obs' => sol_texto($it['obs'] ?? '', 300),
             'area' => sol_texto($it['area'] ?? '', 200),

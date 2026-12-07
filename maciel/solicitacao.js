@@ -6,7 +6,7 @@
 
 const SOL = {
   lista: null, carregando: false, erro: '', sub: 'edicao', atual: null, ver: 0, salvoVer: 0, salvando: false, timer: 0, salvoEm: '',
-  podeEditar: false, podeEnviar: false, filtro: { txt: '', tipo: '', origem: '', falta: true }, buscaReg: '', dlg: null,
+  itensAvulsos: [], materiaisCadastro: null, buscaAvulsos: '', podeEditar: false, podeEnviar: false, filtro: { txt: '', tipo: '', origem: '', falta: false }, buscaReg: '', dlg: null,
 };
 const SOL_URL = 'solicitacao.php';
 
@@ -38,7 +38,7 @@ async function solCarregar() {
   SOL.carregando = true; SOL.erro = '';
   try {
     const j = await solApi('listar');
-    SOL.lista = j.solicitacoes || []; SOL.podeEditar = !!j.pode_editar; SOL.podeEnviar = !!j.pode_enviar;
+    SOL.lista = j.solicitacoes || []; SOL.itensAvulsos = j.itens_avulsos || []; SOL.materiaisCadastro = j.materiais_cadastro || null; SOL.podeEditar = !!j.pode_editar; SOL.podeEnviar = !!j.pode_enviar;
     if (SOL.atual && SOL.atual.id) {   // o rascunho aberto foi enviado/excluído em outro aparelho
       const s = SOL.lista.find(x => x.id === SOL.atual.id);
       if (!s || !['rascunho', 'criada'].includes(s.situacao)) SOL.atual = null;
@@ -56,7 +56,7 @@ function solContador() {
 }
 
 const solNum = v => { if (typeof v === 'number') return v; let t = String(v ?? '').trim(); if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.'); const n = Number(t); return isFinite(n) ? n : NaN; };
-const solChave = it => String(it.tag || '').trim().toUpperCase() + '|' + String(it.nome || '').trim().toUpperCase();
+const solChave = it => String(it.tag || '').trim().toUpperCase() + '|' + String(it.nome || '').trim().toUpperCase() + '|' + solUnidade(it.un);
 const solKg = v => (Number(v) || 0) ? nf(v, 2) : '—';
 const solData = s => s ? `${fdA(String(s).slice(0, 10))}${String(s).length > 10 ? ' ' + String(s).slice(11, 16) : ''}` : '—';
 
@@ -69,9 +69,77 @@ function solNomeItem(produto, material) {
   return p + ' ' + m;
 }
 /** Catálogo: todos os itens do cadastro de Materiais + marcas do IFC que não estão no cadastro + fixadores do projeto sem TAG. */
+
+const SOL_UNIDADES=[['un','Unidade (UND)'],['L','Litros'],['kg','Quilogramas'],['pct','Pacote (PCT)'],['cx','Caixa'],['m','Metros'],['m²','Metros quadrados'],['m³','Metros cúbicos'],['g','Gramas'],['t','Toneladas'],['par','Par'],['rolo','Rolo'],['saco','Saco'],['gal','Galão'],['jogo','Jogo'],['h','Horas']];
+function solUnidade(v){
+  const u=String(v||'un').trim().toLowerCase().replace(/\.+$/,''),aliases={pc:'un',pcs:'un','pç':'un','pçs':'un','peça':'un','peças':'un',peca:'un',pecas:'un',und:'un',unid:'un',unidade:'un',unidades:'un',lt:'L',lts:'L',l:'L',litro:'L',litros:'L',kgs:'kg',quilo:'kg',quilos:'kg',quilograma:'kg',quilogramas:'kg',pcte:'pct',pacote:'pct',pacotes:'pct',caixa:'cx',caixas:'cx',pares:'par',m2:'m²',m3:'m³',metro:'m',metros:'m',ton:'t',tonelada:'t',toneladas:'t',grama:'g',gramas:'g'};
+  return aliases[u]||u||'un';
+}
+function solUnidadeOpcoes(un){
+  const atual=solUnidade(un),lista=SOL_UNIDADES.some(([v])=>v===atual)?SOL_UNIDADES:[[atual,atual],...SOL_UNIDADES];
+  return lista.map(([v,t])=>'<option value="'+esc(v)+'"'+(v===atual?' selected':'')+'>'+esc(t)+'</option>').join('');
+}
+function solBuscaItem(c,txt){
+  const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+  const campos=norm([c.tag,c.nome,c.produto,c.local].join(' '));
+  return String(txt||'').trim().split(/\s+/).filter(Boolean).every(t=>campos.includes(norm(t)));
+}
+function solTipoItemRot(c){return ({fixador:'Fixador',avulso:'Item de canteiro',material:'Insumo / material',estrutura:'Estrutura'})[c.tipo]||'Material';}
+function solAvulsosHtml(){
+  const itens=solCatalogo().filter(c=>c.avulso_id&&solBuscaItem(c,SOL.buscaAvulsos||''));
+  return `<div class="bloco"><div class="bloco-cab"><h2>Itens para solicitar — canteiro de obras</h2>${SOL.podeEditar?'<button type="button" class="btn primario" data-sol="manual">+ Novo item de canteiro</button>':''}</div>
+    <p class="nota">Cadastro reutilizável desta obra. Adicionar ao pedido não altera o estoque. A quantidade é informada em cada solicitação.</p>
+    <div class="sol-filtros"><input id="solBuscaAvulsos" placeholder="Buscar código, nome ou local" value="${esc(SOL.buscaAvulsos||'')}"><span class="nota">${itens.length} item(ns)</span></div>
+    <div class="tabela-rolagem"><table id="solAvulsosCat" data-sem-ferramentas><thead><tr><th>Código</th><th>Item</th><th>Unidade</th><th>Local</th><th>Quantidade a solicitar</th><th></th></tr></thead><tbody>
+    ${itens.map(c=>`<tr data-cat="${esc(c.tag)}"><td><b>${esc(c.tag)}</b></td><td>${esc(c.nome)}</td><td>${esc(c.un)}</td><td>${esc(c.local||'—')}</td><td>${SOL.podeEditar?'<input class="sol-in num" data-sol-catq value="1" inputmode="decimal">':'—'}</td><td>${SOL.podeEditar?'<button type="button" class="btn" data-sol="add">+ Adicionar</button> <button type="button" class="btn" data-sol="avulso-editar" data-avulso="'+c.avulso_id+'">Editar item</button>':''}</td></tr>`).join('')||'<tr><td colspan="6" class="vazio">Nenhum item salvo. Cadastre o primeiro item de canteiro.</td></tr>'}</tbody></table></div></div>`;
+}
+function solAvulsoAbrir(id=0){
+  if(!SOL.podeEditar)return;
+  const registro=(SOL.itensAvulsos||[]).find(i=>i.id===Number(id));
+  if(id&&!registro)return toast('Item não encontrado. Atualize a lista.',true);
+  const adicionar=!id&&SOL.sub!=='avulsos',tipo=registro?.tipo||solTipo(SOL.atual);
+  let dlg=document.getElementById('solDlgAvulso');
+  if(!dlg){dlg=document.createElement('dialog');dlg.id='solDlgAvulso';dlg.className='sol-dlg';document.body.appendChild(dlg);}
+  dlg.innerHTML=`<form class="sol-dlg-f"><h3>${id?'Editar item de canteiro':'Novo item avulso — canteiro'}</h3>
+    <p class="nota">O item fica salvo em “Itens para solicitar”, nesta obra, para reutilizar em novos pedidos.</p>
+    <label>Nome do item<input name="nome" required maxlength="200" value="${esc(registro?.nome||'')}" placeholder="Ex.: Óleo hidráulico, disco de corte, saco de cimento"></label>
+    <label>Unidade<select name="un">${solUnidadeOpcoes(registro?.un||'un')}<option value="_outra">Outra unidade…</option></select></label>
+    <label id="solAvulsoOutra" hidden>Outra unidade<input name="outra" maxlength="12" placeholder="Até 12 caracteres"></label>
+    ${adicionar?'<label>Quantidade neste pedido<input name="qtd" value="1" inputmode="decimal" required></label>':''}
+    <label>Peso por unidade (kg, opcional)<input name="peso_unit" value="${registro?.peso_unit?nf(registro.peso_unit,3):''}" inputmode="decimal"></label>
+    <label>Local (opcional)<input name="local" maxlength="120" value="${esc(registro?.local||'')}"></label>
+    <p class="sol-aviso erro" id="solAvulsoErro" hidden></p><div class="sol-acoes"><button type="submit" class="btn primario">${adicionar?'Salvar e adicionar ao pedido':'Salvar item'}</button><button type="button" class="btn" data-avulso-fechar>Cancelar</button></div></form>`;
+  const form=dlg.querySelector('form'),campo=n=>form.elements.namedItem(n);let ocupado=false;
+  campo('un').onchange=()=>{dlg.querySelector('#solAvulsoOutra').hidden=campo('un').value!=='_outra';};
+  dlg.querySelector('[data-avulso-fechar]').onclick=()=>{if(!ocupado)dlg.close();};
+  dlg.oncancel=e=>{if(ocupado)e.preventDefault();};
+  form.onsubmit=async e=>{
+    e.preventDefault();if(ocupado)return;
+    const nome=campo('nome').value.trim(),un=solUnidade(campo('un').value==='_outra'?campo('outra').value:campo('un').value);
+    const q=adicionar?solNum(campo('qtd').value):1,peso=solNum(campo('peso_unit').value||0),erro=dlg.querySelector('#solAvulsoErro');
+    erro.hidden=true;
+    if(!nome||nome.toUpperCase()==='ITEM AVULSO'||!(q>0)||!Number.isFinite(q)||!Number.isFinite(peso)||peso<0||(tipo==='fixadores'&&!Number.isInteger(q))||(campo('un').value==='_outra'&&!campo('outra').value.trim())){
+      erro.textContent='Informe o nome, a unidade e uma quantidade válida (fixadores: inteira).';erro.hidden=false;return;
+    }
+    ocupado=true;form.querySelectorAll('button').forEach(b=>b.disabled=true);
+    try{
+      const j=await solApi('avulso_salvar',{id,nome,un,peso_unit:peso,local:campo('local').value,tipo});
+      SOL.itensAvulsos=j.itens_avulsos||[];if(j.materiais_cadastro)SOL.materiaisCadastro=j.materiais_cadastro;dlg.close();
+      if(adicionar){const c=solCatalogo().find(c=>c.avulso_id===j.item.id);await solAdicionarItens([{...c,origem:'manual',qtd:q}], 'item de canteiro');}
+      else{renderSolicitacao();toast('Item salvo para reutilizar nas próximas solicitações.');}
+    }catch(err){erro.textContent=err.message;erro.hidden=false;}
+    finally{ocupado=false;form.querySelectorAll('button').forEach(b=>b.disabled=false);}
+  };
+  dlg.showModal();campo('nome').focus();
+}
+
 function solCatalogo() {
   const out = [], vistos = new Set();
-  const base = typeof estMateriaisComCadastros === 'function' ? estMateriaisComCadastros() : [];
+  const cadastrados=SOL.materiaisCadastro||((typeof T !== 'undefined' && T?.materiais)||[]);
+  const cadastro = new Map(cadastrados.map(m=>[String(m.codigo||'').trim().toUpperCase(),m]));
+  const base = typeof estMateriaisComCadastros === 'function' ? estMateriaisComCadastros().map(m=>({...m})) : [];
+  const tagsBase=new Set(base.map(m=>String(m.tag||'').trim().toUpperCase()));
+  cadastrados.forEach(m=>{const tag=String(m.codigo||'').trim();if(tag&&!tagsBase.has(tag.toUpperCase())){base.push({tag,material:m.material,unidade:m.unidade,tipo_material:m.tipo_material,local:m.local,etapa:m.etapa,planejado:Number(m.saldo_inicial)||0,chegou:0});tagsBase.add(tag.toUpperCase());}});
   const ehFix = m => (typeof ehFixador === 'function' ? ehFixador(m) : /FIXADOR/i.test(m.tipo_material || ''));
   base.forEach(m => {
     const tag = String(m.tag || '').trim();
@@ -79,10 +147,10 @@ function solCatalogo() {
     const k = tag.toUpperCase();
     if (vistos.has(k)) return;
     vistos.add(k);
-    const plan = Number(m.planejado) || 0, ch = Number(m.chegou) || 0;
-    out.push({ tag, nome: solNomeItem(m.produto, m.material) || tag, produto: m.produto || '', local: m.local || '', tipo: ehFix(m) ? 'fixador' : 'estrutura',
+    const plan = Number(m.planejado) || 0, ch = Number(m.chegou) || 0, cad=cadastro.get(k)||{};
+    out.push({ tag, nome: solNomeItem(m.produto, cad.material || m.material) || tag, produto: m.produto || '', local: m.local || '', tipo: ehFix(m) ? 'fixador' : /ESTRUT|JOIST/.test(String(m.tipo_material||cad.tipo_material||'ESTRUTURA').toUpperCase()) ? 'estrutura' : 'material',
       origem: m.planejado_ifc || m.planejado_estr ? 'cadastro + IFC' : 'cadastro', peso_unit: Number(m.peso_unitario) || 0, planejado: plan, chegou: ch,
-      falta: Math.max(0, plan - ch), un: m.unidade || 'un' });
+      falta: Math.max(0, plan - ch), un: solUnidade(cad.unidade || m.unidade || 'un') });
   });
   (typeof vcEstruturaItens === 'function' ? vcEstruturaItens() : []).forEach(e => {
     const tag = String(e.tag || '').trim();
@@ -101,6 +169,11 @@ function solCatalogo() {
         origem: 'só IFC', peso_unit: Number(it.peso_unit) || 0, planejado: plan, chegou: 0, falta: plan, un: 'un' });
     });
   }
+
+  (SOL.itensAvulsos||[]).forEach(m=>{
+    out.push({tag:m.tag,nome:m.nome,produto:m.nome,local:m.local||'',tipo:m.tipo==='fixadores'?'fixador':'avulso',origem:'item de canteiro',
+      avulso_id:m.id,peso_unit:Number(m.peso_unit)||0,planejado:0,chegou:0,falta:0,un:solUnidade(m.un)});
+  });
   return out;
 }
 
@@ -174,7 +247,7 @@ async function solAdicionarItens(itens, origemTxt, mapa3d = null) {
   let novos = 0, somados = 0;
   itens.forEach(it => {
     const c = it.tag ? cat.get(String(it.tag).toUpperCase()) : null;
-    const linha = { tag: it.tag || '', nome: c ? c.nome : (it.nome || ''), un: it.un || c?.un || 'un', peso_unit: Number(it.peso_unit) || c?.peso_unit || 0,
+    const linha = { tag: it.tag || '', nome: c ? c.nome : (it.nome || ''), un: solUnidade(it.un || c?.un || 'un'), peso_unit: Number(it.peso_unit) || c?.peso_unit || 0,
       qtd: Number(it.qtd) || 1, origem: it.origem || (c ? 'cadastro' : 'manual'), local: it.local || c?.local || '', area: it.area || '', obs: it.obs || '' };
     const k = solChave(linha);
     if (mapa.has(k)) {
@@ -236,15 +309,15 @@ function renderSolicitacao() {
     if (!SOL.carregando) solCarregar().then(() => { if (abaAtual === 'estsol') renderSolicitacao(); });
     return;
   }
-  const subs = (typeof subsVisiveis === 'function' ? subsVisiveis('estsol', [['edicao', 'Solicitação em edição'], ['registradas', 'Solicitações registradas']]) : [['edicao'], ['registradas']]).map(x => x[0]);
+  const subs = (typeof subsVisiveis === 'function' ? subsVisiveis('estsol', [['edicao', 'Solicitação em edição'], ['registradas', 'Solicitações registradas'], ['avulsos', 'Itens para solicitar']]) : [['edicao'], ['registradas'], ['avulsos']]).map(x => x[0]);
   if (!subs.includes(SOL.sub)) SOL.sub = subs[0];
   const nReg = SOL.lista.filter(s => s.situacao !== 'rascunho').length, nRasc = SOL.lista.filter(s => s.situacao === 'rascunho').length;
-  const rot = { edicao: `Solicitação em edição${nRasc ? ` (${nRasc} criada${nRasc > 1 ? 's' : ''})` : ''}`, registradas: `Solicitações registradas (${nReg})` };
+  const rot = { avulsos: 'Itens para solicitar ('+(SOL.itensAvulsos||[]).length+')', edicao: `Solicitação em edição${nRasc ? ` (${nRasc} criada${nRasc > 1 ? 's' : ''})` : ''}`, registradas: `Solicitações registradas (${nReg})` };
   let h = `<div class="bloco-cab sol-topo"><h2>Solicitações de materiais e fixadores</h2>
     <div class="seg">${subs.map(k => `<button type="button" data-sol-sub="${k}" class="${k === SOL.sub ? 'ativa' : ''}">${rot[k]}</button>`).join('')}</div>${SOL.podeEnviar ? '<button type="button" class="btn" data-sol="redmine-config">Configurar envio ao Redmine</button>' : ''}</div>`;
   if (SOL.erro) h += `<p class="sol-aviso erro">${esc(SOL.erro)}</p>`;
   try {
-    h += SOL.sub === 'registradas' ? solRegistradasHtml() : solEdicaoHtml();
+    h += SOL.sub === 'registradas' ? solRegistradasHtml() : SOL.sub === 'avulsos' ? solAvulsosHtml() : solEdicaoHtml();
   } catch (e) { h += `<div class="bloco"><p class="vazio">Erro ao montar a tela: ${esc(e.message)}</p></div>`; }
   box.innerHTML = h;
   solStatusSalvo(); solErroFinalizar();
@@ -294,7 +367,7 @@ function solEdicaoHtml() {
       ${a.itens.map((x, k) => `<tr data-k="${k}"><td>${k + 1}</td><td><b>${esc(x.tag || '—')}</b></td><td>${esc(x.nome)}</td><td><span class="sol-org ${esc(x.origem)}">${esc(solOrigemTxt(x.origem))}</span></td>
         <td class="sol-area">${esc([x.area, x.local].filter(Boolean).join(' · ') || '—')}</td>
         <td class="num">${ro ? solKg(x.peso_unit) : `<input class="sol-in num" data-sol-campo="peso_unit" value="${x.peso_unit ? nf(x.peso_unit, 3) : ''}" inputmode="decimal">`}</td>
-        <td class="num">${ro ? nf(x.qtd, 3) : `<input class="sol-in num sol-qtd" data-sol-campo="qtd" value="${nf(x.qtd, 3)}" inputmode="decimal">`} <small>${esc(x.un || 'un')}</small></td>
+        <td class="num">${ro ? nf(x.qtd, 3) : `<input class="sol-in num sol-qtd" data-sol-campo="qtd" value="${nf(x.qtd, 3)}" inputmode="decimal">`} ${!ro&&x.origem==='manual'?'<select class="sol-in" data-sol-campo="un" aria-label="Unidade do item">'+solUnidadeOpcoes(x.un)+'</select>':'<small>'+esc(x.un||'un')+'</small>'}</td>
         <td class="num" data-sol-ptot>${solKg((Number(x.peso_unit) || 0) * (Number(x.qtd) || 0))}</td>
         <td>${ro ? esc(x.obs || '') : `<input class="sol-in" data-sol-campo="obs" value="${esc(x.obs || '')}" maxlength="300">`}</td>
         <td>${ro ? '' : `<button type="button" class="btn sol-x" data-sol="rem" title="Tirar da solicitação">✕</button>`}</td></tr>`).join('')}
@@ -315,7 +388,7 @@ function solPesoTxt(s) {
 const solPdfTexto = v => String(v ?? '').replace(/\r\n/g, '\n').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/[–—−]/g, '-').replace(/\u00a0/g, ' ');
 function solPdfNome(documento) { return String(documento.arquivo || (documento.solicitacao.codigo + '.pdf')).replace(/[^a-zA-Z0-9_.-]/g, '_'); }
 const solTagRelatorio = v => String(v || '').trim().toUpperCase();
-const solUnRelatorio = v => { const s = String(v || 'un').trim().toLowerCase(); return /^(?:un|und|unid|unidade|unidades|pç|pc|peça|peca)s?\.?$/.test(s) ? 'un' : /^(?:m²|m2)$/.test(s) ? 'm2' : s; };
+const solUnRelatorio = v => { const u=solUnidade(v);return u==='m²'?'m2':u.toLowerCase(); };
 const solQtdRelatorio = v => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null;
 
 // A descrição impressa é somente o nome. TAG, quantidade e peso têm colunas próprias.
@@ -759,27 +832,27 @@ function solCatalogoHtml() {
   if (solTipo(SOL.atual) === 'fixadores') return solFixCatalogoHtml();
   const f = SOL.filtro, cat = solCatalogo();
   const naSol = new Map((SOL.atual?.itens || []).map(x => [solChave(x), Number(x.qtd) || 0]));
-  const t = f.txt.trim().toUpperCase();
+  const t = f.txt.trim();
   const lista = cat.filter(c => (!f.tipo || c.tipo === f.tipo) && (!f.origem || (f.origem === 'ifc' ? c.origem === 'só IFC' : c.origem !== 'só IFC'))
-    && (!f.falta || c.falta > 0) && (!t || `${c.tag} ${c.nome} ${c.produto} ${c.local}`.toUpperCase().includes(t)));
+    && (!f.falta || c.falta > 0) && (!t || solBuscaItem(c,t)));
   const nIfc = cat.filter(c => c.origem === 'só IFC').length;
-  return `<div class="bloco"><div class="bloco-cab"><h2>Adicionar itens — cadastro de Materiais e IFC</h2>
+  return `<div class="bloco"><div class="bloco-cab"><h2>Adicionar itens — Materiais, IFC e canteiro</h2>
       <span class="nota">${cat.length.toLocaleString('pt-BR')} itens (${(cat.length - nIfc).toLocaleString('pt-BR')} do cadastro · ${nIfc.toLocaleString('pt-BR')} só no IFC)</span></div>
     <div class="sol-filtros">
       <input id="solBusca" placeholder="Buscar TAG, nome, produto ou local" value="${esc(f.txt)}">
-      <select id="solTipo"><option value="">Todos os tipos</option><option value="estrutura"${f.tipo === 'estrutura' ? ' selected' : ''}>Estrutura</option><option value="fixador"${f.tipo === 'fixador' ? ' selected' : ''}>Fixadores</option></select>
-      <select id="solOrigem"><option value="">Cadastro e IFC</option><option value="cad"${f.origem === 'cad' ? ' selected' : ''}>Só do cadastro</option><option value="ifc"${f.origem === 'ifc' ? ' selected' : ''}>Só no IFC (fora do cadastro)</option></select>
-      <label class="sol-chk"><input type="checkbox" id="solFalta"${f.falta ? ' checked' : ''}> só o que falta chegar</label>
+      <select id="solTipo"><option value="">Todos os tipos</option><option value="estrutura"${f.tipo === 'estrutura' ? ' selected' : ''}>Estrutura</option><option value="fixador"${f.tipo === 'fixador' ? ' selected' : ''}>Fixadores</option><option value="material"${f.tipo === 'material' ? ' selected' : ''}>Insumos / materiais</option><option value="avulso"${f.tipo === 'avulso' ? ' selected' : ''}>Itens de canteiro</option></select>
+      <select id="solOrigem"><option value="">Todos os cadastros</option><option value="cad"${f.origem === 'cad' ? ' selected' : ''}>Só do cadastro</option><option value="ifc"${f.origem === 'ifc' ? ' selected' : ''}>Só no IFC (fora do cadastro)</option></select>
+      <label class="sol-chk"><input type="checkbox" id="solFalta"${f.falta ? ' checked' : ''}> só o que falta chegar</label><button type="button" class="btn" data-sol="limpar-filtros">Limpar filtros</button>
       <span class="nota">${lista.length.toLocaleString('pt-BR')} na lista</span>
       ${lista.some(c => c.falta > 0) ? `<button type="button" class="btn" data-sol="addtodos" title="Adiciona cada item da lista com a quantidade que falta chegar">Adicionar todos da lista (o que falta)</button>` : ''}
     </div>
     <div class="tabela-rolagem"><table id="solCat" data-sem-ferramentas><thead><tr><th>TAG</th><th>Nome</th><th>Local</th><th>Tipo</th><th>Origem</th>
       <th class="num">Peso unit. (kg)</th><th class="num">Planejado</th><th class="num">Chegou</th><th class="num">Falta</th><th class="num">Na solicitação</th><th>Quantidade</th></tr></thead><tbody>
       ${lista.map(c => { const q = naSol.get(solChave(c)) || 0; return `<tr data-cat="${esc(c.tag || c.nome)}"><td><b>${esc(c.tag || '(sem TAG)')}</b></td><td>${esc(c.nome)}</td><td class="sol-area">${esc(c.local || '—')}</td>
-        <td>${c.tipo === 'fixador' ? 'Fixador' : 'Estrutura'}</td><td>${esc(c.origem)}</td><td class="num">${solKg(c.peso_unit)}</td>
+        <td>${solTipoItemRot(c)}</td><td>${esc(c.origem)}</td><td class="num">${solKg(c.peso_unit)}</td>
         <td class="num">${nf(c.planejado, 2)}</td><td class="num">${nf(c.chegou, 2)}</td><td class="num ${c.falta > 0 ? 'sol-falta' : ''}">${nf(c.falta, 2)}</td>
         <td class="num">${q ? `<b>${nf(q, 3)}</b>` : '—'}</td>
-        <td class="sol-add"><input class="sol-in num" data-sol-catq value="${c.falta > 0 ? nf(c.falta, 3) : 1}" inputmode="decimal"><button type="button" class="btn" data-sol="add">+ Adicionar</button></td></tr>`; }).join('')}
+        <td class="sol-add"><input class="sol-in num" data-sol-catq value="${c.falta > 0 ? nf(c.falta, 3) : 1}" inputmode="decimal"><small>${esc(c.un)}</small><button type="button" class="btn" data-sol="add">+ Adicionar</button></td></tr>`; }).join('')}
     </tbody></table></div></div>`;
 }
 
@@ -850,13 +923,13 @@ function solLigar(box) {
       mudarAba('m3d');
       toast('Modo solicitação: selecione a área no 3D e aperte "Adicionar à solicitação".');
       if (typeof m3dPainelSel === 'function' && typeof M3 !== 'undefined' && M3.d) { m3dDefinirCores('real'); m3dPainelSel(); }
+
     } else if (ac === 'manual') {
-      if (!a) return;
-      a.itens.push({ tag: '', nome: 'ITEM AVULSO', un: 'un', peso_unit: 0, qtd: 1, origem: 'manual', local: '', area: '', obs: '' });
-      solMudou(true);
-      const ins = box.querySelectorAll('.sol-itens tbody tr');
-      ins[ins.length - 1]?.scrollIntoView({ block: 'center' });
-      solEditarNome(a.itens.length - 1);
+      solAvulsoAbrir();
+    } else if (ac === 'avulso-editar') {
+      solAvulsoAbrir(+b.dataset.avulso);
+    } else if (ac === 'limpar-filtros') {
+      SOL.filtro={txt:'',tipo:'',origem:'',falta:false};solRefazerCatalogo();
     } else if (ac === 'rem') {
       const k = +b.closest('tr').dataset.k;
       a.itens.splice(k, 1); solMudou(true);
@@ -868,7 +941,7 @@ function solLigar(box) {
     } else if (ac === 'addtodos') {
       const f = SOL.filtro, t = f.txt.trim().toUpperCase();
       const lista = solCatalogo().filter(c => c.falta > 0 && (!f.tipo || c.tipo === f.tipo) && (!f.origem || (f.origem === 'ifc' ? c.origem === 'só IFC' : c.origem !== 'só IFC'))
-        && (!t || `${c.tag} ${c.nome} ${c.produto} ${c.local}`.toUpperCase().includes(t)));
+        && (!t || solBuscaItem(c,t)));
       if (lista.length > 300 && !b.dataset.conf) { b.dataset.conf = '1'; b.textContent = `Confirmar: adicionar ${lista.length} itens`; return; }
       solAddDoCatalogo(lista.map(c => [c, c.falta]));
     } else if (ac === 'excluir') {
@@ -912,6 +985,7 @@ function solLigar(box) {
   });
   box.addEventListener('input', ev => {
     const el = ev.target, a = SOL.atual;
+    if (el.id === 'solBuscaAvulsos') { SOL.buscaAvulsos=el.value;const p=el.selectionStart;renderSolicitacao();const n=document.getElementById('solBuscaAvulsos');n.focus();n.setSelectionRange(p,p);return; }
     if (el.id === 'solBusca') { SOL.filtro.txt = el.value; solRefazerCatalogo(); return; }
     if (el.id === 'solBuscaReg') { SOL.buscaReg = el.value; const p = el.selectionStart; renderSolicitacao(); const n = document.getElementById('solBuscaReg'); n.focus(); n.setSelectionRange(p, p); return; }
     if (!a) return;
@@ -923,6 +997,7 @@ function solLigar(box) {
       if (!x) return;
       if (el.dataset.solCampo === 'obs') x.obs = el.value;
       else if (el.dataset.solCampo === 'nome') x.nome = el.value;
+      else if (el.dataset.solCampo === 'un') x.un=solUnidade(el.value);
       else if (el.dataset.solCampo === 'tag') x.tag = el.value.toUpperCase();
       else {
         const v = solNum(el.value);
@@ -964,7 +1039,7 @@ function solRefazerCatalogo() {
 
 function solAddDoCatalogo(pares) {
   const itens = pares.map(([c, q]) => ({ tag: c.tag, nome: c.nome, un: c.un, peso_unit: c.peso_unit, qtd: Math.round(q * 1000) / 1000,
-    origem: c.origem === 'só IFC' ? 'ifc' : 'cadastro', local: c.local }));
+    origem: c.avulso_id ? 'manual' : c.origem === 'só IFC' ? 'ifc' : 'cadastro', local: c.local }));
   solAdicionarItens(itens, pares.length > 1 ? 'catálogo' : '');
 }
 
@@ -1096,7 +1171,7 @@ function solFixTabela(itens, catalogo) {
 }
 function solFixCatalogoHtml() {
   const t = SOL.filtro.txt.trim().toUpperCase();
-  const itens = solCatalogo().filter(c => c.tipo === 'fixador' && (!t || `${c.tag} ${c.nome}`.toUpperCase().includes(t)));
+  const itens = solCatalogo().filter(c => c.tipo === 'fixador' && (!t || solBuscaItem(c,t)));
   return `<div class="bloco"><div class="bloco-cab"><h2>Adicionar fixadores — catálogo</h2><span class="nota">Informe a quantidade que precisa solicitar.</span></div><div class="sol-filtros"><input id="solBusca" placeholder="Buscar TAG ou nome" value="${esc(SOL.filtro.txt)}"><span class="nota">${itens.length} item(ns)</span></div>${solFixTabela(itens, true)}${!itens.length ? '<table id="solCat" hidden></table>' : ''}</div>`;
 }
 

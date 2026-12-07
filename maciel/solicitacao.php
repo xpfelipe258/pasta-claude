@@ -70,7 +70,7 @@ if (!is_array($d)) { sol_resp(400, ['erro' => 'Pedido inválido.']); }
 $acao = (string)($d['acao'] ?? '');
 $podeEditar = !usuario_so_leitura($u, 'suprimentos');
 $redmine = sol_redmine_vinculado($u);
-if (in_array($acao, ['salvar', 'criar', 'email', 'excluir', 'mapa', 'mapa_excluir', 'enviar', 'cancelar', 'reabrir', 'redmine_projetos', 'redmine_opcoes', 'redmine_config', 'redmine_config_salvar'], true) && !$podeEditar) {
+if (in_array($acao, ['avulso_salvar', 'salvar', 'criar', 'email', 'excluir', 'mapa', 'mapa_excluir', 'enviar', 'cancelar', 'reabrir', 'redmine_projetos', 'redmine_opcoes', 'redmine_config', 'redmine_config_salvar'], true) && !$podeEditar) {
     sol_resp(403, ['erro' => 'Seu usuário tem acesso somente para consulta.']);
 }
 if (in_array($acao, ['enviar', 'redmine_projetos', 'redmine_opcoes', 'redmine_config', 'redmine_config_salvar'], true) && !$redmine) {
@@ -80,7 +80,10 @@ if (in_array($acao, ['enviar', 'redmine_projetos', 'redmine_opcoes', 'redmine_co
 try {
     sol_garantir();
     if ($acao === 'listar') {
-        sol_resp(200, ['ok' => true, 'solicitacoes' => sol_listar($obraId), 'pode_editar' => $podeEditar, 'pode_enviar' => $podeEditar && $redmine]);
+        sol_resp(200, ['ok' => true, 'solicitacoes' => sol_listar($obraId), 'pode_editar' => $podeEditar, 'pode_enviar' => $podeEditar && $redmine, 'itens_avulsos' => sol_catalogo_listar($obraId), 'materiais_cadastro' => sol_materiais_cadastrados($obraId)]);
+    }
+    if ($acao === 'avulso_salvar') {
+        sol_resp(200, ['ok' => true, 'item' => sol_catalogo_salvar($obraId, $u, $d), 'itens_avulsos' => sol_catalogo_listar($obraId)]);
     }
     if ($acao === 'documento') {
         sol_resp(200, ['ok' => true, 'documento' => sol_documento($obraId, $u, (int)($d['id'] ?? 0))]);
