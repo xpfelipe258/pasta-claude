@@ -29,8 +29,10 @@ $id = filter_var($_GET['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_r
 if (!$id) sol_pdf_responder_erro(400, 'Solicitação inválida.');
 try {
     sol_garantir();
-    $doc = sol_pdf_registrado($obraId, $id);
-    $arquivo = preg_replace('/[^A-Za-z0-9_.-]/', '_', $doc['solicitacao']['codigo']) . '.pdf';
+    $revisao = isset($_GET['revisao']) ? filter_var($_GET['revisao'], FILTER_VALIDATE_INT, ['options'=>['min_range'=>1]]) : null;
+    if (isset($_GET['revisao']) && !$revisao) sol_pdf_responder_erro(400, 'Revisão inválida.');
+    $doc = $revisao ? sol_pdf_versao($obraId, $id, $revisao) : sol_pdf_registrado($obraId, $id);
+    $arquivo = preg_replace('/[^A-Za-z0-9_.-]/', '_', ($doc['solicitacao']['codigo'] ?? pathinfo($doc['arquivo'], PATHINFO_FILENAME))) . '.pdf';
     $disposicao = ($_GET['baixar'] ?? '') === '1' ? 'attachment' : 'inline';
     header('Content-Type: application/pdf');
     header('Content-Disposition: ' . $disposicao . '; filename="' . $arquivo . '"; filename*=UTF-8\'\'' . rawurlencode($arquivo));
