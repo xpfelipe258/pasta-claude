@@ -2253,3 +2253,7 @@ tr.sol-det table { margin: 6px 0 10px; }
 .sol-acoes-lin { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; max-width: 205px; }
 .sol-acoes-lin .btn { padding-left: 9px; padding-right: 9px; }
 .sol-acoes-lin .btn { white-space: nowrap; margin: 0; }
+
+/* Planejamento: duas versões do documento no mesmo menu. */
+.pl-doc-menu{position:relative;display:inline-block}.pl-doc-menu>summary{list-style:none;cursor:pointer;user-select:none}.pl-doc-menu>summary::-webkit-details-marker{display:none}
+.pl-doc-opcoes{position:absolute;right:0;top:calc(100% + 5px);z-index:65;width:270px;max-width:calc(100vw - 32px);display:grid;gap:5px;padding:8px;background:var(--card);color:var(--fg);border:1px solid var(--linha-forte);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.16)}.pl-doc-opcoes>.btn{text-align:left;width:100%;white-space:normal;justify-content:flex-start}

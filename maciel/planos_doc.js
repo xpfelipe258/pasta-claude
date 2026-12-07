@@ -716,6 +716,116 @@ footer{margin:28px 0 8px;font-size:12px;color:var(--fg2)}
 @media print{body{background:#fff;padding:0;max-width:none}.topo-acoes{display:none}.etapa,.atv{break-inside:avoid}.capa,.etapa{border-color:#bbb}a{color:inherit}.chip{-webkit-print-color-adjust:exact;print-color-adjust:exact}.sel,.barra span,.num,.impacto,.sit,.casc,.alerta-box{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 `;
 
+
+const PLDC_FECH_DEP={pre:[],sup:[],inst:['pre','sup'],alin:['inst'],telha:['alin'],estrutura:['pre','sup']};
+function pldcFechamento(x){
+  const it=x.it||{},a=x.ativ?.it?._bmAt||{};
+  const local=ganNorm([it.frente,it.atividade,a.item_desc,a.atividade].filter(Boolean).join(' '));
+  if(!/FECH(?:AMENTO)?[.\s-]*LATERAL|LATERAL.*FECH/.test(local))return '';
+  const nome=ganNorm([it.atividade,a.atividade].filter(Boolean).join(' '));
+  if(/TELHA/.test(nome))return 'telha';
+  if(/ALINH|PRUMO/.test(nome)&&/TERCA/.test(nome))return 'alin';
+  if(/PRE[ .-]*MONT/.test(nome)&&/TERCA/.test(nome))return 'pre';
+  if(/SUPORTE/.test(nome))return 'sup';
+  if(/TERCA/.test(nome)&&!/ESTRUTURA/.test(nome))return 'inst';
+  return 'estrutura';
+}
+function pldcFechAnteriores(id){
+  const vistos=new Set(),fila=[...(PLDC_FECH_DEP[id]||[])];
+  while(fila.length){const d=fila.shift();if(vistos.has(d))continue;vistos.add(d);fila.push(...(PLDC_FECH_DEP[d]||[]));}
+  return vistos;
+}
+function pldcSucessoras(c,x){
+  const tipo=pldcFechamento(x);
+  if(tipo)return c.itens.filter(y=>y!==x&&ganNorm(y.it.frente)===ganNorm(x.it.frente)).filter(y=>{
+    const outro=pldcFechamento(y);
+    return outro&&((tipo==='estrutura'&&outro==='telha')||pldcFechAnteriores(outro).has(tipo));
+  });
+  return pldSucessoras(c,x).map(s=>s.y);
+}
+function pldcPremissa(x){
+  const tipo=pldcFechamento(x),frases={
+    pre:'Preparar e conferir os conjuntos de terças por trecho antes da instalação.',
+    sup:'Posicionar e conferir os suportes antes da instalação das terças do trecho.',
+    inst:'Concluir a pré-montagem das terças e a instalação dos suportes do mesmo trecho antes de instalar as terças.',
+    alin:'Concluir a instalação das terças do trecho antes de alinhar e conferir o conjunto.',
+    telha:'Concluir e conferir o alinhamento das terças do trecho antes de instalar as telhas do fechamento lateral.',
+    estrutura:'Executar por trecho: pré-montagem das terças e instalação dos suportes, instalação das terças e alinhamento antes do telhamento lateral.'
+  };
+  if(tipo)return frases[tipo];
+  const e=pldEtapasDe(x),antes=[...new Set(e.ids.flatMap(id=>pldDeps(e.fluxo,id)))].map(id=>pldEtapa(e.fluxo,id)?.nome).filter(Boolean);
+  return antes.length?'Concluir e conferir, no mesmo trecho, as etapas antecedentes: '+antes.join('; ')+'.':
+    'Executar conforme o projeto e a sequência do trecho, com conferência das interfaces pela gestão da obra.';
+}
+function pldcAcao(x){
+  const t=pldcFechamento(x),acoes={
+    pre:'Pré-montar os conjuntos de terças, identificados por trecho e conforme o projeto.',
+    sup:'Instalar os suportes das terças nas posições de projeto, conferindo locação e fixação.',
+    inst:'Instalar e fixar as terças nos suportes, conforme o projeto do trecho.',
+    alin:'Alinhar e conferir as terças e suas interfaces para a instalação das telhas.',
+    telha:'Instalar e fixar as telhas do fechamento lateral, conferindo alinhamento, sobreposições e acabamento.',
+    estrutura:'Executar a estrutura do fechamento lateral por trecho, com suportes, terças e conferência do alinhamento.'
+  };
+  return acoes[t]||'Executar '+x.it.atividade+' no local e na quantidade planejados, conforme o projeto e a sequência executiva.';
+}
+function pldcImpacto(c,x){
+  const nomes=[...new Set(pldcSucessoras(c,x).map(y=>y.it.atividade))];
+  if(nomes.length)return 'Se esta atividade não for concluída no prazo planejado, poderá ser necessário reprogramar '+nomes.join('; ')+', com reflexo na conclusão do trecho.';
+  const tipo=pldcFechamento(x);
+  if(tipo&&tipo!=='telha')return 'Se esta atividade não for concluída no prazo planejado, a sequência de instalação e alinhamento das terças e o telhamento lateral do trecho poderão precisar de reprogramação.';
+  return 'Se esta atividade não for concluída no prazo planejado, sua entrega e a conclusão das interfaces do trecho poderão precisar de reprogramação.';
+}
+
+function pldcOrdem(x){
+  const tipo=pldcFechamento(x),fech={pre:0,sup:1,estrutura:2,inst:2,alin:3,telha:4};
+  if(tipo)return fech[tipo];
+  const e=pldEtapasDe(x);
+  return e.ids.length?Math.min(...e.ids.map(id=>PLD_ORDEM[e.fluxo].indexOf(id))):999;
+}
+
+function pldcDados(pl){
+  const vis=typeof plVistaDoPlano==='function'?plVistaDoPlano(pl):{pl,c:plCalc(pl)};
+  const itens=vis.c.itens.slice().sort((a,b)=>String(a.it.frente).localeCompare(String(b.it.frente),'pt')||String(a.it.inicio).localeCompare(String(b.it.inicio))||pldcOrdem(a)-pldcOrdem(b)||String(a.it.atividade).localeCompare(String(b.it.atividade),'pt'));
+  if(!itens.length)throw new Error('Este planejamento não possui atividades na visão selecionada.');
+  return {pl:vis.pl,c:{...vis.c,itens},emp:vis.emp||''};
+}
+const PLDC_CSS=`<style>
+.pldc-resumo{display:flex;gap:12px;flex-wrap:wrap;margin:12px 0}.pldc-resumo>div{flex:1;min-width:130px;padding:10px 12px;background:#f1f5f9;border-left:4px solid #0b4f9c}.pldc-resumo small{display:block;font-size:10px;color:#51606f}.pldc-resumo b{font-size:14px;color:#0a2c57}
+.pldc-premissas{padding:12px 15px;background:#f1f5f9;border-left:4px solid #0b4f9c;margin:14px 0;break-inside:avoid}.pldc-premissas p{margin:5px 0}.pldc-seq{font-weight:700;line-height:1.7;color:#0a2c57}
+.pldc-atividade{border:1px solid #d8e1ee;border-radius:8px;margin:12px 0;break-inside:avoid;page-break-inside:avoid;overflow:hidden}.pldc-atividade header{background:#edf3fb;padding:10px 12px;border-bottom:1px solid #d8e1ee}.pldc-atividade header b{font-size:13px;color:#0a2c57}.pldc-atividade header p{margin:4px 0 0;font-size:10.5px}
+.pldc-atividade dl{margin:0;padding:8px 12px}.pldc-atividade dt{font-weight:700;color:#0a2c57;font-size:10px;text-transform:uppercase;margin-top:7px}.pldc-atividade dd{margin:3px 0 8px;line-height:1.5}.pldc-fecho{font-size:10px;color:#51606f;margin-top:15px}
+</style>`;
+async function plDocClienteHtml(pl){
+  const d=pldcDados(pl),c=d.c,p=d.pl;
+  if(typeof tplDocumento!=='function')throw new Error('O padrão de relatórios ainda não foi carregado. Atualize a página.');
+  if(typeof tplIdentidadeCarregar==='function')await tplIdentidadeCarregar();
+  await tplLogosCarregar();
+  const locais=[...new Set(c.itens.map(x=>cap(x.it.frente)))],fechamento=c.itens.some(x=>!!pldcFechamento(x));
+  const cards=c.itens.map((x,i)=>{
+    const it=x.it,un=it.unidade||'un';
+    return `<article class="pldc-atividade"><header><b>${i+1}. ${esc(it.atividade)}</b>
+      <p>${esc(cap(it.frente))} · ${fdA(it.inicio)} a ${fdA(it.fim)} · <b>${plFmt(it.qtd,un)} ${esc(un)}</b>${x.meta>0?' · meta planejada: '+plFmtTaxa(x.meta)+' '+esc(un)+'/dia útil':''}</p></header>
+      <dl><dt>O que será feito</dt><dd>${esc(pldcAcao(x))}</dd>
+      <dt>Premissa de execução</dt><dd>${esc(pldcPremissa(x))}</dd>
+      <dt>Impacto se não concluída no prazo</dt><dd>${esc(pldcImpacto(c,x))}</dd></dl></article>`;
+  }).join('');
+  const corpo=`<p>Plano de ação para executar as atividades programadas no período, com coordenação e acompanhamento da gestão da obra.</p>
+    <div class="pldc-resumo"><div><small>PERÍODO PLANEJADO</small><b>${fdA(p.inicio)} a ${fdA(p.fim)}</b></div>
+    <div><small>ATIVIDADES PLANEJADAS</small><b>${nf(c.itens.length)}</b></div><div><small>COORDENAÇÃO</small><b>${esc(p.responsavel||'Gestão da obra')}</b></div></div>
+    <p class="nota"><b>Locais:</b> ${locais.map(esc).join(' · ')}</p>
+    <h2>Premissas do plano de ação</h2><div class="pldc-premissas">
+      <p>A execução será organizada por trecho, respeitando as interfaces e as conferências técnicas de cada etapa, sob coordenação da gestão da obra.</p>
+      ${fechamento?'<p><b>Fechamento lateral — sequência considerada:</b></p><p class="pldc-seq">Pré-montagem das terças + instalação dos suportes → instalação das terças → alinhamento das terças → instalação das telhas do fechamento lateral.</p><p>Pré-montagem e suportes antecedem a instalação das terças. A conclusão e a conferência de cada trecho orientam o início da etapa seguinte.</p>':''}
+      <p>As premissas descrevem a sequência executiva considerada para cumprir as datas e quantidades programadas.</p></div>
+    <h2>Atividades planejadas e efeitos no sequenciamento</h2>${cards}
+    <p class="pldc-fecho">As datas e quantidades são as previstas no planejamento selecionado. Os impactos descritos são condicionais ao cumprimento dessas datas e orientam a coordenação das etapas e interfaces.</p>`;
+  return tplDocumento({titulo:'Plano de ação — '+(p.nome||'Planejamento'),subtitulo:fdA(p.inicio)+' a '+fdA(p.fim)+(d.emp?' · '+d.emp:''),meta:'Atividades planejadas · sequência executiva · impactos no sequenciamento',corpo,css:PLDC_CSS,publico:'cliente'});
+}
+async function plBaixarDocCliente(pl){
+  const html=await plDocClienteHtml(pl),nome='plano-acao-cliente-'+String(pl.nome||'plano').replace(/[^\w-]+/g,'_')+'-'+plBase()+'.html';
+  reAbrirPrevia(html,nome,'Plano de ação — cliente · '+(pl.nome||''));
+}
+
 // ---------------------------------------------------------------- aba "Liberação do fluxo" (perguntas sim/não por atividade)
 function plLiberacao(pl, c, box) {
   const m = x => pldEtapasDe(x), ord = x => (m(x).fluxo === 'galpao' ? 0 : 1000) + (m(x).ids.length ? PLD_ORDEM[m(x).fluxo].indexOf(m(x).ids[0]) : 99);
@@ -736,7 +846,7 @@ function plLiberacao(pl, c, box) {
   const n = { retorna: 0, pendente: 0, liberada: 0 };
   c.itens.forEach(x => { const s = pldPortaoEstado(x).estado; if (n[s] != null) n[s]++; });
   box.innerHTML = `<div class="bloco"><div class="bloco-cab"><h2>Liberação do fluxo — material · descarregamento · checklist</h2></div>
-    <p class="nota">Antes de cada atividade, responda em ordem: <b>o material chegou?</b> → <b>foi descarregado?</b> → <b>checklist aprovado?</b> (esta última só para o que vem depois do checklist no galpão). <b>Sim</b> = prossegue; <b>Não</b> = <b>retorna</b> àquela etapa e a atividade fica bloqueada (informe a previsão de chegada para o plano calcular o atraso). A resposta fica gravada com data, hora e quem respondeu, e entra no documento “Baixar planejamento”.</p>
+    <p class="nota">Antes de cada atividade, responda em ordem: <b>o material chegou?</b> → <b>foi descarregado?</b> → <b>checklist aprovado?</b> (esta última só para o que vem depois do checklist no galpão). <b>Sim</b> = prossegue; <b>Não</b> = <b>retorna</b> àquela etapa e a atividade fica bloqueada (informe a previsão de chegada para o plano calcular o atraso). A resposta fica gravada com data, hora e quem respondeu, e entra na versão “Planejamento completo — gestão”.</p>
     <p class="nota"><b>${n.liberada}</b> liberada(s) · <b>${n.pendente}</b> a confirmar · <b class="${n.retorna ? 'valor-neg' : ''}">${n.retorna}</b> retornando</p>
     <div class="tabela-rolagem"><table class="pl-tab pl-lib"><thead><tr><th>Atividade</th><th>Etapa do fluxo</th>${PLD_PORTOES.map(g => `<th>${g.rot}</th>`).join('')}<th>Situação</th></tr></thead><tbody>${linhas}</tbody></table></div></div>`;
 }
@@ -798,10 +908,34 @@ function plBaixarDoc(pl) {
   const nome = `planejamento-${String(pl.nome || 'plano').replace(/[^\w\-]+/g, '_')}-${plBase()}.html`;
   reAbrirPrevia(html, nome, `Planejamento · ${pl.nome || ''}`);   // visualização antes de baixar
 }
-document.addEventListener('click', ev => {
-  const b = ev.target.closest && ev.target.closest('[data-pl-doc]');
-  if (!b) return;
-  const pl = plPlano(PL.sel);
-  if (!pl) return;
-  try { plBaixarDoc(pl); } catch (e) { toast('Não foi possível gerar o documento: ' + (e.message || e), true); }
+
+let PLDC_GERANDO=false;
+document.addEventListener('click',async ev=>{
+  const b=ev.target.closest&&ev.target.closest('[data-pl-doc]');
+  document.querySelectorAll('.pl-doc-menu[open]').forEach(m=>{if(b||!m.contains(ev.target))m.open=false;});
+  if(!b||PLDC_GERANDO)return;
+  const pl=plPlano(PL.sel);if(!pl)return;
+  PLDC_GERANDO=true;b.disabled=true;
+  try{if(b.dataset.plDoc==='cliente')await plBaixarDocCliente(pl);else plBaixarDoc(pl);}
+  catch(e){toast('Não foi possível gerar o documento: '+(e.message||e),true);}
+  finally{PLDC_GERANDO=false;b.disabled=false;}
 });
+document.addEventListener('keydown',ev=>{
+  if(ev.key!=='Escape')return;
+  document.querySelectorAll('.pl-doc-menu[open]').forEach(m=>{m.open=false;m.querySelector('summary')?.focus();});
+});
+
+
+function pldcPosicionarMenu(menu){
+  const box=menu.querySelector('.pl-doc-opcoes'),botao=menu.querySelector('summary');
+  if(!box||!botao)return;
+  const r=botao.getBoundingClientRect();
+  box.style.position='fixed';
+  box.style.left=Math.max(12,Math.min(r.left,window.innerWidth-box.offsetWidth-12))+'px';
+  box.style.right='auto';
+  box.style.top=Math.max(12,Math.min(r.bottom+5,window.innerHeight-box.offsetHeight-12))+'px';
+}
+document.addEventListener('toggle',ev=>{
+  if(ev.target.matches?.('.pl-doc-menu')&&ev.target.open)pldcPosicionarMenu(ev.target);
+},true);
+window.addEventListener('resize',()=>document.querySelectorAll('.pl-doc-menu[open]').forEach(m=>m.open=false));

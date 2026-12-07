@@ -817,7 +817,7 @@ function plRenderPainel() {
       <p class="nota">${fdA(pl.inicio)} a ${fdA(pl.fim)} · ${plDias(pl.inicio, pl.fim).length} dias úteis · ${pl.itens.length} atividade(s) · empresa executora: <b>${esc(emps.join(' / ') || 'todas as empresas')}</b>${pl.responsavel ? ' · responsável: ' + esc(pl.responsavel) : ''} · realizado só dentro do período (${fdA(pl.inicio)} a ${fdA(minD(pl.fim, c.baseRef))})</p>
       ${pl.objetivo ? `<p class="pl-objetivo">${esc(pl.objetivo)}</p>` : ''}
       ${selEmp || vis.emp ? `<div class="barra-acoes">${selEmp}${vis.emp ? `<span class="nota">plano e realizado só da <b>${esc(vis.emp)}</b> · ${c.itens.length} de ${pl.itens.length} atividade(s)</span>` : ''}</div>` : ''}</div>
-    <div class="acoes"><button class="btn" data-pl-editar>Editar planejamento</button><button class="btn primario" data-pl-doc>Baixar planejamento</button><button class="btn" data-pl-csv>Exportar CSV</button>
+    <div class="acoes"><button class="btn" data-pl-editar>Editar planejamento</button><details class="pl-doc-menu"><summary class="btn primario">Baixar planejamento ▾</summary><div class="pl-doc-opcoes"><button type="button" class="btn" data-pl-doc="gestao">Planejamento completo — gestão</button><button type="button" class="btn" data-pl-doc="cliente">Plano de ação — cliente</button></div></details><button class="btn" data-pl-csv>Exportar CSV</button>
       <button class="btn" data-pl-status="${pl.status === 'concluido' ? 'ativo' : 'concluido'}">${pl.status === 'concluido' ? 'Reabrir' : 'Marcar concluído'}</button>
       <button class="btn perigo" data-pl-excluir>Excluir</button></div></div>`;
   h += '<div class="tiles">' +

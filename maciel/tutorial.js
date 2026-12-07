@@ -36,6 +36,8 @@ const TUT_TOPICOS = [
   { id: 'glossario', mod: 'ini', aba: 'tutorial', titulo: 'Palavras usadas no sistema (glossário)', novo: '2026-11-17',
     resumo: 'O significado, em linguagem simples, das palavras que aparecem nas telas.',
     termos: [
+      ['Plano de ação para o cliente', 'Versão do planejamento com as atividades programadas, ações, premissas executivas e impactos condicionais no sequenciamento. Use a prévia para conferir e baixar o PDF destinado ao cliente.'],
+      ['Premissa executiva', 'Sequência técnica considerada para realizar uma atividade, como alinhar as terças de um trecho antes de instalar as telhas. A premissa descreve como o trabalho será coordenado.'],
       ['Capacidade de produção por material', 'Quantidade que os materiais recebidos e as composições cadastradas permitem executar, limitada às peças do IFC por local; a pré-montagem de joists sem conjunto próprio no IFC usa a quantidade do catálogo/produção. Não é uma taxa de produtividade. Sem vínculo confirmado, a quantidade não é liberada.'],
       ['Período do relatório no Redmine', 'Em Pessoal e Equipamentos, as datas e os filtros são escolhidos antes do destino do envio. A tarefa recebe um PDF novo do período confirmado, mesmo quando já existe um destino salvo.'],
       ['Detalhamento de equipamentos no BM', 'Lista dos custos por máquina em Descontos e valor a faturar: uso ou locação e abastecimento. As linhas detalham a soma em negrito; não são novos descontos. No BM fechado, o total registrado permanece preservado.'],
@@ -257,6 +259,10 @@ const TUT_TOPICOS = [
   { id: 'plan', mod: 'prod', aba: 'plan', titulo: 'Planejamento 5W2H',
     resumo: 'Transforma o cronograma em planos de execução: o que, por quê, onde, quando, quem, como e quanto — com divisão por empresa, curva S e fluxo.',
     passos: [
+      { t: 'Em "Baixar planejamento", escolha "Planejamento completo — gestão" para a análise interna ou "Plano de ação — cliente" para preparar o PDF destinado ao cliente.', alvo: '.pl-doc-menu', novo: '2026-12-07' },
+      { t: 'A versão do cliente mostra as atividades, datas e quantidades planejadas, as ações, as premissas de execução e o impacto condicional no sequenciamento. A coordenação é da gestão da obra.', novo: '2026-12-07' },
+      { t: 'No fechamento lateral, a sequência considerada é: pré-montagem das terças e suportes; instalação das terças; alinhamento; instalação das telhas. As premissas descrevem a ordem do trabalho por trecho.', novo: '2026-12-07' },
+      { t: 'Confira a prévia e baixe o PDF para encaminhar ao cliente. O relatório segue o logo de gestão e o logo do cliente cadastrados na obra.', novo: '2026-12-07' },
       { t: 'A "Sugestão do cronograma" mostra, para o período escolhido, o saldo de cada atividade e a taxa por dia necessária.', alvo: '#segPlanSub' },
       { t: 'Marque as atividades e clique em "Criar planejamento": o assistente abre já com quantidades e datas sugeridas.' },
       { t: 'No assistente, ao marcar a caixa de uma atividade a lista fica no mesmo lugar: dá para descer e ir marcando uma atrás da outra.', novo: '2026-12-01' },
