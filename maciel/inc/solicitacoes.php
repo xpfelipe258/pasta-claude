@@ -44,6 +44,14 @@ function sol_garantir()
     bd()->exec("CREATE TABLE IF NOT EXISTS sup_solicitacao_pdfs (solicitacao_id INT PRIMARY KEY, obra_id INT NOT NULL,
         versao VARCHAR(64) NOT NULL, conteudo $pdfLongo NOT NULL, gerado_em VARCHAR(19) NOT NULL)$fim");
     bd()->exec("CREATE TABLE IF NOT EXISTS sup_solicitacao_versoes (solicitacao_id INT NOT NULL, obra_id INT NOT NULL, revisao INT NOT NULL, dados $longo NOT NULL, pdf $pdfLongo NULL, enviado_em VARCHAR(19) NOT NULL, PRIMARY KEY (solicitacao_id, revisao))$fim");
+    $colsPdf = $driver === "sqlite" ? bd()->query("PRAGMA table_info(sup_solicitacao_pdfs)")->fetchAll() : bd()->query("SHOW COLUMNS FROM sup_solicitacao_pdfs")->fetchAll();
+    if (!in_array("rv", array_column($colsPdf, $driver === "sqlite" ? "name" : "Field"), true)) {
+        try { bd()->exec("ALTER TABLE sup_solicitacao_pdfs ADD COLUMN rv INT NULL"); }
+        catch (PDOException $e) {
+            $colsPdf = $driver === "sqlite" ? bd()->query("PRAGMA table_info(sup_solicitacao_pdfs)")->fetchAll() : bd()->query("SHOW COLUMNS FROM sup_solicitacao_pdfs")->fetchAll();
+            if (!in_array("rv",array_column($colsPdf,$driver === "sqlite" ? "name" : "Field"),true)) throw $e;
+        }
+    }
     // Situação FINALIZADA (interna 'criada') só vale para quem apertou "Finalizar solicitação" (finalizada_em).
     // Migração única: o antigo "Criar solicitação" (antes de 04/12/2026 08:26, quando o botão passou a se chamar Finalizar)
     // não finalizava o pedido para o usuário; essas solicitações voltam a CRIADA. O PDF já registrado continua no olho.
@@ -208,6 +216,8 @@ function sol_formatar(array $r)
         'criado_por' => (string)($r['criado_por'] ?? ''), 'criado_em' => (string)($r['criado_em'] ?? ''),
         'atualizado_por' => (string)($r['atualizado_por'] ?? ''), 'atualizado_em' => (string)($r['atualizado_em'] ?? ''),
         'enviado_por' => (string)($r['enviado_por'] ?? ''), 'enviado_em' => (string)($r['enviado_em'] ?? ''),
+        'pdf_rv' => isset($r['pdf_rv']) ? max(0,(int)$r['pdf_rv']) : null,
+        'pdf_revisao_rotulo' => sol_rv_rotulo(sol_rv_documento($r)),
         'revisao' => max((int)($r['revisao'] ?? 0), empty($r['redmine_id']) ? 0 : 1),
         'reenvio_pendente' => !empty($r['reenvio_pendente']),
         'redmine_id' => (int)($r['redmine_id'] ?? 0), 'redmine_url' => (string)($r['redmine_url'] ?? ''),
@@ -220,7 +230,7 @@ function sol_formatar(array $r)
 
 function sol_listar($obraId)
 {
-    $rs = q_global('SELECT s.*, p.versao AS pdf_versao FROM sup_solicitacoes s LEFT JOIN sup_solicitacao_pdfs p ON p.solicitacao_id = s.id AND p.obra_id = s.obra_id WHERE s.obra_id = ? ORDER BY s.id DESC', [(int)$obraId])->fetchAll();
+    $rs = q_global('SELECT s.*, p.versao AS pdf_versao, p.rv AS pdf_rv FROM sup_solicitacoes s LEFT JOIN sup_solicitacao_pdfs p ON p.solicitacao_id = s.id AND p.obra_id = s.obra_id WHERE s.obra_id = ? ORDER BY s.id DESC', [(int)$obraId])->fetchAll();
     return array_map('sol_formatar', $rs);
 }
 
@@ -250,7 +260,7 @@ function sol_enviadas_dia($obraId, $dia)
 
 function sol_obter($obraId, $id)
 {
-    $r = q_global('SELECT s.*, p.versao AS pdf_versao FROM sup_solicitacoes s LEFT JOIN sup_solicitacao_pdfs p ON p.solicitacao_id = s.id AND p.obra_id = s.obra_id WHERE s.obra_id = ? AND s.id = ?', [(int)$obraId, (int)$id])->fetch();
+    $r = q_global('SELECT s.*, p.versao AS pdf_versao, p.rv AS pdf_rv FROM sup_solicitacoes s LEFT JOIN sup_solicitacao_pdfs p ON p.solicitacao_id = s.id AND p.obra_id = s.obra_id WHERE s.obra_id = ? AND s.id = ?', [(int)$obraId, (int)$id])->fetch();
     return $r ?: null;
 }
 
@@ -444,6 +454,33 @@ function sol_documento_hash(array $r)
     return hash('sha256', json_encode($base, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
 }
 
+
+/** O primeiro envio é original; versão interna 2 corresponde a RV-01. */
+function sol_rv_rotulo($rv)
+{
+    $rv=max(0,(int)$rv);
+    return $rv ? 'RV-'.str_pad((string)$rv,2,'0',STR_PAD_LEFT) : 'Original';
+}
+function sol_rv_preparar(array $r)
+{
+    return empty($r['redmine_id']) ? 0 : max(1,(int)($r['revisao']??0));
+}
+function sol_rv_documento(array $r)
+{
+    if (isset($r['pdf_rv'])) return max(0,(int)$r['pdf_rv']);
+    if (empty($r['redmine_id'])) return 0;
+    $pendente=json_decode((string)($r['reenvio_pendente']??''),true);
+    if (is_array($pendente)) return max(0,(int)$pendente['revisao']-1);
+    $antes=json_decode((string)($r['cancelamento']??''),true);
+    $sit=$antes['situacao_antes']??$r['situacao'];
+    return in_array($sit,['rascunho','criada','enviando'],true) ? sol_rv_preparar($r) : max(0,(int)($r['revisao']??1)-1);
+}
+function sol_pdf_nome(array $r,$rv=null)
+{
+    $rv=$rv===null ? sol_rv_documento($r) : max(0,(int)$rv);
+    return (string)$r['codigo'].($rv ? '-'.sol_rv_rotulo($rv) : '').'.pdf';
+}
+
 function sol_documento($obraId, array $u, $id)
 {
     $r = sol_obter($obraId, $id);
@@ -451,9 +488,10 @@ function sol_documento($obraId, array $u, $id)
     $s = sol_formatar($r);
     if (!$s['itens'] || $s['titulo'] === '') { throw new InvalidArgumentException('Informe o título e ao menos um item para criar o PDF.'); }
     $obra = obra_atual() ?: [];
-    return ['solicitacao' => $s, 'mapas' => sol_mapas_ler($r), 'obra' => ['id' => (int)$obraId, 'nome' => (string)($obra['nome'] ?? 'Obra')],
+    $rv = in_array($r['situacao'],['rascunho','criada'],true) ? sol_rv_preparar($r) : sol_rv_documento($r);
+    return ['rv'=>$rv,'rv_rotulo'=>sol_rv_rotulo($rv),'solicitacao' => $s, 'mapas' => sol_mapas_ler($r), 'obra' => ['id' => (int)$obraId, 'nome' => (string)($obra['nome'] ?? 'Obra')],
         'emitido_por' => (string)($u['nome'] ?? $u['login'] ?? ''), 'emitido_em' => sol_agora(),
-        'hash' => sol_documento_hash($r), 'arquivo' => $s['codigo'] . '.pdf'];
+        'hash' => sol_documento_hash($r), 'arquivo' => sol_pdf_nome($r,$rv)];
 }
 
 // ---------------------------------------------------------------- mapas 3D da seleção (mapeamento pelo Modelo 3D)
@@ -602,10 +640,12 @@ function sol_criar($obraId, array $u, array $d, $pdf)
         if (!$r) throw new RuntimeException('Solicitação não encontrada.', 404);
         if (!in_array($r['situacao'], ['rascunho', 'criada'], true)) throw new RuntimeException('Esta solicitação já foi enviada ou está em envio.', 409);
         if (!is_string($d['documento_hash'] ?? null) || !hash_equals(sol_documento_hash($r), $d['documento_hash'])) throw new RuntimeException('A solicitação mudou. Confira os itens e crie novamente.', 409);
+        $rv=sol_rv_preparar($r);
+        if (($rv>0 && !array_key_exists('documento_rv',$d)) || (array_key_exists('documento_rv',$d) && (string)$d['documento_rv'] !== (string)$rv)) throw new RuntimeException('A revisão do documento mudou. Atualize o sistema e finalize novamente para registrar o PDF com RV.',409);
         $s = sol_formatar($r);
         if (!$s['itens'] || !$s['titulo']) throw new InvalidArgumentException('Informe o título e ao menos um item.');
         q_global('DELETE FROM sup_solicitacao_pdfs WHERE solicitacao_id = ? AND obra_id = ?', [$id, (int)$obraId]);
-        q_global('INSERT INTO sup_solicitacao_pdfs (solicitacao_id, obra_id, versao, conteudo, gerado_em) VALUES (?, ?, ?, ?, ?)', [$id, (int)$obraId, $d['documento_hash'], base64_encode($pdf), sol_agora()]);
+        q_global('INSERT INTO sup_solicitacao_pdfs (solicitacao_id, obra_id, versao, conteudo, gerado_em, rv) VALUES (?, ?, ?, ?, ?, ?)', [$id, (int)$obraId, $d['documento_hash'], base64_encode($pdf), sol_agora(), $rv]);
         // Qualquer usuário com edição em Suprimentos finaliza, não só quem criou; fica registrado quem finalizou.
         q_global("UPDATE sup_solicitacoes SET situacao = 'criada', finalizada_em = ?, finalizada_por = ? WHERE id = ? AND obra_id = ?", [sol_agora(), mb_substr((string)($u['nome'] ?? ''), 0, 120), $id, (int)$obraId]);
         bd()->commit();
@@ -623,7 +663,8 @@ function sol_pdf_registrado($obraId, $id)
     }
     $pdf = base64_decode((string)$p['conteudo'], true);
     sol_pdf_conferir($pdf);
-    return ['pdf' => $pdf, 'arquivo' => $r['codigo'] . '.pdf', 'solicitacao' => sol_formatar($r)];
+    $r['pdf_rv']=$p['rv']??null;
+    return ['pdf' => $pdf, 'arquivo' => sol_pdf_nome($r), 'rv'=>sol_rv_documento($r), 'solicitacao' => sol_formatar($r)];
 }
 
 /** O envio de e-mail usa o mesmo PDF registrado e não muda a situação Redmine. */
@@ -770,8 +811,9 @@ function sol_arquivar_envio(array $r)
     $id=(int)$r["id"]; $oid=(int)$r["obra_id"]; $rev=max(1,(int)($r["revisao"]??0));
     if (empty($r["redmine_id"]) || empty($r["enviado_em"])) throw new RuntimeException("Envio original não registrado.",409);
     if (q_global("SELECT revisao FROM sup_solicitacao_versoes WHERE solicitacao_id=? AND obra_id=? AND revisao=?",[$id,$oid,$rev])->fetch()) return;
-    $p=q_global("SELECT versao,conteudo FROM sup_solicitacao_pdfs WHERE solicitacao_id=? AND obra_id=?",[$id,$oid])->fetch();
+    $p=q_global("SELECT versao,conteudo,rv FROM sup_solicitacao_pdfs WHERE solicitacao_id=? AND obra_id=?",[$id,$oid])->fetch();
     $pdf=$p && hash_equals(sol_documento_hash($r),(string)$p["versao"]) ? $p["conteudo"] : null;
+    $r["pdf_rv"]=$p && isset($p["rv"]) ? (int)$p["rv"] : max(0,$rev-1);
     $r["revisao"]=$rev; unset($r["pdf_versao"],$r["reenvio_pendente"]);
     q_global("INSERT INTO sup_solicitacao_versoes (solicitacao_id,obra_id,revisao,dados,pdf,enviado_em) VALUES (?,?,?,?,?,?)",[$id,$oid,$rev,json_encode($r,JSON_UNESCAPED_UNICODE),$pdf,$r["enviado_em"]]);
 }
@@ -781,7 +823,7 @@ function sol_historico($obraId,$id)
     $out=[];
     foreach(q_global("SELECT revisao,dados,enviado_em,(pdf IS NOT NULL) AS tem_pdf FROM sup_solicitacao_versoes WHERE solicitacao_id=? AND obra_id=? ORDER BY revisao DESC",[(int)$id,(int)$obraId])->fetchAll() as $r){
         $d=json_decode($r["dados"],true)?:[];
-        $out[]=["revisao"=>(int)$r["revisao"],"enviado_em"=>$r["enviado_em"],"enviado_por"=>(string)($d["enviado_por"]??""),"titulo"=>(string)($d["titulo"]??""),"pdf_disponivel"=>(bool)$r["tem_pdf"]];
+        $out[]=["rv_rotulo"=>sol_rv_rotulo(isset($d["pdf_rv"])?$d["pdf_rv"]:max(0,(int)$r["revisao"]-1)),"arquivo"=>sol_pdf_nome($d,isset($d["pdf_rv"])?$d["pdf_rv"]:max(0,(int)$r["revisao"]-1)),"revisao"=>(int)$r["revisao"],"enviado_em"=>$r["enviado_em"],"enviado_por"=>(string)($d["enviado_por"]??""),"titulo"=>(string)($d["titulo"]??""),"pdf_disponivel"=>(bool)$r["tem_pdf"]];
     }
     return $out;
 }
@@ -791,7 +833,7 @@ function sol_pdf_versao($obraId,$id,$revisao)
     $r=q_global("SELECT dados,pdf FROM sup_solicitacao_versoes WHERE solicitacao_id=? AND obra_id=? AND revisao=?",[(int)$id,(int)$obraId,(int)$revisao])->fetch();
     if (!$r || empty($r["pdf"])) throw new RuntimeException("PDF desta versão não disponível.",404);
     $s=json_decode($r["dados"],true)?:[];
-    return ["pdf"=>sol_pdf_conferir(base64_decode($r["pdf"],true)),"arquivo"=>$s["codigo"].".pdf"];
+    return ["pdf"=>sol_pdf_conferir(base64_decode($r["pdf"],true)),"arquivo"=>sol_pdf_nome($s,isset($s["pdf_rv"])?$s["pdf_rv"]:max(0,(int)$revisao-1))];
 }
 function sol_reenvio_destino($obraId,$id)
 {
@@ -801,7 +843,7 @@ function sol_reenvio_destino($obraId,$id)
     if (!$tid) throw new RuntimeException("Esta solicitação ainda não foi enviada.",409);
     $t=sol_redmine("/issues/".$tid.".json")["issue"]??null;
     if (!is_array($t) || (int)($t["id"]??0)!==$tid) throw new RuntimeException("Não foi possível consultar a tarefa original. Confira o acesso ao Redmine.",502);
-    return ["id"=>$tid,"projeto"=>(string)($t["project"]["name"]??$r["redmine_projeto"]),"responsavel"=>(string)($t["assigned_to"]["name"]??"Sem responsável"),"situacao"=>(string)($t["status"]["name"]??$r["redmine_situacao"]),"revisao"=>max(1,(int)($r["revisao"]??0))+1];
+    return ["id"=>$tid,"projeto"=>(string)($t["project"]["name"]??$r["redmine_projeto"]),"responsavel"=>(string)($t["assigned_to"]["name"]??"Sem responsável"),"situacao"=>(string)($t["status"]["name"]??$r["redmine_situacao"]),"rv_rotulo"=>sol_rv_rotulo(sol_rv_preparar($r)),"revisao"=>max(1,(int)($r["revisao"]??0))+1];
 }
 /** Confirma a revisão, inclusive quando o PUT foi aceito mas a resposta se perdeu. */
 function sol_reenvio_concluir($obraId,$id,array $t,array $pendente)
@@ -834,7 +876,7 @@ function sol_reenviar($obraId,array $u,array $d,array $r,$pdf)
     if (!is_array($t) || (int)($t["id"]??0)!==$tid) throw new RuntimeException("Não foi possível consultar a tarefa original. Confira o acesso ao Redmine.",502);
     $s=sol_formatar($r); $rev=max(1,(int)($r["revisao"]??0))+1;
     $pendente=["revisao"=>$rev,"hash"=>$d["documento_hash"],"por"=>mb_substr((string)($u["nome"]??$u["login"]??""),0,120),"em"=>sol_agora(),"marcador"=>"[".$s["codigo"]." / revisão ".$rev." / ".$d["documento_hash"]."]"];
-    $issue=["notes"=>$pendente["marcador"]."\nSOLICITAÇÃO REVISADA — revisão ".$rev.". Esta versão substitui o pedido anterior; utilize o PDF anexado nesta atualização.\nReenviada por ".$pendente["por"]." em ".$pendente["em"]."\n\n".sol_descricao($s,obra_atual()?:[])];
+    $issue=["notes"=>$pendente["marcador"]."\nSOLICITAÇÃO REVISADA — ".sol_rv_rotulo($rev-1).". Esta versão substitui o pedido anterior; utilize o PDF anexado nesta atualização.\nReenviada por ".$pendente["por"]." em ".$pendente["em"]."\n\n".sol_descricao($s,obra_atual()?:[])];
     bd()->beginTransaction();
     try {
         $a=q_global("SELECT * FROM sup_solicitacoes WHERE id=? AND obra_id=?".(sol_driver()==="mysql"?" FOR UPDATE":""),[$id,(int)$obraId])->fetch();
@@ -843,11 +885,11 @@ function sol_reenviar($obraId,array $u,array $d,array $r,$pdf)
     } catch(Throwable $e){if(bd()->inTransaction())bd()->rollBack();throw $e;}
     $iniciou=false;
     try {
-        $nome=$s["codigo"].".pdf";
+        $nome=sol_pdf_nome($r);
         $upload=sol_redmine("/uploads.json?filename=".rawurlencode($nome),"POST",$pdf,"application/octet-stream");
         $token=$upload["upload"]["token"]??"";
         if (!is_string($token) || $token==="") throw new RuntimeException("O Redmine não confirmou o anexo PDF. A tarefa não foi atualizada.",502);
-        $issue["uploads"]=[["token"=>$token,"filename"=>$nome,"content_type"=>"application/pdf","description"=>"Solicitação ".$s["codigo"]." — revisão ".$rev]];
+        $issue["uploads"]=[["token"=>$token,"filename"=>$nome,"content_type"=>"application/pdf","description"=>"Solicitação ".$s["codigo"]." — ".sol_rv_rotulo($rev-1)]];
         $iniciou=true;sol_redmine("/issues/".$tid.".json","PUT",["issue"=>$issue]);
     } catch(Throwable $e){
         if (!$iniciou || in_array((int)$e->getCode(),[400,401,403,404,409,422],true)){
@@ -868,7 +910,9 @@ function sol_enviar($obraId, array $u, array $d)
     if ($r['situacao'] !== 'criada') {
         throw new RuntimeException('Só uma solicitação FINALIZADA pode ser enviada ao Redmine. Finalize ' . $r['codigo'] . ' antes de enviar' . ($r['redmine_id'] ? ' (já está na tarefa #' . $r['redmine_id'] . ')' : '') . '.', 409);
     }
-    $pdf = sol_pdf_registrado($obraId, $id)['pdf'];
+    $docPdf = sol_pdf_registrado($obraId, $id);
+    $pdf = $docPdf['pdf'];
+    if (!empty($r['redmine_id']) && !isset($r['pdf_rv'])) throw new RuntimeException('Finalize novamente a solicitação para identificar a revisão RV no PDF antes de reenviar.',409);
     if (!is_string($d['documento_hash'] ?? null) || !hash_equals(sol_documento_hash($r), $d['documento_hash'])) {
         throw new RuntimeException('A solicitação mudou desde a geração do PDF. Confira os itens e gere o documento novamente.', 409);
     }
@@ -908,7 +952,7 @@ function sol_enviar($obraId, array $u, array $d)
     }
     $criacaoIniciada = false;
     try {
-        $nomePdf = $s['codigo'] . '.pdf';
+        $nomePdf = $docPdf['arquivo'];
         $upload = sol_redmine('/uploads.json?filename=' . rawurlencode($nomePdf), 'POST', $pdf, 'application/octet-stream');
         $token = $upload['upload']['token'] ?? '';
         if (!is_string($token) || $token === '') { throw new RuntimeException('O Redmine não confirmou o anexo PDF. Nenhuma tarefa foi criada.', 502); }

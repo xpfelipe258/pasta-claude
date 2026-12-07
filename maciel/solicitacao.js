@@ -387,7 +387,16 @@ function solPesoTxt(s) {
 
 // ---------------------------------------------------------------- documento PDF da solicitação (o mesmo gerador usado no anexo do Redmine)
 const solPdfTexto = v => String(v ?? '').replace(/\r\n/g, '\n').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/[–—−]/g, '-').replace(/\u00a0/g, ' ');
-function solPdfNome(documento) { return String(documento.arquivo || (documento.solicitacao.codigo + '.pdf')).replace(/[^a-zA-Z0-9_.-]/g, '_'); }
+
+function solRvRotulo(rv) { const n=Math.max(0,Number(rv)||0);return n?'RV-'+String(n).padStart(2,'0'):'Original'; }
+function solRvPdf(documento) {
+  if(documento.rv!==undefined)return Math.max(0,Number(documento.rv)||0);
+  const s=documento.solicitacao||{};
+  if(s.pdf_rv!==null&&s.pdf_rv!==undefined)return Math.max(0,Number(s.pdf_rv)||0);
+  return s.redmine_id ? Math.max(0,Number(s.revisao||1)-(s.situacao==='enviada'?1:0)) : 0;
+}
+
+function solPdfNome(documento) { return String(documento.arquivo || (documento.solicitacao.codigo + (solRvPdf(documento) ? '-' + solRvRotulo(solRvPdf(documento)) : '') + '.pdf')).replace(/[^a-zA-Z0-9_.-]/g, '_'); }
 const solTagRelatorio = v => String(v || '').trim().toUpperCase();
 const solUnRelatorio = v => { const u=solUnidade(v);return u==='m²'?'m2':u.toLowerCase(); };
 const solQtdRelatorio = v => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null;
@@ -477,12 +486,13 @@ async function solConsultarPosicao(documento) {
 
 function solMontarPdf(documento, opcoes = {}) {
   const s = documento.solicitacao, dados = solDadosRelatorio(documento, opcoes.posicao), fixadores = dados.fixadores;
+  const rv=solRvPdf(documento), codigoDocumento=s.codigo+(rv?'-'+solRvRotulo(rv):'');
   const tipoTitulo = fixadores ? 'Solicitação de fixadores' : 'Solicitação de material';
   if (!s.codigo || !s.titulo || !dados.linhas.length) throw new Error('Salve o título e os itens antes de criar a solicitação.');
   const Pdf = opcoes.jsPDF || window.jspdf?.jsPDF;
   if (!Pdf || typeof relPdfCabecalhoTabela !== 'function' || typeof relPdfRodape !== 'function') throw new Error('Atualize o sistema para carregar a biblioteca de relatórios.');
   const pdf = new Pdf({ orientation: 'landscape', unit: 'mm', format: 'a4', compress: true });
-  pdf.setProperties({ title: (opcoes.pendente ? 'PRÉVIA (pendente de finalização) - ' : '') + tipoTitulo + ' - ' + s.codigo, subject: s.titulo, author: s.criado_por || '', creator: 'MTEC Engenharia - Biblioteca de relatórios' });
+  pdf.setProperties({ title: (opcoes.pendente ? 'PRÉVIA (pendente de finalização) - ' : '') + tipoTitulo + ' - ' + codigoDocumento, subject: s.titulo, author: s.criado_por || '', creator: 'MTEC Engenharia - Biblioteca de relatórios' });
   const azul = [10, 44, 87], cinza = [92, 106, 122], tinta = [23, 38, 57], borda = [221, 228, 237];
   const margem = 13, largura = 271, limite = 194;
   const qtd = v => v === null ? '—' : Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
@@ -491,7 +501,7 @@ function solMontarPdf(documento, opcoes = {}) {
   const texto = (t, x, yy, tam = 8, bold = false, cor = tinta, opt = {}) => { pdf.setFont('helvetica', bold ? 'bold' : 'normal'); pdf.setFontSize(tam); pdf.setTextColor(...cor); pdf.text(Array.isArray(t) ? t.map(solPdfTexto) : solPdfTexto(t), x, yy, opt); };
   const quebra = (t, w, tam = 8, bold = false) => { pdf.setFont('helvetica', bold ? 'bold' : 'normal'); pdf.setFontSize(tam); return pdf.splitTextToSize(solPdfTexto(t), w); };
   let y, emTabela = false;
-  const cab = continua => { y = relPdfCabecalhoTabela(pdf, { titulo: tipoTitulo, codigo: s.codigo, emissor: opcoes.emissor, logo: opcoes.logo, cores: opcoes.cores, continuacao: continua }) + 5; };
+  const cab = continua => { y = relPdfCabecalhoTabela(pdf, { titulo: tipoTitulo, codigo: codigoDocumento, emissor: opcoes.emissor, logo: opcoes.logo, cores: opcoes.cores, continuacao: continua }) + 5; };
   const colunas = [
     // Solicitação logo depois da unidade (coluna em destaque). Larguras somam 271 mm.
     ['tag', 'TAG', fixadores ? 16 : 17], ['nome', 'Descrição do item', fixadores ? 42 : 60], ['local', 'Local', 60], ['un', 'Un.', fixadores ? 7 : 8], ['pedido', 'Solicitação', 18],
@@ -578,7 +588,7 @@ function solMontarPdf(documento, opcoes = {}) {
   solPdfMapas(pdf, documento.mapas || [], { margem, largura, limite, texto, quebra, azul, cinza, cab: () => cab(true), y: () => y, setY: v => { y = v; } });
   const paginas = pdf.getNumberOfPages();
   for (let i = 1; i <= paginas; i++) {
-    pdf.setPage(i); relPdfRodape(pdf, 297, 210, s.codigo, i, paginas, (documento.obra?.nome || 'OBRA') + ' | ' + (opcoes.emissor || 'GESTÃO'));
+    pdf.setPage(i); relPdfRodape(pdf, 297, 210, codigoDocumento, i, paginas, (documento.obra?.nome || 'OBRA') + ' | ' + (opcoes.emissor || 'GESTÃO'));
     if (opcoes.previa) texto('PRÉVIA - DADOS DE EXEMPLO', margem, 198, 6.5, true, cinza);
     if (opcoes.pendente) {
       // Marca d'água em todas as páginas + aviso no rodapé: a prévia não pode passar por documento finalizado.
@@ -692,7 +702,7 @@ async function solCriarSolicitacaoPdf(botao, voltar = true) {
     const { blob } = await solGerarPdf({ ...documento, solicitacao: { ...documento.solicitacao, situacao: 'criada' } });
     if (SOL.atual?.id !== id || SOL.ver !== versao) throw new Error('A solicitação mudou durante a geração. Confira e crie novamente.');
     if (!(blob instanceof Blob) || blob.type !== 'application/pdf' || blob.size < 100 || blob.size > 15 * 1024 * 1024) throw new Error('Não foi possível gerar um PDF válido.');
-    const form = new FormData(); form.set('acao', 'criar'); form.set('id', String(id)); form.set('documento_hash', documento.hash); form.set('pdf', blob, solPdfNome(documento));
+    const form = new FormData(); form.set('acao', 'criar'); form.set('id', String(id)); form.set('documento_hash', documento.hash); form.set('documento_rv', String(solRvPdf(documento))); form.set('pdf', blob, solPdfNome(documento));
     const r = await fetch(SOL_URL, { method: 'POST', headers: { 'X-CSRF-Token': window.CSRF_TOKEN || '' }, body: form });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.solicitacao) throw new Error(j.erro || 'Não foi possível finalizar a solicitação com o PDF.');
@@ -870,7 +880,7 @@ function solRegistradasHtml() {
       <td class="num">${s.itens.length}</td><td class="num">${solPesoTxt(s)}</td><td>${s.prazo ? fdA(s.prazo) : '—'}</td>
       <td>${esc(s.criado_por)}<br><small>${solData(s.criado_em)}</small></td>
       <td>${enviada ? `${esc(s.enviado_por)}<br><small>${solData(s.enviado_em)}</small>` : '—'}</td>
-      <td>${s.redmine_id ? `<a class="sol-tarefa" href="${esc(s.redmine_url)}" target="_blank" rel="noopener">Tarefa #${s.redmine_id}</a><br><small>${esc(s.redmine_projeto || '')} · versão enviada ${s.revisao || 1}${['rascunho','criada'].includes(s.situacao) ? ' · revisão pendente' : ''}</small>` : '—'}
+      <td>${s.redmine_id ? `<a class="sol-tarefa" href="${esc(s.redmine_url)}" target="_blank" rel="noopener">Tarefa #${s.redmine_id}</a><br><small>${esc(s.redmine_projeto || '')} · ${solRvRotulo(Math.max(0,(s.revisao || 1)-1))}${['rascunho','criada'].includes(s.situacao) ? ' · revisão pendente' : ''}</small>` : '—'}
         ${cn && cn.redmine_id ? `<br><a class="sol-tarefa canc" href="${esc(cn.redmine_url)}" target="_blank" rel="noopener" title="Tarefa que pede o cancelamento do pedido">Cancelamento #${cn.redmine_id}</a>` : ''}</td>
       <td class="sol-acoes-cel"><div class="sol-acoes-lin">
         ${editavel && SOL.podeEditar ? `<button type="button" class="btn" data-sol="abrir" data-id="${s.id}">Editar</button>` : ''}
@@ -1090,7 +1100,7 @@ async function solEnvioAbrir(id) {
   if(!dlg){dlg=document.createElement('dialog');dlg.id='solDlg';dlg.className='sol-dlg';document.body.appendChild(dlg);}
   const valores={codigo:a.codigo,titulo:a.titulo,tipo:solRotuloTipo(a),obra:typeof D!=='undefined'?D?.obra?.nome||'':'',data:fdA(hoje())};
   const assunto=reenvio?a.titulo:redmineAplicarModelo(cfg.assunto,valores);
-  const destino=reenvio ? `<p><b>Mesma tarefa #${tarefa.id}</b> · revisão ${tarefa.revisao}<br><b>Projeto:</b> ${esc(tarefa.projeto)}<br><b>Responsável atual:</b> ${esc(tarefa.responsavel)} · <b>Situação:</b> ${esc(tarefa.situacao)}</p>`
+  const destino=reenvio ? `<p><b>Mesma tarefa #${tarefa.id}</b> · ${tarefa.rv_rotulo || solRvRotulo(tarefa.revisao-1)}<br><b>Projeto:</b> ${esc(tarefa.projeto)}<br><b>Responsável atual:</b> ${esc(tarefa.responsavel)} · <b>Situação:</b> ${esc(tarefa.situacao)}</p>`
     : `<p><b>Destino:</b> ${esc(cfg.projeto_caminho||cfg.projeto_nome)}</p><p><b>Responsável:</b> ${esc(cfg.responsavel_nome)}<br><b>Tipo:</b> ${esc(cfg.tracker_id_nome)} · <b>Situação:</b> ${esc(cfg.status_id_nome)} · <b>Prioridade:</b> ${esc(cfg.priority_id_nome)}</p>`;
   const textoBotao=reenvio?'Reenviar na mesma tarefa':'Enviar ao Redmine';
   dlg.innerHTML=`<div class="sol-dlg-f"><h3>${reenvio?'Reenviar':'Enviar'} ${esc(a.codigo)} ao Redmine</h3>${destino}
@@ -1111,7 +1121,7 @@ async function solEnvioAbrir(id) {
       const documento=await solDocumentoAtual(a.id);
       const j=await solEnviarComPdf({id:a.id,...(cfg?{config_hash:cfg.hash}:{})},documento),s=j.solicitacao;
       dlg.close();SOL.lista=SOL.lista.map(x=>x.id===s.id?s:x);if(SOL.atual?.id===s.id)SOL.atual=null;
-      SOL.sub='registradas';solContador();toast(`${s.codigo}: ${reenvio?'revisão '+s.revisao+' reenviada na mesma tarefa':'enviada ao Redmine'} #${s.redmine_id}.`);renderSolicitacao();
+      SOL.sub='registradas';solContador();toast(`${s.codigo}: ${reenvio?solRvRotulo(s.revisao-1)+' reenviada na mesma tarefa':'enviada ao Redmine'} #${s.redmine_id}.`);renderSolicitacao();
     }catch(e){
       erro.hidden=false;erro.textContent=e.message;btn.disabled=false;btn.textContent=textoBotao;
       if($('solEnviarConfig'))$('solEnviarConfig').disabled=false;$('solEnviarCanc').disabled=false;enviando=false;
@@ -1124,7 +1134,7 @@ async function solHistoricoAbrir(id){
     const j=await solApi('historico',{id}),s=SOL.lista.find(x=>x.id===id);
     const dlg=document.createElement('dialog');dlg.className='sol-dlg';
     dlg.innerHTML=`<div class="sol-dlg-f"><h3>Histórico de ${esc(s?.codigo||'solicitação')}</h3><p class="nota">Versões enviadas ao Redmine. Os PDFs preservam os itens e as quantidades de cada envio.</p>
-      ${j.versoes.length?`<div class="tabela-rolagem"><table><thead><tr><th>Versão</th><th>Enviada por</th><th>Quando</th><th>PDF</th></tr></thead><tbody>${j.versoes.map(v=>`<tr><td>${v.revisao}</td><td>${esc(v.enviado_por)}</td><td>${solData(v.enviado_em)}</td><td>${v.pdf_disponivel?`<a class="btn" target="_blank" rel="noopener" href="solicitacao_pdf.php?id=${id}&amp;revisao=${v.revisao}" title="Ver PDF da versão ${v.revisao}">Ver PDF</a>`:'Não disponível'}</td></tr>`).join('')}</tbody></table></div>`:'<p>O histórico deste envio antigo será preservado ao iniciar a primeira revisão.</p>'}
+      ${j.versoes.length?`<div class="tabela-rolagem"><table><thead><tr><th>Versão</th><th>Enviada por</th><th>Quando</th><th>PDF</th></tr></thead><tbody>${j.versoes.map(v=>`<tr><td>${esc(v.rv_rotulo||solRvRotulo(v.revisao-1))}</td><td>${esc(v.enviado_por)}</td><td>${solData(v.enviado_em)}</td><td>${v.pdf_disponivel?`<a class="btn" target="_blank" rel="noopener" href="solicitacao_pdf.php?id=${id}&amp;revisao=${v.revisao}" title="Ver PDF ${esc(v.rv_rotulo||solRvRotulo(v.revisao-1))}">Ver PDF</a>`:'Não disponível'}</td></tr>`).join('')}</tbody></table></div>`:'<p>O histórico deste envio antigo será preservado ao iniciar a primeira revisão.</p>'}
       <div class="sol-acoes"><button class="btn" data-hist-fechar>Fechar</button></div></div>`;
     document.body.appendChild(dlg);dlg.querySelector('[data-hist-fechar]').onclick=()=>dlg.close();dlg.onclose=()=>dlg.remove();dlg.showModal();
   }catch(e){toast(e.message,true);}
