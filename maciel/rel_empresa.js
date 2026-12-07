@@ -1186,7 +1186,7 @@ async function reRedmineConfigurar(modulo = 'relatorio', agora = false) {
   return redmineConfiguracao({ chamar: reRRChamar(modulo), agora,
     titulo: agora ? `Definir o envio agora${tela ? ' · ' + tela.nome : ''}` : tela ? `Envio automático ao Redmine · ${tela.nome}` : 'Configurar envio dos relatórios ao Redmine',
     padroes: { assunto: '{titulo} · {obra} · {data}', descricao: 'Relatório "{titulo}" da obra {obra}, gerado no sistema Gestão de Obras. Consulte o PDF anexo.', prazo: 7,
-      ajuda: tela ? `Use {titulo}, {obra} e {data}. ${agora ? 'Escolha o destino deste envio.' : `Com o envio automático, o botão "Enviar ao Redmine" de ${tela.nome} manda o relatório direto para este destino, sem perguntar.`}`
+      ajuda: tela ? `Use {titulo}, {obra} e {data}. ${agora ? 'Escolha o destino deste envio.' : `${tela.periodoPrimeiro ? `Em ${tela.nome}, escolha o período e confirme o envio para este destino.` : `Com o envio automático, o botão "Enviar ao Redmine" de ${tela.nome} manda o relatório direto para este destino, sem perguntar.`}`}`
         : 'Use {titulo}, {obra} e {data}. Vale para todos os relatórios que você enviar pela visualização (RDO e solicitações têm configuração própria).' } });
 }
 /** Gera o PDF do relatório e cria a tarefa. env = { modulo, cfg (destino salvo, com hash) | destino (definido agora) }. */
@@ -1258,23 +1258,49 @@ async function reRedmineEnviar(btn) {
 // do botão de relatório da aba: o período/opções são escolhidos na janela de sempre e o PDF vai direto ao Redmine.
 const RR_TELAS = {
   rel_bm: { nome: 'Medição (BM)', disparar: () => document.querySelector('#aba-bm [data-bm-imprimir]')?.click() },
-  rel_equip: { nome: 'Equipamentos', disparar: () => document.getElementById('btnRelEquip')?.click(), aviso: 'Escolha o tipo e o período do relatório: ao gerar, ele vai direto para o Redmine.' },
+  rel_equip: { nome: 'Equipamentos', periodoPrimeiro: true, disparar: () => document.getElementById('btnRelEquip')?.click(), aviso: 'Escolha o tipo e o período do relatório: ao gerar, ele vai direto para o Redmine.' },
   rel_impactos: { nome: 'Impactos', disparar: () => document.getElementById('btnRelImp')?.click(), aviso: 'Escolha o período e o relatório: ao gerar, ele vai direto para o Redmine.' },
-  rel_dp: { nome: 'Pessoal (efetivo)', disparar: () => document.getElementById('btnRelDP')?.click(), aviso: 'Escolha o período do relatório: ao gerar, ele vai direto para o Redmine.' },
+  rel_dp: { nome: 'Pessoal (efetivo)', periodoPrimeiro: true, disparar: () => document.getElementById('btnRelDP')?.click(), aviso: 'Escolha o período do relatório: ao gerar, ele vai direto para o Redmine.' },
   rel_inspecao: { nome: 'Inspeção de frentes' },
 };
 let RE_ENVIO = null;
 function reRedmineBotoes(modulo) {
   if (!reRedmineVisivel()) return '';
-  return `<span class="rr-grupo"><button type="button" class="btn rr-btn" data-rr-envio="${modulo}" title="Envia o relatório desta aba ao Redmine (com o destino do envio automático)">Enviar ao Redmine</button><button type="button" class="btn rr-op" data-rr-opcoes="${modulo}" title="Configurar o envio automático ou definir o envio agora" aria-label="Opções do envio ao Redmine">⚙</button></span>`;
+  return `<span class="rr-grupo"><button type="button" class="btn rr-btn" data-rr-envio="${modulo}" title="${RR_TELAS[modulo]?.periodoPrimeiro ? 'Escolha o período do relatório e depois o envio ao Redmine' : 'Envia o relatório desta aba ao Redmine (com o destino do envio automático)'}">Enviar ao Redmine</button><button type="button" class="btn rr-op" data-rr-opcoes="${modulo}" title="Configurar o envio automático ou definir o envio agora" aria-label="Opções do envio ao Redmine">⚙</button></span>`;
 }
 async function reRedmineConectado() {
   const e = await reRedmineChamar('estado');
   if (!e.conectado) throw new Error(e.leitura ? 'Seu usuário só consulta e não envia relatórios ao Redmine.' : 'Sua conta não está conectada ao Redmine. Conecte em Configurações › Conexão com o Redmine (chave de acesso da API) e tente de novo.');
 }
-/** Clique no botão: com envio automático configurado, envia direto; sem ele, mostra as opções. */
+// Pessoal e Equipamentos: os mesmos filtros do relatório, antes de escolher o envio ao Redmine.
+function reRedmineEscolherPeriodo(modulo) {
+  return new Promise(resolve => {
+    if (modulo === 'rel_equip' && typeof abrirRelEquipPopup === 'function') {
+      abrirRelEquipPopup(opc => {
+        if (!opc) return resolve(null);
+        const gerar = () => baixarRelEquip(opc.tipo, opc.ini, opc.fim, opc.usoFiltro);
+        gerar.periodo = { ini: opc.ini, fim: opc.fim }; resolve(gerar);
+      });
+    } else if (modulo === 'rel_dp' && typeof abrirRelDP === 'function') {
+      abrirRelDP(opc => {
+        if (!opc) return resolve(null);
+        const gerar = () => baixarRelDP(opc.ini, opc.fim, opc.empresas);
+        gerar.periodo = { ini: opc.ini, fim: opc.fim }; resolve(gerar);
+      });
+    } else { toast('Não foi possível abrir o período do relatório. Atualize o sistema e tente novamente.', true); resolve(null); }
+  });
+}
+/** Pessoal/Equipamentos: período → tela de envio; demais abas mantêm o envio configurado. */
 async function reRedmineClique(modulo, disparar) {
   try {
+    if (RR_TELAS[modulo]?.periodoPrimeiro) {
+      RE_ENVIO = null;
+      const aba = typeof abaAtual !== 'undefined' ? abaAtual : '';
+      const gerar = await reRedmineEscolherPeriodo(modulo);
+      if (!gerar) return;
+      if (aba !== (typeof abaAtual !== 'undefined' ? abaAtual : '')) { toast('A tela mudou. Abra o envio novamente para escolher o relatório desta aba.', true); return; }
+      return reRedmineOpcoes(modulo, gerar);
+    }
     await reRedmineConectado();
     const cfg = (await reRRChamar(modulo)('config')).config;
     if (cfg) return reRedmineIniciar(modulo, { cfg }, disparar);
@@ -1290,7 +1316,8 @@ async function reRedmineOpcoes(modulo, disparar, cfg) {
   document.getElementById('reDlgRROp')?.remove();
   const dlg = document.createElement('dialog'); dlg.id = 'reDlgRROp'; dlg.className = 'sol-dlg';
   dlg.innerHTML = `<div class="sol-dlg-f"><h3>Enviar ao Redmine · ${esc(tela.nome)}</h3>
-    ${cfg ? `<p class="sol-aviso ok"><b>Envio automático ligado.</b> O botão "Enviar ao Redmine" manda direto para:<br>${reDestinoTxt(cfg)}</p>`
+    ${disparar?.periodo ? `<p><b>Período do relatório:</b> ${esc(fdA(disparar.periodo.ini))} a ${esc(fdA(disparar.periodo.fim))}</p>` : ''}
+    ${cfg ? `<p class="sol-aviso ok"><b>${tela.periodoPrimeiro ? 'Destino salvo para este relatório.' : 'Envio automático ligado.'}</b> ${tela.periodoPrimeiro ? 'Confira o destino e clique em Enviar agora:' : 'O botão "Enviar ao Redmine" manda direto para:'}<br>${reDestinoTxt(cfg)}</p>`
       : '<p class="nota">Nenhum envio automático configurado nesta aba: escolha uma das opções.</p>'}
     <div class="rr-opcoes">
       <button type="button" class="btn primario" data-rr="auto">${cfg ? 'Enviar agora (envio automático)' : 'Configurar envio automático'}</button>
@@ -1298,7 +1325,7 @@ async function reRedmineOpcoes(modulo, disparar, cfg) {
       <button type="button" class="btn" data-rr="agora">Definir o envio agora (só desta vez)</button>
       ${cfg ? '<button type="button" class="btn perigo" data-rr="desligar">Desligar envio automático</button>' : ''}
       <button type="button" class="btn" data-rr="fechar">Fechar</button></div>
-    <p class="nota">Envio automático: o destino fica salvo para você nesta aba e o botão envia com um clique. Definir agora: escolhe o destino só para este envio, sem salvar.</p></div>`;
+    <p class="nota">${tela.periodoPrimeiro ? 'O período e os filtros do relatório já foram escolhidos. O PDF será gerado ao confirmar o envio. O destino salvo pode ser usado ou alterado abaixo.' : 'Envio automático: o destino fica salvo para você nesta aba e o botão envia com um clique.'} Definir agora: escolhe o destino só para este envio, sem salvar.</p></div>`;
   document.body.appendChild(dlg);
   dlg.addEventListener('close', () => dlg.remove());
   dlg.addEventListener('click', async ev => {
@@ -1316,7 +1343,7 @@ async function reRedmineOpcoes(modulo, disparar, cfg) {
 function reRedmineIniciar(modulo, envio, disparar) {
   const tela = RR_TELAS[modulo] || {};
   RE_ENVIO = { modulo, ...envio, t: Date.now(), aba: typeof abaAtual !== 'undefined' ? abaAtual : '' };
-  if (tela.aviso) toast(tela.aviso);
+  if (tela.aviso && !tela.periodoPrimeiro) toast(tela.aviso);
   try { const r = (disparar || tela.disparar)(); if (r && r.catch) r.catch(e => { RE_ENVIO = null; toast(e.message || String(e), true); }); }
   catch (e) { RE_ENVIO = null; toast('Não foi possível montar o relatório: ' + (e.message || e), true); }
 }

@@ -5917,9 +5917,19 @@ function baixarRelEquip(tipo = 'geral', ini = per.ini, fim = per.fim, usoFiltro 
   const nome = `relatorio_equipamentos_${tipo === 'geral' ? 'geral' : tipo.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/gi,'_').toLowerCase()}_${usoNome}_${ini}_${fim}.html`;
   reAbrirPrevia(html, nome, `Relatório de equipamentos · ${tipo === 'geral' ? 'geral' : tipo} · ${fdA(ini)} a ${fdA(fim)}`);   // visualização antes de baixar
 }
-function abrirRelEquipPopup() {
+let relEquipConfirmar = null;
+function abrirRelEquipPopup(aoConfirmar = null) {
+  if (relEquipConfirmar) relEquipConfirmar(null);
+  relEquipConfirmar = typeof aoConfirmar === "function" ? aoConfirmar : null;
   const pop = $('#modalRelEquip');
-  if (!pop) return baixarRelEquip('geral', per.ini, per.fim, 'todos');
+  if (!pop) {
+    const cb = relEquipConfirmar; relEquipConfirmar = null;
+    if (cb) { cb(null); toast('Não foi possível abrir o período. Atualize o sistema e tente novamente.', true); return; }
+    return baixarRelEquip('geral', per.ini, per.fim, 'todos');
+  }
+  const avancar = $('#btnGerarRelEquip');
+  if (avancar) { avancar.dataset.rotuloRel ||= avancar.textContent; avancar.textContent = relEquipConfirmar ? 'Continuar para o Redmine' : avancar.dataset.rotuloRel; }
+  pop.onkeydown = ev => { if (ev.key === 'Escape' && relEquipConfirmar) { ev.preventDefault(); fecharRelEquipPopup(); } };
   $('#relEquipIni').value = per.ini;
   $('#relEquipFim').value = per.fim;
   const relTipo = $('#relEquipTipo');
@@ -5929,9 +5939,11 @@ function abrirRelEquipPopup() {
   setTimeout(() => $('#relEquipIni')?.focus(), 50);
 }
 function fecharRelEquipPopup() {
+  const cb = relEquipConfirmar; relEquipConfirmar = null;
   const pop = $('#modalRelEquip');
   if (pop) pop.hidden = true;
   document.body.classList.remove('modal-aberto');
+  if (cb) cb(null);
 }
 function gerarRelEquipPopup() {
   const tipo = $('#relEquipTipo')?.value || 'geral';
@@ -5939,7 +5951,9 @@ function gerarRelEquipPopup() {
   const ini = $('#relEquipIni')?.value || per.ini;
   const fim = $('#relEquipFim')?.value || per.fim;
   if (!ehISO(ini) || !ehISO(fim) || fim < ini) return toast('Informe um período válido para o relatório.');
+  const cb = relEquipConfirmar; relEquipConfirmar = null;
   fecharRelEquipPopup();
+  if (cb) return cb({ tipo, ini, fim, usoFiltro });
   baixarRelEquip(tipo, ini, fim, usoFiltro);
 }
 
@@ -7925,9 +7939,19 @@ async function salvarCelulaDP(inp) {
 }
 
 // ------------------------------------------------------------ RELATÓRIO DP
-function abrirRelDP() {
+let relDPConfirmar = null;
+function abrirRelDP(aoConfirmar = null) {
+  if (relDPConfirmar) relDPConfirmar(null);
+  relDPConfirmar = typeof aoConfirmar === "function" ? aoConfirmar : null;
   const pop = $('#modalRelDP');
-  if (!pop) return baixarRelDP(inicioMes(ref), fimMes(ref), []);
+  if (!pop) {
+    const cb = relDPConfirmar; relDPConfirmar = null;
+    if (cb) { cb(null); toast("Não foi possível abrir o período. Atualize o sistema e tente novamente.", true); return; }
+    return baixarRelDP(inicioMes(ref), fimMes(ref), []);
+  }
+  const avancar = $("#btnGerarRelDP");
+  if (avancar) { avancar.dataset.rotuloRel ||= avancar.textContent; avancar.textContent = relDPConfirmar ? "Continuar para o Redmine" : avancar.dataset.rotuloRel; }
+  pop.onkeydown = ev => { if (ev.key === "Escape" && relDPConfirmar) { ev.preventDefault(); fecharRelDPPopup(); } };
   $('#relDPIni').value = inicioMes(ref);
   $('#relDPFim').value = fimMes(ref);
   const sel = $('#relDPEmpresas');
@@ -7940,9 +7964,11 @@ function abrirRelDP() {
   setTimeout(() => $('#relDPIni')?.focus(), 50);
 }
 function fecharRelDPPopup() {
+  const cb = relDPConfirmar; relDPConfirmar = null;
   const pop = $('#modalRelDP');
   if (pop) pop.hidden = true;
   document.body.classList.remove('modal-aberto');
+  if (cb) cb(null);
 }
 function gerarRelDPPopup() {
   const ini = $('#relDPIni')?.value || inicioMes(ref);
@@ -7950,6 +7976,8 @@ function gerarRelDPPopup() {
   if (!ehISO(ini) || !ehISO(fim) || fim < ini) return toast('Informe um período válido para o relatório.', true);
   const sel = $('#relDPEmpresas');
   const selecionadas = sel ? [...sel.selectedOptions].map(o => o.value).filter(Boolean) : [];
+  const cb = relDPConfirmar;
+  if (cb) { relDPConfirmar = null; fecharRelDPPopup(); cb({ ini, fim, empresas: selecionadas }); return; }
   try {
     baixarRelDP(ini, fim, selecionadas);
     fecharRelDPPopup();
