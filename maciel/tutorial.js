@@ -36,6 +36,8 @@ const TUT_TOPICOS = [
   { id: 'glossario', mod: 'ini', aba: 'tutorial', titulo: 'Palavras usadas no sistema (glossário)', novo: '2026-11-17',
     resumo: 'O significado, em linguagem simples, das palavras que aparecem nas telas.',
     termos: [
+      ['Atividades com produção (RDO)', 'Quantidade de atividades com avanço salvo em Lançamentos na data escolhida. Empresa + código da atividade identificam cada atividade. Códigos iguais em empresas diferentes contam separadamente.'],
+      ['Contrato total (Medição)', 'Valor integral contratado da empresa selecionada. Soma os itens do contrato uma vez, sem repetir o valor do item em cada atividade. O BM fechado mantém o valor histórico do fechamento.'],
       ['Retorno da solicitação (↶)', 'Ícone ao lado dos botões da solicitação FINALIZADA. Clique uma vez para preparar a confirmação e outra para voltar a CRIADA e editar. A descrição aparece ao passar o mouse.'],
       ['Voltar (tela anterior)', 'Botão no início do menu da obra que refaz o caminho de abas e subabas em sentido contrário. Mantém o caminho ao atualizar a página; não desfaz lançamentos, alterações nem salvamentos. Central de obras continua na faixa escura do topo.'],
       ['Envio automático (Redmine)', 'Destino salvo numa aba (Medição, Equipamentos, Impactos, Pessoal, Inspeção de frentes): o botão "Enviar ao Redmine" manda o relatório direto, com um clique. Na engrenagem ⚙ dá para alterar, desligar ou definir o envio só daquela vez.'],
@@ -227,9 +229,10 @@ const TUT_TOPICOS = [
     ],
     dica: 'A empresa terceirizada vê e preenche só as inspeções dela. Quem só consulta pode abrir e gerar o relatório, mas não altera.' },
 
-  { id: 'rdo', mod: 'prod', aba: 'rdo', titulo: 'Relatório diário de obra (RDO)',
+  { id: 'rdo', mod: 'prod', aba: 'rdo', titulo: 'Relatório diário de obra (RDO)', novo: '2026-12-07',
     resumo: 'Registro do dia: clima, observações e fotos com comentário. Gera um RDO para o cliente e outro, mais completo, para a gestão.',
     passos: [
+      { t: 'Para conferir a produção do dia, veja Atividades com produção. Cada atividade com quantidade maior que zero em Lançamentos entra no RDO da data, identificada pela empresa. Se EJ e CMM avançaram na mesma atividade, contam duas atividades, uma de cada empresa. A mesma atividade lançada várias vezes no dia conta uma vez. Tela, PDF do cliente, PDF da gestão e resumo do e-mail usam a mesma contagem. No relatório de período, a atividade de cada empresa conta uma vez no período.', alvo: '#rdoCorpo', novo: '2026-12-07' },
       { t: 'Os mapas de montagem do RDO agora trazem também o fechamento lateral (estrutura): cada trecho dos lados A e H e cada faixa dos oitões aparece como feito no dia, já feito antes ou pendente.', aba: 'rdo', novo: '2026-11-24' },
       { t: 'Escolha o dia com as setas ou o calendário.', alvo: '#rdoCorpo' },
       { t: 'Anote clima e observações. Há campos separados para o cliente e para a gestão; gravam ao sair do campo.' },
@@ -412,9 +415,10 @@ const TUT_TOPICOS = [
     ],
     dica: 'Equipamento mensal com responsável aparece como "locação mensal" no BM; o uso diário dele não é cobrado em duplicidade.' },
 
-  { id: 'bm', mod: 'fin', aba: 'bm', titulo: 'Medição (BM)', novo: '2026-12-04',
+  { id: 'bm', mod: 'fin', aba: 'bm', titulo: 'Medição (BM)', novo: '2026-12-07',
     resumo: 'O boletim de medição de cada empresa: catálogo de atividades, quantidades, valores e descontos.',
     passos: [
+      { t: 'O cartão Contrato total aparece no início do Catálogo de atividades e do Boletim. Mostra o contrato da empresa selecionada, com centavos. No Catálogo, soma o valor de cada item uma vez. No Boletim fechado, mostra o contrato registrado naquele fechamento; os valores históricos continuam preservados.', alvo: '[data-bm-contrato-total]', novo: '2026-12-07' },
       { t: 'Mês de referência: equipamentos, combustível, locação mensal, alimentação e descontos lançados sem número de BM contam só do dia 01 ao último dia do mês de referência do BM. Exemplo: BM de novembro fechado em 05/12 desconta só de 01/11 a 30/11; a produção (lançamentos) pode ir até 05/12. O BM seguinte começa no dia depois do corte (06/12) e desconta dezembro inteiro. O mês aparece no Boletim e em Períodos e deduções; ao fechar o BM você confirma ou troca o mês.', alvo: '[data-bm-fechar]', aba: 'bm', novo: '2026-12-04' },
       { t: '"Enviar ao Redmine" (ao lado do botão de relatório) manda o relatório desta aba ao Redmine. Na engrenagem ⚙: "Configurar envio automático" salva o destino (projeto, responsável, prazo, título) e, daí em diante, o botão envia com um clique, sem perguntar; "Definir o envio agora" escolhe o destino só daquela vez; "Desligar envio automático" volta a perguntar. Se o relatório pede período ou tipo, a janela de sempre abre e, ao gerar, o PDF vai direto ao Redmine (com o link da tarefa).', alvo: '[data-rr-envio="rel_bm"]', aba: 'bm', novo: '2026-12-04' },
       { t: 'Alimentação nos descontos: o BM desconta sozinho a alimentação do efetivo lançado em Gestão › Pessoal no mês de referência do BM (01 ao último dia do mês) (R$ 22,50 por pessoa de segunda a quinta e no sábado; R$ 28,40 na sexta). A GLOBO AÇOS não tem esse desconto. Ao fechar o BM, o valor fica congelado; BMs fechados antes desta regra continuam sem alimentação.' },

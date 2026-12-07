@@ -29,45 +29,64 @@ const rdoPodeEditar = (d = rdoDia()) => !document.body.classList.contains('somen
 const rdoTxtValidacao = v => `Validado por ${v.por || '—'} em ${fdA(String(v.em || '').slice(0, 10))} às ${String(v.em || '').slice(11, 16)}`;
 
 // ---------------------------------------------------------------- dados do dia
-function rdoProducao(dia) {
-  // por empresa: atividades do catálogo (BM) com avanço no dia + serviços lançados na grade que não estão ligados a nenhuma atividade
+// Mesmas fontes da grade de Lançamentos: coluna de controle OU apontamento da atividade.
+// Não usa o aumento financeiro do BM: corte, transferência ou modo manual não apagam a produção do dia.
+function rdoSerieAtividade(a, e) {
+  const ds = new Map();
+  const somar = (d, q) => { const n = Number(q); if (d && Number.isFinite(n)) ds.set(d, (ds.get(d) || 0) + n); };
+  if (a.controle) {
+    const col = colDe(e, a.controle);
+    if (col) Object.entries(e.registros || {}).forEach(([d, r]) => somar(d, r.v?.[col]));
+  } else {
+    const espelho = bmApontEfetivos(a);
+    if (espelho) espelho.forEach((q, d) => somar(d, q));
+    else (T.bm_apontamentos || []).forEach(x => {
+      if (x.empresa === a.empresa && x.codigo === a.codigo) somar(x.data, x.quantidade);
+    });
+  }
+  return [...ds.entries()].sort((x, y) => x[0].localeCompare(y[0]));
+}
+function rdoProducao(ini, fim = ini) {
   const out = [];
   (M.empresas || []).forEach(e => {
-    let d = null;
-    try { d = lcDados(e.nome, dia, dia); } catch (err) { console.error('RDO produção', e.nome, err); }
-    const itens = d ? d.itens : [];   // só atividades do catálogo do BM (serviço solto da grade sem atividade ligada não entra: duplicaria o apontamento)
-    if (itens.length) out.push({ emp: e.nome, itens, medicao: d ? d.medicao : 0 });
+    const itens = [];
+    bmItens(e.nome, fim).forEach(it => {
+      const ats = [];
+      it.ats.forEach(({ a }) => {
+        const ctl = a.controle ? colDe(e, a.controle) : null;
+        const ds = rdoSerieAtividade(a, e).filter(([d]) => d <= fim);
+        const bruto = soma0(ds.filter(([d]) => d >= ini), x => x[1]);
+        const acumulado = soma0(ds, x => x[1]);
+        const per = ctl ? bmQtdFinanceira(a, bruto) : bruto;
+        if (!(per > 1e-9)) return;
+        const real = ctl ? bmQtdFinanceira(a, acumulado) : acumulado;
+        ats.push({ a, per, real, ra: real - per, pct: a.qtd ? Math.min(1, real / a.qtd) : 0,
+          und: ctl ? bruto : null, undAc: ctl ? acumulado : null,
+          dias: ds.filter(([d]) => d >= ini).map(([d, v]) => [d, ctl ? bmQtdFinanceira(a, v) : v]), preco: bmPrecoAtividade(it, a) });
+      });
+      if (!ats.length) return;
+      itens.push({ it, ats, valor: soma0(ats, t => t.per * t.preco.unit) });
+    });
+    if (itens.length) out.push({ emp: e.nome, itens, medicao: soma0(itens, x => x.valor) });
   });
   return out;
 }
-// RDO do cliente: atividade igual em empresas diferentes (EJ e CMM têm o mesmo catálogo: EJ-3.1.1-01 = CMM-3.1.1-01) vira UMA linha somada;
-// o acumulado e o contratado somam as empresas (inclusive a que não produziu no dia), e o % é do total acumulado ÷ total contratado.
-// mesma atividade em empresas diferentes = mesmo número no código, com qualquer prefixo (EJ-, CMM-, GLO-, atividade copiada…)
-const rdoChaveAtiv = cod => String(cod || '').replace(/^[A-Za-z][A-Za-z0-9]*-(?=\d)/, '');
+// Cada empresa + atividade é uma linha, mesmo com o mesmo número de catálogo de outra empresa.
+// Vários lançamentos da mesma atividade no período são somados sem aumentar a contagem de atividades.
 function rdoProducaoSomada(dia, prod) {
-  const dias = new Map();
-  prod.forEach(p => {
-    p.itens.forEach(x => x.ats.forEach(t => {
-      const k = rdoChaveAtiv(t.a.codigo);
-      const o = dias.get(k) || { k, item: x.it.item, desc: x.it.desc, atividade: t.a.atividade, unidade: t.a.unidade || '', per: 0, real: 0, qtd: 0, emps: [] };
-      o.per += t.per; if (!o.emps.includes(p.emp)) o.emps.push(p.emp); dias.set(k, o);
-    }));
-  });
-  (M.empresas || []).forEach(e => {   // acumulado e contratado de todas as empresas que têm a atividade
-    let its = [];
-    try { its = bmItens(e.nome, dia); } catch (err) { console.error('RDO acumulado', e.nome, err); }
-    its.forEach(it => it.ats.forEach(({ a, real }) => {
-      const o = dias.get(rdoChaveAtiv(a.codigo));
-      if (!o) return;
-      o.real += real || 0; o.qtd += Number(a.qtd) || 0;
-      if (!o.emps.includes(e.nome)) o.emps.push(e.nome);
-    }));
-  });
+  const atividades = new Map();
+  prod.forEach(p => p.itens.forEach(x => x.ats.forEach(t => {
+    if (!(t.per > 1e-9)) return;
+    const k = JSON.stringify([p.emp, x.it.item, t.a.codigo || t.a.atividade, t.a.unidade || '']);
+    const o = atividades.get(k) || { k, item: x.it.item, desc: x.it.desc, atividade: t.a.atividade,
+      unidade: t.a.unidade || '', per: 0, real: t.real, qtd: Number(t.a.qtd) || 0, emps: [p.emp] };
+    o.per += t.per; atividades.set(k, o);
+  })));
   const porItem = new Map();
-  [...dias.values()].forEach(o => { const g = porItem.get(o.item) || { item: o.item, desc: o.desc, ats: [] }; g.ats.push(o); porItem.set(o.item, g); });
+  atividades.forEach(o => { const g = porItem.get(o.item) || { item: o.item, desc: o.desc, ats: [] }; g.ats.push(o); porItem.set(o.item, g); });
   const itens = [...porItem.values()].sort((a, b) => String(a.item).localeCompare(String(b.item), 'pt', { numeric: true }));
   itens.forEach(g => g.ats.sort((a, b) => a.k.localeCompare(b.k, 'pt', { numeric: true })));
-  return { itens, n: dias.size };
+  return { itens, n: atividades.size };
 }
 function rdoEfetivo(dia) {
   const por = new Map();
@@ -492,13 +511,13 @@ async function rdoHtml(dia, modo) {
   const prod = rdoProducao(dia), efet = rdoEfetivo(dia), rem = rdoRemessas(dia), maq = rdoMaquinas(dia), fotos = rdoFotos(dia), aps = rdoApontamentos(dia);
   const card = (rot, val, sub, cls) => `<div class="card ${cls}"><div class="rot">${rot}</div><div class="val">${val}</div><div class="sub">${sub}</div></div>`;
   const vazio = (n, t = 'Sem registros neste dia.') => `<tr><td colspan="${n}" class="vazio">${t}</td></tr>`;
-  const nAtiv = gestao ? soma0(prod, p => p.itens.reduce((s, x) => s + x.ats.length, 0)) : rdoProducaoSomada(dia, prod).n;
+  const nAtiv = rdoProducaoSomada(dia, prod).n;
   const totEfet = soma0(efet, e => e.total);
   const maquinas = new Set(maq.filter(m => !ganNorm(m.uso).includes('ABASTECIMENTO') || (m.custo || 0) > 0).map(m => m.equipamento));
   const eq = gestao ? (() => { try { return relEquipDados('geral', dia, dia, 'todos'); } catch (e) { return { empresas: [] }; } })() : null;
   const produzido = soma0(prod, p => p.medicao), gastoEq = eq ? soma0(eq.empresas, e => e.custo) : 0, gastoComb = eq ? soma0(eq.empresas, e => e.comb) : 0;
 
-  // 1. produção do dia. Cliente: atividades iguais somadas entre as empresas (acumulado do total); gestão: por empresa
+  // 1. Produção do dia por empresa + atividade, igual à grade de Lançamentos.
   let tProd = '', cabProd = '';
   const pc = v => nf(v * 100, 1) + '%';
   if (!gestao) {
@@ -507,7 +526,7 @@ async function rdoHtml(dia, modo) {
     som.itens.forEach(g => {
       tProd += `<tr class="grupo2"><td colspan="8"><b>${esc(g.item)}</b> ${esc(cap(g.desc))}</td></tr>`;
       g.ats.forEach(o => {
-        tProd += `<tr><td>${esc(o.atividade)}${o.emps.length > 1 ? ` <span class="nota">(${esc(o.emps.join(' + '))})</span>` : ''}</td><td>${esc(o.unidade)}</td><td class="n"><b>${nf(o.per, 2)}</b></td><td class="n">${nf(Math.max(0, o.real - o.per), 2)}</td><td class="n">${nf(o.real, 2)}</td><td class="n">${o.qtd ? nf(o.qtd, 2) : '—'}</td><td class="n">${o.qtd ? nf(Math.max(0, o.qtd - o.real), 2) : '—'}</td><td class="n"><b>${o.qtd ? pc(Math.min(o.real / o.qtd, 1)) : '—'}</b></td></tr>`;
+        tProd += `<tr><td>${esc(o.atividade)}${o.emps.length ? ` <span class="nota">(${esc(o.emps.join(' + '))})</span>` : ''}</td><td>${esc(o.unidade)}</td><td class="n"><b>${nf(o.per, 2)}</b></td><td class="n">${nf(Math.max(0, o.real - o.per), 2)}</td><td class="n">${nf(o.real, 2)}</td><td class="n">${o.qtd ? nf(o.qtd, 2) : '—'}</td><td class="n">${o.qtd ? nf(Math.max(0, o.qtd - o.real), 2) : '—'}</td><td class="n"><b>${o.qtd ? pc(Math.min(o.real / o.qtd, 1)) : '—'}</b></td></tr>`;
       });
     });
   } else {
@@ -563,10 +582,10 @@ async function rdoHtml(dia, modo) {
       ${gestao ? card('Gasto no dia', rs2(gastoEq + gastoComb), `equipamentos ${rs2(gastoEq)} + combustível ${rs2(gastoComb)}`, 'vm') : ''}
     </div>
     ${(gestao ? info.obs_cliente || info.obs_gestao : info.obs_cliente) ? `<h2>Observações do dia</h2>${info.obs_cliente ? `<p>${esc(info.obs_cliente).replace(/\n/g, '<br>')}</p>` : ''}${gestao && info.obs_gestao ? `<p><b>Gestão:</b> ${esc(info.obs_gestao).replace(/\n/g, '<br>')}</p>` : ''}` : ''}
-    <h2>${gestao ? 'Produção do dia por empresa e atividade' : 'Produção do dia e avanço acumulado (empresas somadas)'}</h2>
-    <table><thead><tr>${cabProd}</tr></thead><tbody>${tProd || vazio(gestao ? 8 : 6, 'Nenhuma produção lançada neste dia.')}</tbody>
-      ${gestao && prod.length ? `<tfoot><tr><th colspan="7">Total produzido no dia (medição estimada)</th><th class="n">${rs2(produzido)}</th></tr></tfoot>` : ''}</table>
-    ${gestao ? '' : '<p class="nota">Atividades iguais (mesmo número no catálogo do BM) executadas por mais de uma empresa aparecem somadas, inclusive as cadastradas ou copiadas depois: o acumulado e o contratado são os totais das empresas, e o % é o avanço do total.</p>'}
+    <h2>${gestao ? 'Produção do dia por empresa e atividade' : 'Produção do dia e avanço acumulado por empresa'}</h2>
+    <table><thead><tr>${cabProd}</tr></thead><tbody>${tProd || vazio(gestao ? 10 : 8, 'Nenhuma produção lançada neste dia.')}</tbody>
+      ${gestao && prod.length ? `<tfoot><tr><th colspan="9">Total produzido no dia (medição estimada)</th><th class="n">${rs2(produzido)}</th></tr></tfoot>` : ''}</table>
+    ${gestao ? '' : '<p class="nota">Cada linha identifica a atividade e a empresa que teve avanço no dia. A contagem usa as mesmas quantidades salvas em Lançamentos; atividades de empresas diferentes são contadas separadamente.</p>'}
     ${gestao ? apHtml : ''}
     ${mapasHtml}
     <h2>Efetivo</h2>
@@ -675,15 +694,14 @@ async function rdoPeriodoHtml(ini, fim, modo) {
   const gestao = modo === 'gestao', dias = rdoDiasEntre(ini, fim), pc = v => nf(v * 100, 1) + '%';
   const card = (rot, val, sub, cls) => `<div class="card ${cls}"><div class="rot">${rot}</div><div class="val">${val}</div><div class="sub">${sub}</div></div>`;
   // produção total do período
-  const prod = [];
-  (M.empresas || []).forEach(e => { try { const d = lcDados(e.nome, ini, fim); if (d && d.itens.length) prod.push({ emp: e.nome, itens: d.itens, medicao: d.medicao || 0 }); } catch (err) { console.error('RDO período', e.nome, err); } });
+  const prod = rdoProducao(ini, fim);
   let tProd = '', cabProd;
   if (!gestao) {
     const som = rdoProducaoSomada(fim, prod);
     cabProd = '<th>Atividade</th><th>Un.</th><th class="n">Produção</th><th class="n">Acumulado anterior</th><th class="n">Acumulado total</th><th class="n">Contratado</th><th class="n">Saldo</th><th class="n">% do total acumulado</th>';
     som.itens.forEach(g => {
       tProd += `<tr class="grupo2"><td colspan="8"><b>${esc(g.item)}</b> ${esc(cap(g.desc))}</td></tr>`;
-      g.ats.forEach(o => { tProd += `<tr><td>${esc(o.atividade)}${o.emps.length > 1 ? ` <span class="nota">(${esc(o.emps.join(' + '))})</span>` : ''}</td><td>${esc(o.unidade)}</td><td class="n"><b>${nf(o.per, 2)}</b></td><td class="n">${nf(Math.max(0, o.real - o.per), 2)}</td><td class="n">${nf(o.real, 2)}</td><td class="n">${o.qtd ? nf(o.qtd, 2) : '—'}</td><td class="n">${o.qtd ? nf(Math.max(0, o.qtd - o.real), 2) : '—'}</td><td class="n"><b>${o.qtd ? pc(Math.min(o.real / o.qtd, 1)) : '—'}</b></td></tr>`; });
+      g.ats.forEach(o => { tProd += `<tr><td>${esc(o.atividade)}${o.emps.length ? ` <span class="nota">(${esc(o.emps.join(' + '))})</span>` : ''}</td><td>${esc(o.unidade)}</td><td class="n"><b>${nf(o.per, 2)}</b></td><td class="n">${nf(Math.max(0, o.real - o.per), 2)}</td><td class="n">${nf(o.real, 2)}</td><td class="n">${o.qtd ? nf(o.qtd, 2) : '—'}</td><td class="n">${o.qtd ? nf(Math.max(0, o.qtd - o.real), 2) : '—'}</td><td class="n"><b>${o.qtd ? pc(Math.min(o.real / o.qtd, 1)) : '—'}</b></td></tr>`; });
     });
   } else {
     cabProd = '<th>Atividade</th><th>Un.</th><th class="n">Contratado</th><th class="n">Produção</th><th class="n">% da produção</th><th class="n">Acumulado anterior</th><th class="n">Acumulado total</th><th class="n">Saldo</th><th class="n">% executada (acumulado total)</th><th class="n">Produzido (R$)</th>';
@@ -720,7 +738,7 @@ async function rdoPeriodoHtml(ini, fim, modo) {
     <p class="rdo-selo ${nVal === dias.length ? 'ok' : ''}">${nVal === dias.length ? '✔ Todos os RDOs do período estão validados.' : `${nf(nVal, 0)} de ${nf(dias.length, 0)} dia(s) com RDO validado; os demais saem como rascunho.`}</p>
     ${falhas ? `<p class="rdo-selo">${nf(falhas, 0)} foto(s) não carregaram. Gere o relatório de novo.</p>` : ''}
     <div class="cards">
-      ${card('Atividades com produção', nf(soma0(prod, p => p.itens.reduce((s, x) => s + x.ats.length, 0)), 0), `${nf(prod.length, 0)} empresa(s)`, 'vd')}
+      ${card('Atividades com produção', nf(rdoProducaoSomada(fim, prod).n, 0), `${nf(prod.length, 0)} empresa(s)`, 'vd')}
       ${card('Efetivo médio por dia', efetDias.length ? nf(soma0(efetDias, x => x.efet) / efetDias.length, 1) : '—', `pico ${nf(pico, 0)} · ${nf(efetDias.length, 0)} dia(s) com lançamento`, 'az')}
       ${card('Fotos', nf(todasFotos.length, 0), `${nf(porDia.filter(x => x.fotos.length).length, 0)} dia(s) com foto`, 'vm')}
       ${card('Remessas que chegaram', nf(remPer.length, 0), remPer.length ? esc(remPer.join(', ')) : 'nenhuma no período', 'am')}
