@@ -197,9 +197,10 @@ const TUT_TOPICOS = [
     ],
     dica: 'Uma peça já apontada não pode ser apontada de novo na mesma atividade; o sistema avisa.' },
 
-  { id: 'qualidade', mod: 'qua', aba: 'qualidade', titulo: 'Não conformidades (Qualidade)', novo: '2026-12-03',
+  { id: 'qualidade', mod: 'qua', aba: 'qualidade', titulo: 'Não conformidades (Qualidade)', novo: '2026-12-07',
     resumo: 'A gestão registra a não conformidade da empresa; a empresa responde no prazo; a linha fica amarela com o status RESPONDIDA; a gerenciadora aprova ou reprova, com ressalva.',
     passos: [
+      { t: 'No topo da tela ficam, à esquerda, as sub-abas (Dashboard e Não conformidades) e, à direita, os botões "Relatório" e "+ Nova não conformidade".', alvo: '#qualRel', novo: '2026-12-07' },
       { t: 'Gestão: clique em "+ Nova não conformidade", escolha a empresa responsável, descreva, informe o local, anexe as fotos do "antes" e defina o PRAZO PARA RESPONDER.', alvo: '#qualNova' },
       { t: 'A empresa recebe a não conformidade como alerta: o sistema abre direto na aba Qualidade dela, com o contador vermelho no menu e um aviso por e-mail.', alvo: '#qualCorpo' },
       { t: 'Empresa: abra a não conformidade, escreva o que foi corrigido e anexe a(s) foto(s) do "depois". "Salvar rascunho" guarda o texto para terminar depois, sem enviar.' },
@@ -209,6 +210,7 @@ const TUT_TOPICOS = [
       { t: '"✖ Reprovar" devolve para a empresa corrigir. Aqui a ressalva é obrigatória: ela vira o motivo que a empresa vê em vermelho.' },
       { t: 'Marque as caixas das linhas para gerar o relatório só das não conformidades escolhidas ("Relatório dos selecionados").' },
       { t: 'Uma não conformidade pode ter mais de uma empresa: cada uma responde a sua parte, e ela só fica RESPONDIDA para a gerenciadora quando todas responderem. A empresa que já respondeu a sua parte já vê a linha amarela.' },
+      { t: 'O botão "Relatório" abre a janela em 4 passos: 1. Empresa (todas ou uma); 2. Situação (marque um ou mais quadros; nenhum marcado = todas); 3. Período de registro (em branco = desde o início); 4. Conteúdo (fichas antes × depois com fotos). Depois clique em "Visualizar relatório".', alvo: '#qualRel', novo: '2026-12-07' },
       { t: '"Relatório de não conformidades" gera o geral ou o de uma empresa, com ANTES × DEPOIS lado a lado (descrição e fotos); o botão "Relatório" de cada linha gera a ficha individual para assinatura. Ambos saem em PDF.', alvo: '#qualRel' },
     ] },
 

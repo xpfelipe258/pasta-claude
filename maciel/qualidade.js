@@ -221,12 +221,16 @@ function qualSubAbasHtml() {
     <button type="button" data-qual-sub="nc" class="${QUAL.sub === 'nc' ? 'ativa' : ''}" aria-pressed="${QUAL.sub === 'nc'}">Não conformidades</button>
   </div>`;
 }
+// Barra do topo: sub-abas à esquerda, botões de ação à direita, orientação curta embaixo
 function qualAcoesHtml(gestao, ro) {
-  return `<div class="barra-acoes">
-    ${gestao && !ro ? '<button class="btn primario" id="qualNova">+ Nova não conformidade</button>' : ''}
-    <button class="btn" id="qualRel" title="Relatório de não conformidades (antes × depois, com fotos)">Relatório de não conformidades</button>
-    <span class="nota">${gestao ? 'Registre a não conformidade com o prazo para a empresa responder. Acompanhe as respostas e as fotos de correção enviadas pelas executoras.' : 'Envie a resposta dentro do prazo. As fotos da correção podem ser anexadas separadamente.'}</span>
-  </div>`;
+  return `<div class="qual-topbar">
+    ${qualSubAbasHtml()}
+    <div class="qual-topbar-acoes">
+      <button class="btn" id="qualRel" title="Relatório de não conformidades (antes × depois, com fotos)">Relatório</button>
+      ${gestao && !ro ? '<button class="btn primario" id="qualNova">+ Nova não conformidade</button>' : ''}
+    </div>
+  </div>
+  <p class="nota qual-topbar-nota">${gestao ? 'Registre a não conformidade com o prazo para a empresa responder. Acompanhe as respostas e as fotos de correção enviadas pelas executoras.' : 'Envie a resposta dentro do prazo. As fotos da correção podem ser anexadas separadamente.'}</p>`;
 }
 function qualEmpresaNavHtml(todas, porEmp) {
   return porEmp.length > 1 ? `<div class="seg qual-seg" id="qualSegEmp"><button type="button" data-qual-emp="" class="${QUAL.emp ? '' : 'ativa'}">Todas as empresas (${todas.length})</button>${porEmp.map(p => `<button type="button" data-qual-emp="${esc(p.emp)}" class="${QUAL.emp === p.emp ? 'ativa' : ''}">${esc(p.emp)} (${p.total}${p.total - p.concl ? ` · ${p.total - p.concl} pendente(s)` : ''})</button>`).join('')}</div>` : '';
@@ -304,7 +308,7 @@ function renderQualidade() {
   const todas = qualTodas(), lista = qualFiltradas(), r = qualResumo(todas.filter(n => !QUAL.emp || qualDaEmpresa(n, QUAL.emp)));
   const empresas = qualEmpresas();
   const porEmp = empresas.map(e => ({ emp: e, ...qualResumo(todas.filter(n => qualDaEmpresa(n, e))) }));
-  const topo = qualSubAbasHtml() + qualAcoesHtml(gestao, ro) + qualEmpresaNavHtml(todas, porEmp);
+  const topo = qualAcoesHtml(gestao, ro) + qualEmpresaNavHtml(todas, porEmp);
   if (QUAL.sub === 'dashboard') {
     corpo.innerHTML = topo + qualDashboardHtml(r, porEmp) + qualAlertaHtml();
     return;
@@ -560,18 +564,28 @@ function qualRelAbrir() {
   let d = document.getElementById('dlgNCRel');
   if (!d) { d = document.createElement('dialog'); d.id = 'dlgNCRel'; d.className = 'qual-dialog qual-dialog-peq'; document.body.appendChild(d); }
   const empresas = qualEmpresas();
-  d.innerHTML = `<form method="dialog" id="formNCRel" class="qual-form"><h3>Relatório de não conformidades</h3>
-    <div class="qual-grade">
-      <label>Empresa<select name="emp" ${qualMinhaEmpresa() ? 'disabled' : ''}>${qualMinhaEmpresa() ? '' : '<option value="">Todas as empresas (uma seção por empresa)</option>'}${empresas.map(e => `<option value="${esc(e)}" ${e === (QUAL.emp || qualMinhaEmpresa()) ? 'selected' : ''}>${esc(e)}</option>`).join('')}</select></label>
-      <fieldset class="qual-sec qual-larga"><legend>Situação</legend>
-        <p class="nota">Marque as situações que deseja incluir. Sem marcação, o relatório inclui todas.</p>
-        <div class="qual-grade">${[['pendente', 'Pendentes (não concluídas)'], ...Object.entries(QUAL_SIT), ['atrasada', 'Resposta atrasada']].map(([valor, nome]) => `<label class="check"><input type="checkbox" name="sit" value="${esc(valor)}"> ${esc(nome)}</label>`).join('')}</div>
-      </fieldset>
-      <label>Registradas de<input type="date" name="ini"></label>
-      <label>até<input type="date" name="fim"></label>
-      <label class="qual-larga check"><input type="checkbox" name="fotos" checked> Incluir as fichas com ANTES × DEPOIS e as fotos</label>
+  const minha = qualMinhaEmpresa();
+  const sits = [['pendente', 'Pendentes', 'tudo o que não foi concluído'], ['aberta', QUAL_SIT.aberta, ''], ['andamento', QUAL_SIT.andamento, ''], ['respondida', 'Respondidas', 'aguardando análise'], ['concluida', 'Concluídas', ''], ['atrasada', 'Resposta atrasada', 'prazo vencido sem resposta']];
+  d.innerHTML = `<form method="dialog" id="formNCRel" class="qual-form qual-rel">
+    <div class="qual-rel-cab"><h3>Relatório de não conformidades</h3><button type="button" class="btn-icone" id="qualRelFechar" aria-label="Fechar">×</button></div>
+    <div class="qual-rel-sec">
+      <div class="qual-rel-tit">1. Empresa</div>
+      <select name="emp" ${minha ? 'disabled' : ''} aria-label="Empresa">${minha ? '' : '<option value="">Todas as empresas</option>'}${empresas.map(e => `<option value="${esc(e)}" ${e === (QUAL.emp || minha) ? 'selected' : ''}>${esc(e)}</option>`).join('')}</select>
+      <p class="nota">${minha ? 'O relatório sai só com a parte da sua empresa.' : 'Todas as empresas = um resumo único em ordem de código (para enviar ao cliente).'}</p>
     </div>
-    <div class="qual-rodape"><button type="button" class="btn" id="qualRelFechar">Cancelar</button><button type="submit" class="btn qual-ok">Visualizar relatório</button></div></form>`;
+    <div class="qual-rel-sec">
+      <div class="qual-rel-tit">2. Situação <span class="nota">nenhuma marcada = todas</span></div>
+      <div class="qual-rel-chips">${sits.map(([v, nome, dica]) => `<label class="qual-rel-chip"><input type="checkbox" name="sit" value="${esc(v)}"><span><b>${esc(nome)}</b>${dica ? `<small>${esc(dica)}</small>` : ''}</span></label>`).join('')}</div>
+    </div>
+    <div class="qual-rel-sec">
+      <div class="qual-rel-tit">3. Período de registro <span class="nota">em branco = desde o início</span></div>
+      <div class="qual-rel-datas"><label>De<input type="date" name="ini"></label><label>Até<input type="date" name="fim"></label></div>
+    </div>
+    <div class="qual-rel-sec">
+      <div class="qual-rel-tit">4. Conteúdo</div>
+      <label class="qual-rel-chip qual-rel-chip-larga"><input type="checkbox" name="fotos" checked><span><b>Fichas antes × depois com fotos</b><small>sem isto o relatório traz só a tabela resumo</small></span></label>
+    </div>
+    <div class="qual-rodape"><button type="button" class="btn" data-qual-rel-cancelar>Cancelar</button><button type="submit" class="btn qual-ok">Visualizar relatório</button></div></form>`;
   d.showModal();
 }
 const QUAL_CSS = `<style>
@@ -662,7 +676,7 @@ document.addEventListener('keydown', ev => {
   }
 });
 document.addEventListener('click', ev => {
-  const t = ev.target.closest && ev.target.closest('#qualNova, #qualRel, #qualRelSel, #qualSelLimpar, #qualFechar, #qualExcluir, #qualRelFechar, #qualResponder, #qualSalvarResp, [data-qual-resp-enviar], [data-qual-resp-salvar], #qualValidar, #qualDevolver, #qualReabrir, [data-qual-sub], [data-qual-status], [data-qual-emp], [data-qual-abrir], [data-qual-rnc], [data-qual-fdel], [data-qual-pdel]');
+  const t = ev.target.closest && ev.target.closest('#qualNova, #qualRel, #qualRelSel, #qualSelLimpar, #qualFechar, #qualExcluir, #qualRelFechar, [data-qual-rel-cancelar], #qualResponder, #qualSalvarResp, [data-qual-resp-enviar], [data-qual-resp-salvar], #qualValidar, #qualDevolver, #qualReabrir, [data-qual-sub], [data-qual-status], [data-qual-emp], [data-qual-abrir], [data-qual-rnc], [data-qual-fdel], [data-qual-pdel]');
   if (!t) return;
   const d = document.getElementById('dlgNC');
   if (t.id === 'qualNova') qualAbrir(null);
@@ -681,7 +695,7 @@ document.addEventListener('click', ev => {
   else if (t.id === 'qualValidar') qualAcao({ acao: 'validar', id: d._id, campos: { ressalva: (d.querySelector('#qualMotivo') || {}).value || '' } }, j => `${j.codigo} aprovada${j.ressalva ? ' com ressalva' : ''} e concluída.`);
   else if (t.id === 'qualDevolver') qualAcao({ acao: 'devolver', id: d._id, campos: { motivo: (d.querySelector('#qualMotivo') || {}).value || '', empresa: (d.querySelector('#qualDevEmp') || {}).value || '' } }, j => `${j.codigo} reprovada — voltou para a empresa corrigir.`);
   else if (t.id === 'qualReabrir') { if (confirm('Reabrir esta não conformidade? Ela volta para a empresa responder de novo.')) qualAcao({ acao: 'reabrir', id: d._id }, j => `${j.codigo} reaberta.`); }
-  else if (t.id === 'qualRelFechar') document.getElementById('dlgNCRel').close();
+  else if (t.id === 'qualRelFechar' || t.dataset.qualRelCancelar !== undefined) document.getElementById('dlgNCRel').close();
   else if (t.dataset.qualSub !== undefined) {
     QUAL.sub = t.dataset.qualSub === 'nc' ? 'nc' : 'dashboard';
     renderQualidade();
