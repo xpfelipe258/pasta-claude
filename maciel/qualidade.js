@@ -565,9 +565,11 @@ function qualRelAbrir() {
   if (!d) { d = document.createElement('dialog'); d.id = 'dlgNCRel'; d.className = 'qual-dialog qual-dialog-peq'; document.body.appendChild(d); }
   const empresas = qualEmpresas();
   const minha = qualMinhaEmpresa();
+  d.setAttribute('aria-labelledby','qualRelTitulo');
   const sits = [['pendente', 'Pendentes', 'tudo o que não foi concluído'], ['aberta', QUAL_SIT.aberta, ''], ['andamento', QUAL_SIT.andamento, ''], ['respondida', 'Respondidas', 'aguardando análise'], ['concluida', 'Concluídas', ''], ['atrasada', 'Resposta atrasada', 'prazo vencido sem resposta']];
   d.innerHTML = `<form method="dialog" id="formNCRel" class="qual-form qual-rel">
-    <div class="qual-rel-cab"><h3>Relatório de não conformidades</h3><button type="button" class="btn-icone" id="qualRelFechar" aria-label="Fechar">×</button></div>
+    <div class="qual-rel-cab"><h3 id="qualRelTitulo">Relatório de não conformidades</h3><button type="button" class="btn-icone" id="qualRelFechar" aria-label="Fechar">×</button></div>
+    <div class="qual-rel-corpo">
     <div class="qual-rel-sec">
       <div class="qual-rel-tit">1. Empresa</div>
       <select name="emp" ${minha ? 'disabled' : ''} aria-label="Empresa">${minha ? '' : '<option value="">Todas as empresas</option>'}${empresas.map(e => `<option value="${esc(e)}" ${e === (QUAL.emp || minha) ? 'selected' : ''}>${esc(e)}</option>`).join('')}</select>
@@ -584,6 +586,7 @@ function qualRelAbrir() {
     <div class="qual-rel-sec">
       <div class="qual-rel-tit">4. Conteúdo</div>
       <label class="qual-rel-chip qual-rel-chip-larga"><input type="checkbox" name="fotos" checked><span><b>Fichas antes × depois com fotos</b><small>sem isto o relatório traz só a tabela resumo</small></span></label>
+    </div>
     </div>
     <div class="qual-rodape"><button type="button" class="btn" data-qual-rel-cancelar>Cancelar</button><button type="submit" class="btn qual-ok">Visualizar relatório</button></div></form>`;
   d.showModal();

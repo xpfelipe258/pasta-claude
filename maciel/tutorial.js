@@ -264,7 +264,7 @@ const TUT_TOPICOS = [
     resumo: 'Transforma o cronograma em planos de execução: o que, por quê, onde, quando, quem, como e quanto — com divisão por empresa, curva S e fluxo.',
     passos: [
       { t: 'Em "Baixar planejamento", escolha "Planejamento completo — gestão" para a análise interna ou "Plano de ação — cliente" para preparar o PDF destinado ao cliente.', alvo: '.pl-doc-menu', novo: '2026-12-07' },
-      { t: 'A versão do cliente mostra as atividades, datas e quantidades planejadas, as ações, as premissas de execução e o impacto condicional no sequenciamento. A coordenação é da gestão da obra.', novo: '2026-12-07' },
+      { t: 'A versão do cliente inclui o gráfico de previsão por data: média simples do percentual planejado das atividades, conforme quantidades, metas diárias e dias úteis, na visão da empresa selecionada. O quadro mostra etapa, atividade, empresa, período, quantidade e término previsto. Mantém as ações, premissas e impactos condicionais, sem as colunas Situação, Real/Previsto e Falta.', novo: '2026-12-07' },
       { t: 'No fechamento lateral, a sequência considerada é: pré-montagem das terças e suportes; instalação das terças; alinhamento; instalação das telhas. As premissas descrevem a ordem do trabalho por trecho.', novo: '2026-12-07' },
       { t: 'Confira a prévia e baixe o PDF para encaminhar ao cliente. O relatório segue o logo de gestão e o logo do cliente cadastrados na obra.', novo: '2026-12-07' },
       { t: 'A "Sugestão do cronograma" mostra, para o período escolhido, o saldo de cada atividade e a taxa por dia necessária.', alvo: '#segPlanSub' },

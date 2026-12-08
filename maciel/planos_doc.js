@@ -789,11 +789,80 @@ function pldcDados(pl){
   if(!itens.length)throw new Error('Este planejamento não possui atividades na visão selecionada.');
   return {pl:vis.pl,c:{...vis.c,itens},emp:vis.emp||''};
 }
+
+/** Previsão do cliente: média simples dos percentuais planejados, sem série de produção. */
+function pldcDataMs(d){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(String(d||'')))return NaN;
+  const t=Date.parse(d+'T00:00:00Z');
+  return Number.isFinite(t)&&new Date(t).toISOString().slice(0,10)===d?t:NaN;
+}
+function pldcCurvaDados(d){
+  const inicio=pldcDataMs(d.pl.inicio),fim=pldcDataMs(d.pl.fim),dia=86400000;
+  if(!Number.isFinite(inicio)||!Number.isFinite(fim)||fim<inicio||fim-inicio>3660*dia)throw new Error('Confira o período do planejamento para gerar a previsão.');
+  const series=[];
+  for(const x of d.c.itens){
+    const it=x.it,q=Number(it.qtd),a=pldcDataMs(it.inicio),b=pldcDataMs(it.fim);
+    if(!(q>0)||!Number.isFinite(q)||!Number.isFinite(a)||!Number.isFinite(b)||b<a)continue;
+    let entradas;
+    if(x.mapaPlan&&typeof x.mapaPlan.entries==='function')entradas=Array.from(x.mapaPlan.entries());
+    else{
+      const dias=plDias(it.inicio,it.fim),taxa=Number(x.meta)>0?Number(x.meta):q/dias.length;
+      const cargas=plDistribuirTaxa(q,dias.length,taxa,plInteiro(it.unidade));
+      entradas=dias.map((data,i)=>[data,cargas[i]]);
+    }
+    const eventos=entradas.filter(([data,v])=>Number.isFinite(pldcDataMs(data))&&Number.isFinite(Number(v))&&Number(v)>=0).map(([data,v])=>[data,Number(v)]).sort((a,b)=>a[0].localeCompare(b[0]));
+    series.push({q,eventos,i:0,ac:0});
+  }
+  const pontos=[];
+  if(series.length)for(let t=inicio;t<=fim;t+=dia){
+    const data=new Date(t).toISOString().slice(0,10);
+    let soma=0;
+    for(const s of series){while(s.i<s.eventos.length&&s.eventos[s.i][0]<=data)s.ac+=s.eventos[s.i++][1];soma+=Math.min(1,Math.max(0,s.ac/s.q));}
+    pontos.push({data,pct:100*soma/series.length});
+  }
+  return {pontos,atividades:series.length,total:d.c.itens.length};
+}
+function pldcCurvaHtml(d){
+  const c=pldcCurvaDados(d);
+  if(!c.pontos.length)return '<section class="pldc-previsao"><h2>Previsão de avanço das atividades</h2><p>Informe quantidades e datas planejadas nas atividades para apresentar a previsão de avanço.</p></section>';
+  const W=900,H=285,L=62,R=28,T=30,B=54,n=c.pontos.length;
+  const x=i=>L+(n>1?i/(n-1):.5)*(W-L-R),y=v=>H-B-v/100*(H-T-B),fmt=v=>Number(v).toFixed(2);
+  const caminho=c.pontos.map((p,i)=>(i?'L':'M')+fmt(x(i))+','+fmt(y(p.pct))).join(' ');
+  const area=n>1?'<path d="'+caminho+' L'+fmt(x(n-1))+','+(H-B)+' L'+L+','+(H-B)+' Z" fill="#e5effc"/>':'';
+  const grade=[0,25,50,75,100].map(v=>'<line x1="'+L+'" x2="'+(W-R)+'" y1="'+fmt(y(v))+'" y2="'+fmt(y(v))+'" stroke="#dce4ef"/><text x="'+(L-12)+'" y="'+fmt(y(v)+4)+'" text-anchor="end">'+v+'%</text>').join('');
+  const ids=[...new Set(Array.from({length:Math.min(6,n)},(_,i)=>Math.round(i*(n-1)/Math.max(1,Math.min(6,n)-1))))];
+  const anos=new Set(c.pontos.map(p=>p.data.slice(0,4))).size>1;
+  const datas=ids.map(i=>'<text x="'+fmt(x(i))+'" y="'+(H-B+23)+'" text-anchor="'+(n===1?'middle':i===0?'start':i===n-1?'end':'middle')+'">'+esc(fdA(c.pontos[i].data).slice(0,anos?10:5))+'</text>').join('');
+  const ultimo=c.pontos[n-1];
+  return `<section class="pldc-previsao"><div class="pldc-previsao-cab"><h2>Previsão de avanço das atividades</h2><p>Ao final do período: <b>${nf(ultimo.pct,1)}%</b></p></div>
+    <p class="pldc-grafico-metodo">Tempo × percentual médio planejado. Média simples de ${nf(c.atividades)} atividade(s), pelas quantidades e metas diárias, acumulada ao fim de cada dia. Os dias sem programação mantêm o percentual.</p>
+    <svg class="pldc-curva" viewBox="0 0 ${W} ${H}" role="img" aria-labelledby="pldcCurvaTitulo pldcCurvaDescricao" xmlns="http://www.w3.org/2000/svg">
+      <title id="pldcCurvaTitulo">Previsão do percentual médio das atividades ao longo do período</title><desc id="pldcCurvaDescricao">De ${fdA(d.pl.inicio)} a ${fdA(d.pl.fim)}. Previsão ao final: ${nf(ultimo.pct,1)}%. Somente planejamento; média simples das atividades com quantidade e datas definidas.</desc>
+      ${grade}${area}<path d="${caminho}" fill="none" stroke="#0b4f9c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="${fmt(x(n-1))}" cy="${fmt(y(ultimo.pct))}" r="4" fill="#0b4f9c"/>
+      <line x1="${L}" x2="${W-R}" y1="${H-B}" y2="${H-B}" stroke="#718198"/>${datas}
+      <text x="${L}" y="15" class="pldc-curva-eixo">% médio planejado</text><text x="${(L+W-R)/2}" y="${H-6}" text-anchor="middle" class="pldc-curva-eixo">Tempo (datas)</text>
+    </svg><p class="pldc-grafico-legenda"><span></span>Previsão planejada${c.atividades<c.total?' · calculada nas atividades com quantidade e datas definidas.':''}</p></section>`;
+}
+function pldcQuadroHtml(d){
+  const linhas=d.c.itens.map(x=>{
+    const it=x.it,m=pldEtapasDe(x),fech={pre:'Pré-montagem de terças',sup:'Instalação dos suportes',inst:'Instalação das terças',alin:'Alinhamento das terças',telha:'Telhas do fechamento lateral',estrutura:'Estrutura do fechamento lateral'};
+    const etapa=fech[pldcFechamento(x)]||(m.ids.length?pldEtapa(m.fluxo,m.ids[0])?.nome:'');
+    const empresas=d.emp?[d.emp]:pldEmpresas(x);
+    const fim=Object.prototype.hasOwnProperty.call(x,'terminaMeta')?x.terminaMeta:it.fim;
+    return `<tr><td>${esc(etapa||'—')}</td><td><b>${esc(it.atividade)}</b><small>${esc(cap(it.frente))}</small></td><td>${empresas.map(esc).join(' · ')||'—'}</td><td>${fdA(it.inicio)} a ${fdA(it.fim)}</td><td class="pldc-num">${Number.isFinite(Number(it.qtd))?plFmt(Number(it.qtd),it.unidade):'—'} ${esc(it.unidade||'un')}</td><td>${fim?fdA(fim):'—'}</td></tr>`;
+  }).join('');
+  return `<section class="pldc-quadro"><h2>Quadro das atividades</h2><div class="pldc-quadro-rolagem"><table><thead><tr><th>Etapa do fluxo</th><th>Atividade</th><th>Empresa(s)</th><th>Período planejado</th><th class="pldc-num">Quantidade</th><th>Término previsto</th></tr></thead><tbody>${linhas}</tbody></table></div></section>`;
+}
+
 const PLDC_CSS=`<style>
 .pldc-resumo{display:flex;gap:12px;flex-wrap:wrap;margin:12px 0}.pldc-resumo>div{flex:1;min-width:130px;padding:10px 12px;background:#f1f5f9;border-left:4px solid #0b4f9c}.pldc-resumo small{display:block;font-size:10px;color:#51606f}.pldc-resumo b{font-size:14px;color:#0a2c57}
 .pldc-premissas{padding:12px 15px;background:#f1f5f9;border-left:4px solid #0b4f9c;margin:14px 0;break-inside:avoid}.pldc-premissas p{margin:5px 0}.pldc-seq{font-weight:700;line-height:1.7;color:#0a2c57}
 .pldc-atividade{border:1px solid #d8e1ee;border-radius:8px;margin:12px 0;break-inside:avoid;page-break-inside:avoid;overflow:hidden}.pldc-atividade header{background:#edf3fb;padding:10px 12px;border-bottom:1px solid #d8e1ee}.pldc-atividade header b{font-size:13px;color:#0a2c57}.pldc-atividade header p{margin:4px 0 0;font-size:10.5px}
 .pldc-atividade dl{margin:0;padding:8px 12px}.pldc-atividade dt{font-weight:700;color:#0a2c57;font-size:10px;text-transform:uppercase;margin-top:7px}.pldc-atividade dd{margin:3px 0 8px;line-height:1.5}.pldc-fecho{font-size:10px;color:#51606f;margin-top:15px}
+
+.pldc-previsao{border:1px solid #d8e1ee;border-radius:8px;padding:13px 15px;margin:18px 0;break-inside:avoid;page-break-inside:avoid;background:#fff}.pldc-previsao-cab{display:flex;align-items:baseline;justify-content:space-between;gap:8px 18px;flex-wrap:wrap}.pldc-previsao h2{margin:0;font-size:16px}.pldc-previsao-cab p{margin:0;font-size:11px;color:#51606f}.pldc-previsao-cab b{color:#0a2c57;font-size:15px}.pldc-grafico-metodo{font-size:10px;color:#51606f;margin:7px 0}.pldc-curva{display:block;width:100%;height:auto;max-height:300px;overflow:visible}.pldc-curva text{font:13px Arial,sans-serif;fill:#51606f}.pldc-curva .pldc-curva-eixo{font-size:12px;font-weight:700}.pldc-grafico-legenda{display:flex;align-items:center;gap:7px;font-size:10px;margin:0;color:#51606f}.pldc-grafico-legenda span{width:24px;border-top:3px solid #0b4f9c}
+.pldc-quadro{margin:20px 0;break-inside:avoid-page;page-break-inside:avoid}.pldc-quadro-rolagem{overflow-x:auto}.pldc-quadro table{width:100%;border-collapse:collapse;font-size:10px}.pldc-quadro th{background:#edf3fb;color:#0a2c57;text-align:left;font-size:9px;padding:8px 7px}.pldc-quadro td{padding:8px 7px;border-bottom:1px solid #d8e1ee;vertical-align:top}.pldc-quadro td small{display:block;font-size:9px;color:#51606f;margin-top:3px}.pldc-quadro tbody tr:nth-child(even){background:#f8fafc}.pldc-quadro .pldc-num{text-align:right;white-space:nowrap}
+@media print{.pldc-quadro-rolagem{overflow:visible}.pldc-quadro thead{display:table-header-group}.pldc-quadro tr{break-inside:avoid;page-break-inside:avoid}.pldc-previsao{print-color-adjust:exact;-webkit-print-color-adjust:exact}.pldc-curva{max-height:none}}
 </style>`;
 async function plDocClienteHtml(pl){
   const d=pldcDados(pl),c=d.c,p=d.pl;
@@ -813,6 +882,8 @@ async function plDocClienteHtml(pl){
     <div class="pldc-resumo"><div><small>PERÍODO PLANEJADO</small><b>${fdA(p.inicio)} a ${fdA(p.fim)}</b></div>
     <div><small>ATIVIDADES PLANEJADAS</small><b>${nf(c.itens.length)}</b></div><div><small>COORDENAÇÃO</small><b>${esc(p.responsavel||'Gestão da obra')}</b></div></div>
     <p class="nota"><b>Locais:</b> ${locais.map(esc).join(' · ')}</p>
+    ${pldcCurvaHtml(d)}
+    ${pldcQuadroHtml(d)}
     <h2>Premissas do plano de ação</h2><div class="pldc-premissas">
       <p>A execução será organizada por trecho, respeitando as interfaces e as conferências técnicas de cada etapa, sob coordenação da gestão da obra.</p>
       ${fechamento?'<p><b>Fechamento lateral — sequência considerada:</b></p><p class="pldc-seq">Pré-montagem das terças + instalação dos suportes → instalação das terças → alinhamento das terças → instalação das telhas do fechamento lateral.</p><p>Pré-montagem e suportes antecedem a instalação das terças. A conclusão e a conferência de cada trecho orientam o início da etapa seguinte.</p>':''}
