@@ -342,7 +342,22 @@ function sol_itens_validos($lista)
     return array_values($out);
 }
 
-/** Grava o rascunho; editar uma criada invalida o PDF (código permanece). Devolve a solicitação. */
+/** Conteúdo editável normalizado: abrir/fechar ou reenviar o mesmo conteúdo não inicia revisão. */
+function sol_conteudo_editavel(array $r)
+{
+    $itens = $r['itens'] ?? [];
+    if (!is_array($itens)) $itens = json_decode((string)$itens, true) ?: [];
+    return [
+        'titulo' => sol_texto($r['titulo'] ?? '', 200),
+        'prazo' => (string)($r['prazo'] ?? ''),
+        'local_entrega' => sol_texto($r['local_entrega'] ?? '', 200),
+        'obs' => sol_texto($r['obs'] ?? '', 4000, true),
+        'tipo' => (string)($r['tipo'] ?? 'materiais'),
+        'itens' => sol_itens_validos($itens),
+    ];
+}
+
+/** Só uma mudança real inicia a edição e invalida o PDF; código e histórico são preservados. */
 function sol_salvar($obraId, array $u, array $d)
 {
     $id = (int)($d['id'] ?? 0);
@@ -374,11 +389,20 @@ function sol_salvar($obraId, array $u, array $d)
         try {
             $r = q_global('SELECT * FROM sup_solicitacoes WHERE obra_id = ? AND id = ?' . (sol_driver() === 'mysql' ? ' FOR UPDATE' : ''), [(int)$obraId, $id])->fetch();
             if (!$r) { throw new RuntimeException('Solicitação não encontrada.', 404); }
-            if (!in_array($r['situacao'], ['rascunho', 'criada'], true)) {
-                throw new RuntimeException('A solicitação já foi enviada ao Redmine ou está em envio e não pode ser alterada.', 409);
+            if (!in_array($r['situacao'], ['rascunho', 'criada', 'enviada'], true)) {
+                throw new RuntimeException('A solicitação está em envio ou cancelada e não pode ser alterada.', 409);
             }
-            // Qualquer alteração invalida o PDF anterior. Criar novamente confirma a nova versão.
-            q_global("UPDATE sup_solicitacoes SET situacao = 'rascunho', titulo = ?, prazo = ?, local_entrega = ?, obs = ?, itens = ?, atualizado_por = ?, atualizado_em = ?, tipo = ?, regras_fixadores = ?
+            $conteudo = ['titulo'=>$titulo, 'prazo'=>$prazo, 'local_entrega'=>$local, 'obs'=>$obs, 'tipo'=>$tipo, 'itens'=>$itens];
+            if (sol_conteudo_editavel($r) == sol_conteudo_editavel($conteudo)) {
+                bd()->commit();
+                return sol_formatar(sol_obter($obraId, $id));
+            }
+            if ($r['situacao'] === 'enviada') {
+                if (empty($r['redmine_id'])) throw new RuntimeException('Esta solicitação não tem a tarefa original registrada. Confira o vínculo antes de editar.', 409);
+                sol_arquivar_envio($r);
+            }
+            // Só a primeira alteração real de uma enviada inicia a revisão.
+            q_global("UPDATE sup_solicitacoes SET situacao = 'rascunho', finalizada_em = NULL, finalizada_por = NULL, titulo = ?, prazo = ?, local_entrega = ?, obs = ?, itens = ?, atualizado_por = ?, atualizado_em = ?, tipo = ?, regras_fixadores = ?
                 WHERE id = ? AND obra_id = ?", [$titulo, $prazo ?: null, $local, $obs, $json, $quem, $agora, $tipo, $fixJson, $id, (int)$obraId]);
             q_global('DELETE FROM sup_solicitacao_pdfs WHERE solicitacao_id = ? AND obra_id = ?', [$id, (int)$obraId]);
             bd()->commit();
@@ -412,7 +436,9 @@ function sol_reabrir($obraId, array $u, $id)
         if (!in_array($r['situacao'], ['criada','enviada'], true)) throw new RuntimeException('A solicitação está em envio ou cancelada e não pode ser reaberta.', 409);
         if ($r['situacao'] === 'enviada') {
             if (empty($r['redmine_id'])) throw new RuntimeException('Esta solicitação não tem a tarefa original registrada. Confira o vínculo antes de editar.', 409);
-            sol_arquivar_envio($r);
+            // Abrir a edição é somente leitura. A revisão começa ao salvar uma mudança real.
+            bd()->commit();
+            return sol_formatar(sol_obter($obraId, $id));
         }
         q_global("UPDATE sup_solicitacoes SET situacao = 'rascunho', finalizada_em = NULL, finalizada_por = NULL, atualizado_por = ?, atualizado_em = ? WHERE id = ? AND obra_id = ? AND situacao IN ('criada','enviada')",
             [mb_substr($quem, 0, 120), sol_agora(), $id, (int)$obraId]);
@@ -531,11 +557,19 @@ function sol_mapas_gravar($obraId, array $u, $id, callable $alterar)
     try {
         $r = q_global('SELECT * FROM sup_solicitacoes WHERE obra_id = ? AND id = ?' . (sol_driver() === 'mysql' ? ' FOR UPDATE' : ''), [(int)$obraId, (int)$id])->fetch();
         if (!$r) throw new RuntimeException('Solicitação não encontrada.', 404);
-        if (!in_array($r['situacao'], ['rascunho', 'criada'], true)) {
-            throw new RuntimeException('A solicitação já foi enviada ao Redmine ou está em envio e não pode ser alterada.', 409);
+        if (!in_array($r['situacao'], ['rascunho', 'criada', 'enviada'], true)) {
+            throw new RuntimeException('A solicitação está em envio ou cancelada e não pode ser alterada.', 409);
         }
         $mapas = $alterar(sol_mapas_ler($r));
-        q_global("UPDATE sup_solicitacoes SET situacao = 'rascunho', mapas = ?, atualizado_por = ?, atualizado_em = ? WHERE id = ? AND obra_id = ?",
+        if (array_values($mapas) == sol_mapas_ler($r)) {
+            bd()->commit();
+            return sol_formatar(sol_obter($obraId, $id));
+        }
+        if ($r['situacao'] === 'enviada') {
+            if (empty($r['redmine_id'])) throw new RuntimeException('Esta solicitação não tem a tarefa original registrada. Confira o vínculo antes de editar.', 409);
+            sol_arquivar_envio($r);
+        }
+        q_global("UPDATE sup_solicitacoes SET situacao = 'rascunho', finalizada_em = NULL, finalizada_por = NULL, mapas = ?, atualizado_por = ?, atualizado_em = ? WHERE id = ? AND obra_id = ?",
             [$mapas ? json_encode(array_values($mapas), JSON_UNESCAPED_UNICODE) : null, (string)($u['nome'] ?? $u['login'] ?? ''), sol_agora(), (int)$id, (int)$obraId]);
         q_global('DELETE FROM sup_solicitacao_pdfs WHERE solicitacao_id = ? AND obra_id = ?', [(int)$id, (int)$obraId]);
         bd()->commit();
