@@ -1100,6 +1100,7 @@ function acao_criar_meta(array $corpo)
 // (assim salvar o setor responsável nunca falha por banco desatualizado).
 function garantir_coluna_impacto_setor()
 {
+    impactos_exec_garantir();
     static $ok = false;
     if ($ok) {
         return;
@@ -1144,6 +1145,16 @@ function acao_impacto(array $corpo)
             $vals[$c] = texto_ou_nulo($corpo[$c]);
         }
     }
+    try {
+    if (array_key_exists('executivo', $corpo)) {
+        if (!is_array($corpo['executivo'])) throw new ErroValidacao('Dados executivos inválidos.');
+        $vals['exec_meta'] = impactos_exec_validar($corpo['executivo'], impactos_exec_ler($atual['exec_meta'] ?? null), $GLOBALS['usuario'], $atual ?: [], $corpo);
+    } elseif ($atual && !empty($atual['exec_meta'])) {
+        // Uma edição por tela antiga também invalida atribuição quando a descrição/base muda.
+        $metaExec = impactos_exec_ler($atual['exec_meta']);
+        $vals['exec_meta'] = impactos_exec_validar($metaExec, $metaExec, $GLOBALS['usuario'], $atual, $corpo);
+    }
+    } catch (InvalidArgumentException $e) { throw new ErroValidacao($e->getMessage()); }
     // Impacto solucionado precisa dizer COMO foi solucionado e POR QUEM (exigido quando a solução é nova ou está sendo alterada;
     // impacto antigo já solucionado sem esses dados continua editável). Reabrir o impacto limpa a solução.
     if (array_key_exists('solucionado', $vals) || array_key_exists('solucao', $vals) || array_key_exists('solucionado_por', $vals)) {

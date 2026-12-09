@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/impactos_executivo.php';
 // Monta o modelo de dados no mesmo formato do programa local e importa/exporta pacotes JSON.
 
 function valor_celula($linha)
@@ -179,6 +180,7 @@ function montar_modelo()
             'linha' => (int)$i['id'], 'data' => $i['data'], 'servico' => nome_servico_padrao($i['servico']), 'empresas' => $i['empresas'] ?? '', 'motivo' => nome_servico_padrao($i['motivo']),
             'solucionado' => $i['solucionado'], 'tempo' => $i['tempo'], 'quando' => nome_servico_padrao($i['quando']), 'paralisacao' => nome_servico_padrao($i['paralisacao']),
             'setor' => $i['setor'] ?? '',
+            'executivo' => impactos_exec_ler($i['exec_meta'] ?? null),
             'registrado_por_empresa' => $i['registrado_por_empresa'] ?? '',
             'solucao' => $i['solucao'] ?? '', 'solucionado_por' => $i['solucionado_por'] ?? '', 'solucionado_em' => $i['solucionado_em'] ?? '',
         ];
@@ -619,6 +621,7 @@ function importar_pacote(array $pacote)
     if ($obraId <= 0) {
         throw new InvalidArgumentException('Selecione a obra que receberá a importação.');
     }
+    impactos_exec_garantir();
     $pdo->beginTransaction();
     try {
         foreach (array_merge(['producao', 'servicos', 'empresas', 'metas', 'cliente', 'impactos'], array_keys(tabelas_spec())) as $t) {
@@ -658,11 +661,14 @@ function importar_pacote(array $pacote)
                 numero($x['du_semana'] ?? null), texto_ou_nulo($x['responsavel'] ?? null), texto_ou_nulo($x['obs'] ?? null),
                 data_ou_nulo($x['prazo'] ?? null), numero($x['peso'] ?? 1), texto_ou_nulo($x['frente'] ?? null)]);
         }
-        $ins = $pdo->prepare('INSERT INTO impactos (obra_id, data, servico, empresas, motivo, solucionado, tempo, quando, paralisacao, setor) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $ins = $pdo->prepare('INSERT INTO impactos (obra_id, data, servico, empresas, motivo, solucionado, tempo, quando, paralisacao, setor, exec_meta) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
         foreach ($m['impactos'] as $x) {
+            $metaImportada = impactos_exec_ler($x['executivo'] ?? null);
+            $metaImportada['validado'] = false; // uma importação exige nova conferência da responsabilidade
+            $execImportado = empty($x['executivo']) ? null : impactos_exec_validar($metaImportada, [], [], $x, []);
             $ins->execute([$obraId, texto_ou_nulo($x['data'] ?? null), texto_ou_nulo($x['servico'] ?? null), texto_ou_nulo($x['empresas'] ?? null), texto_ou_nulo($x['motivo'] ?? null),
                 texto_ou_nulo($x['solucionado'] ?? null), texto_ou_nulo($x['tempo'] ?? null), texto_ou_nulo($x['quando'] ?? null),
-                texto_ou_nulo($x['paralisacao'] ?? null), texto_ou_nulo($x['setor'] ?? null)]);
+                texto_ou_nulo($x['paralisacao'] ?? null), texto_ou_nulo($x['setor'] ?? null), $execImportado]);
         }
         foreach (tabelas_spec() as $nome => $campos) {
             $cols = array_keys($campos);

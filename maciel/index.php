@@ -165,6 +165,7 @@ $atualizarObra = <<<'HTML'
 })();
 </script>
 HTML;
+$html = str_replace('</body>', '<link rel="stylesheet" href="impactos_exec.css?v=' . @filemtime(__DIR__ . '/impactos_exec.css') . '"><script src="impactos_exec.js?v=' . @filemtime(__DIR__ . '/impactos_exec.js') . '"></script></body>', $html);
 $html = str_replace('</body>', '<script src="navegacao.js?v=' . @filemtime(__DIR__ . '/navegacao.js') . '"></script>' . $atualizarObra . '</body>', $html);
 header('Content-Type: text/html; charset=utf-8');
 header('Cache-Control: no-store');
