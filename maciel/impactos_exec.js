@@ -36,8 +36,8 @@ const IEX = (() => {
   const stat=(label,value,sub,cl='')=>`<div class="iex-stat ${cl}"><small>${h(label)}</small><b>${h(value)}</b><span>${h(sub)}</span></div>`;
   function bars(rows,key,title,sub){const data=rank(rows,key).slice(0,5),max=Math.max(1,...data.map(x=>x.qtd));return `<section class="iex-card"><h3>${h(title)}</h3><p class="iex-note">${h(sub)}</p>${data.map(x=>`<div class="iex-bar-row"><span>${h(x.nome)}</span><div><i style="width:${x.qtd/max*100}%"></i></div><b>${n(x.qtd)}</b></div>`).join('')||'<p class="iex-note">Sem dados no período.</p>'}</section>`;}
   function matrix(rows){const ls=rank(rows,local).slice(0,5),es=rank(rows,i=>impactoEmpresas(i)).slice(0,5);return `<section class="iex-card"><h3>Local × empresa impactada</h3><p class="iex-note">Ocorrências por local e empresa afetada</p>${table(['Local',...es.map(e=>e.nome)],ls.map(l=>`<tr><td>${h(l.nome)}</td>${es.map(e=>{const v=rows.filter(i=>local(i)===l.nome&&impactoEmpresas(i).includes(e.nome)).length;return `<td class="iex-heat ${v>2?'hot':v?'warm':''}">${v||'—'}</td>`;}).join('')}</tr>`))}<p class="iex-note">Uma ocorrência pode atingir mais de uma empresa. Não somar as células como ocorrências distintas.</p></section>`;}
-  function actionTable(rows,limit=Infinity){return table(['Prioridade / registro','Local / atividade','Ação necessária','Responsável','Prazo','Situação'],sortedActions(rows).slice(0,limit).map(i=>`<tr><td><b>${h(({alta:'Alta',media:'Média',baixa:'Baixa'})[meta(i).prioridade]||'Não definida')}</b><small>${h(code(i))}</small></td><td><b>${h(local(i))}</b><small>${h(i.servico)}</small></td><td>${h(meta(i).acao||'Ação não informada')}${!i._autoRemessa?`<small><button type="button" class="iex-link" data-iex-open="${Number(i.linha)}">${canEdit()?'Abrir acompanhamento':'Visualizar'}</button></small>`:''}</td><td>${h(meta(i).responsavel||'Não informado')}</td><td>${meta(i).prazo?fdA(meta(i).prazo):'Não informado'}</td><td>${badge(i)}</td></tr>`));}
-  function occurrenceTable(rows,report=false){return table(['Registro / data','Local / atividade','Ocorrência / efeito','Quem causou','Empresas afetadas','Responsabilidade','Situação'],[...rows].sort((a,b)=>String(b.data).localeCompare(String(a.data))).map(i=>`<tr><td><b>${report?h(code(i)):`<button type="button" class="iex-link" ${i._autoRemessa?'disabled':`data-iex-open="${Number(i.linha)}"`}>${h(code(i))}</button>`}</b><small>${fdA(i.data)}</small></td><td><b>${h(local(i))}</b><small>${h(meta(i).trecho||'')}</small><small>${h(i.servico)}</small></td><td>${h(i.motivo)}<small>${h(i.paralisacao||'')}</small>${i.solucao?`<small>Solução: ${h(i.solucao)} · ${h(i.solucionado_por||'')}</small>`:''}</td><td>${h(impactoSetor(i))}</td><td>${h(impactoEmpresasTexto(i))}</td><td>${h(responsabilidade(i))}<small>${client(i)?'Cliente validado':meta(i).validado?'Validada':'Em análise / não validada'}</small></td><td>${badge(i)}</td></tr>`));}
+  function actionTable(rows,limit=Infinity){return table(['Prioridade / registro','Local / atividade','Ação necessária','Responsável','Prazo','Situação'],sortedActions(rows).slice(0,limit).map(i=>`<tr data-iex-open="${Number(i.linha)}" tabindex="0" aria-label="Abrir impacto ${h(code(i))}"><td><b>${h(({alta:'Alta',media:'Média',baixa:'Baixa'})[meta(i).prioridade]||'Não definida')}</b><small>${h(code(i))}</small></td><td><b>${h(local(i))}</b><small>${h(i.servico)}</small></td><td>${h(meta(i).acao||'Ação não informada')}${!i._autoRemessa?`<small><button type="button" class="iex-link" data-iex-open="${Number(i.linha)}">${canEdit()?'Abrir acompanhamento':'Visualizar'}</button></small>`:''}</td><td>${h(meta(i).responsavel||'Não informado')}</td><td>${meta(i).prazo?fdA(meta(i).prazo):'Não informado'}</td><td>${badge(i)}</td></tr>`));}
+  function occurrenceTable(rows,report=false){return table(['Registro / data','Local / atividade','Ocorrência / efeito','Quem causou','Empresas afetadas','Responsabilidade','Situação'],[...rows].sort((a,b)=>String(b.data).localeCompare(String(a.data))).map(i=>`<tr ${!report&&!i._autoRemessa?`data-iex-open="${Number(i.linha)}" tabindex="0" aria-label="Abrir impacto ${h(code(i))}"`:''}><td><b>${report?h(code(i)):`<button type="button" class="iex-link" ${i._autoRemessa?'disabled':`data-iex-open="${Number(i.linha)}"`}>${h(code(i))}</button>`}</b><small>${fdA(i.data)}</small></td><td><b>${h(local(i))}</b><small>${h(meta(i).trecho||'')}</small><small>${h(i.servico)}</small></td><td>${h(i.motivo)}<small>${h(i.paralisacao||'')}</small>${i.solucao?`<small>Solução: ${h(i.solucao)} · ${h(i.solucionado_por||'')}</small>`:''}</td><td>${h(impactoSetor(i))}</td><td>${h(impactoEmpresasTexto(i))}</td><td>${h(responsabilidade(i))}<small>${client(i)?'Cliente validado':meta(i).validado?'Validada':'Em análise / não validada'}</small></td><td>${badge(i)}</td></tr>`));}
   function menu(){return `<details class="iex-menu"><summary class="btn">▤ Relatórios ▾</summary><div><button type="button" data-iex-report="diretoria"><b>Diretoria · resumo executivo</b><small>Locais, empresas e decisões prioritárias</small></button><button type="button" data-iex-report="cliente"><b>Cliente · providências e liberações</b><small>Somente responsabilidades do cliente validadas</small></button><button type="button" data-iex-report="completo"><b>Relatório completo</b><small>Resumo, ocorrências, ações, evidências e contexto operacional</small></button></div></details>`;}
   function render(){
     const host=document.getElementById('aba-impactos');if(!host)return;dates();let root=host.querySelector('#iexRoot');
@@ -120,8 +120,29 @@ const IEX = (() => {
     return html;
   }
   const origOpen=abrirFormImp,origSave=salvarImpacto;
-  abrirFormImp=function(linha){origOpen(linha);formMeta(linha);};
-  salvarImpacto=async function(corpo,msg){const f=document.getElementById('formImp'),m=collect();if(m&&!corpo.excluir&&String(corpo.linha??'')===String(f.dataset.linha||''))corpo={...corpo,executivo:m};return origSave(corpo,msg);};
+  let editDialog=null;
+  function closeEdit(){
+    const f=document.getElementById('formImp');if(f)f.hidden=true;
+    if(editDialog?.open)editDialog.close();document.body.classList.remove('iex-edit-open');
+  }
+  function ensureEdit(){
+    if(editDialog)return editDialog;
+    const f=document.getElementById('formImp');
+    editDialog=document.createElement('dialog');editDialog.className='iex-edit-dialog';editDialog.setAttribute('aria-labelledby','formImpTit');
+    editDialog.innerHTML='<div class="iex-edit-top"><span>Dados do impacto e plano de ação</span><button type="button" class="btn" data-iex-edit-close aria-label="Fechar edição do impacto">×</button></div>';
+    document.body.append(editDialog);editDialog.append(f);
+    editDialog.addEventListener('cancel',ev=>{ev.preventDefault();closeEdit();});
+    editDialog.addEventListener('close',()=>{f.hidden=true;document.body.classList.remove('iex-edit-open');});
+    editDialog.addEventListener('click',ev=>{if(ev.target.closest('[data-iex-edit-close]'))closeEdit();else if(ev.target===editDialog){const r=editDialog.getBoundingClientRect();if(ev.clientX<r.left||ev.clientX>r.right||ev.clientY<r.top||ev.clientY>r.bottom)closeEdit();}});
+    new MutationObserver(()=>{if(f.hidden&&editDialog.open)closeEdit();}).observe(f,{attributes:true,attributeFilter:['hidden']});
+    return editDialog;
+  }
+  abrirFormImp=function(linha){
+    const dlg=ensureEdit(),f=document.getElementById('formImp'),scroll=f.scrollIntoView;
+    f.scrollIntoView=()=>{};try{origOpen(linha);formMeta(linha);}finally{f.scrollIntoView=scroll;}
+    if(!dlg.open)dlg.showModal();document.body.classList.add('iex-edit-open');dlg.scrollTop=0;
+  };
+  salvarImpacto=async function(corpo,msg){const f=document.getElementById('formImp'),m=collect();if(m&&!corpo.excluir&&String(corpo.linha??'')===String(f.dataset.linha||''))corpo={...corpo,executivo:m};const ok=await origSave(corpo,msg);if(ok&&editDialog?.open)closeEdit();return ok;};
   renderImpactos=render;
   abrirRelImpacto=()=>openDialog('completo');
   baixarRelImpactoCliente=async function(ini,fim){state.ini=ini;state.fim=fim;return report('cliente');};
@@ -129,7 +150,7 @@ const IEX = (() => {
   document.addEventListener('change',ev=>{if(!['iexIni','iexFim'].includes(ev.target.id))return;const a=document.getElementById('iexIni').value,b=document.getElementById('iexFim').value;if(!ehISO(a)||!ehISO(b)||b<a)return toast('Informe um período válido.',true);state.ini=a;state.fim=b;render();});
   let timer;document.addEventListener('input',ev=>{if(ev.target.id!=='iexSearch')return;state.busca=ev.target.value;const pos=ev.target.selectionStart;clearTimeout(timer);timer=setTimeout(()=>{render();const el=document.getElementById('iexSearch');el?.focus();el?.setSelectionRange(pos,pos);},250);});
   document.addEventListener('click',ev=>{document.querySelectorAll('.iex-menu[open]').forEach(m=>{if(!m.contains(ev.target))m.open=false;});});
-  document.addEventListener('keydown',ev=>{if(ev.key==='Escape')document.querySelectorAll('.iex-menu[open]').forEach(m=>m.open=false);});
+  document.addEventListener('keydown',ev=>{if(['Enter',' '].includes(ev.key)&&ev.target.matches?.('tr[data-iex-open]')){ev.preventDefault();abrirFormImp(Number(ev.target.dataset.iexOpen));}if(ev.key==='Escape')document.querySelectorAll('.iex-menu[open]').forEach(m=>m.open=false);});
   document.addEventListener('toggle',ev=>{const m=ev.target;if(!m.matches?.('.iex-menu')||!m.open)return;const box=m.querySelector(':scope > div'),r=m.querySelector('summary').getBoundingClientRect();box.style.position='fixed';box.style.right='auto';box.style.left=Math.max(12,Math.min(r.left,innerWidth-box.offsetWidth-12))+'px';box.style.top=Math.max(12,Math.min(r.bottom+5,innerHeight-box.offsetHeight-12))+'px';},true);
   window.addEventListener('resize',()=>document.querySelectorAll('.iex-menu[open]').forEach(m=>m.open=false));
   if(typeof M!=='undefined'&&M&&typeof abaAtual!=='undefined'&&abaAtual==='impactos')render();
