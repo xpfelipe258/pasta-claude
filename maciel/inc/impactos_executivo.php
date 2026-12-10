@@ -21,6 +21,11 @@ function impactos_exec_validar(array $v, array $anterior, array $u, array $impac
 {
     $out = [];
     foreach (['local'=>120,'trecho'=>160,'acao'=>2000,'responsavel'=>160,'evidencias'=>4000,'vinculo_cliente'=>500] as $k=>$max) $out[$k] = impactos_exec_texto($v[$k] ?? '', $max);
+    $out['analise'] = impactos_exec_texto($v['analise'] ?? $anterior['analise'] ?? '', 8000);
+    $out['plano_ativo'] = array_key_exists('plano_ativo',$v) ? !empty($v['plano_ativo']) : !empty($anterior['plano_ativo']);
+    $out['plano_inicio'] = $out['plano_ativo'] && empty($anterior['plano_ativo'])
+        ? (new DateTimeImmutable('now', new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d')
+        : (string)($anterior['plano_inicio'] ?? '');
     foreach (['responsabilidade'=>['analise','interna','cliente','fornecedor_cliente','externa'], 'prioridade'=>['media','alta','baixa'], 'estado'=>['pendente','em_acao','aguardando','bloqueada'], 'prazo_efeito'=>['nao_avaliado','risco','confirmado']] as $k=>$op) {
         $x = (string)($v[$k] ?? $op[0]);
         if (!in_array($x, $op, true)) throw new InvalidArgumentException('Classificação inválida: '.$k);
