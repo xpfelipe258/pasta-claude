@@ -1,0 +1,10 @@
+<?php
+if(PHP_SAPI!=='cli'){http_response_code(403);exit;}
+$root='/home/u502500687/domains/mtecengenharia.net/public_html/solucoes/obras';require $root.'/inc/nucleo.php';
+$rows=q_global('SELECT id,obra_id,data,servico,empresas,motivo,paralisacao,setor,tempo,solucionado,quando,solucao,exec_meta FROM impactos WHERE obra_id=? ORDER BY data DESC,id DESC',[1])->fetchAll();
+$hits=array_values(array_filter($rows,function($x){return preg_match('/joist|artemp|dispositivo|tubos/iu',implode(' ',array_map(function($v){return is_scalar($v)?(string)$v:'';},$x)));}));
+$prod=q_global("SELECT p.data,e.nome empresa,s.nome servico,s.frente,p.col,SUM(p.valor_num) quantidade FROM producao p JOIN empresas e ON e.id=p.empresa_id AND e.obra_id=p.obra_id JOIN servicos s ON s.empresa_id=e.id AND s.obra_id=p.obra_id AND s.col=p.col WHERE p.obra_id=? AND p.data>=? AND p.data<=? AND (s.nome LIKE ? OR s.nome LIKE ?) GROUP BY p.data,e.nome,s.nome,s.frente,p.col ORDER BY p.data DESC,e.nome,s.nome",[1,'2026-11-01','2026-12-10','%JOIST%','%JOIS%'])->fetchAll();
+$dp=q_global('SELECT data,empresa,SUM(quantidade) efetivo FROM dp_efetivo WHERE obra_id=? AND data>=? AND data<=? GROUP BY data,empresa ORDER BY data DESC,empresa',[1,'2026-11-01','2026-12-10'])->fetchAll();
+$schema=[];foreach(['producao','servicos','dp_efetivo','usos'] as $t){try{$schema[$t]=colunas_tabela(bd(),config()['driver'],$t);}catch(Throwable $e){$schema[$t]=[];}}
+$rev=getenv('PUB_REV');if(preg_match('/^[a-f0-9]{40}$/D',$rev)){$f=fopen($root.'/dados_obras/registro_commits.txt','c+');if($f&&flock($f,LOCK_EX)){$s=stream_get_contents($f);if(strpos($s,$rev)===false){fseek($f,0,SEEK_END);fwrite($f,(new DateTimeImmutable('now',new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d H:i:s').' | '.$rev.' | Auditoria somente leitura: joist simples e dupla para plano de ação'.PHP_EOL);}fflush($f);flock($f,LOCK_UN);fclose($f);}}
+echo json_encode(['ok'=>true,'obra_id'=>1,'impactos'=>$hits,'producao'=>$prod,'efetivo'=>$dp,'colunas'=>$schema],JSON_UNESCAPED_UNICODE|JSON_INVALID_UTF8_SUBSTITUTE);
