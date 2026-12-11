@@ -6765,6 +6765,7 @@ function renderBMPeriodos(box) {
   const emp = bmEmp;
   setTimeout(() => {
     const bt = box.querySelector('[data-bm-transf]'); if (bt) bt.onclick = () => bmTransfAbrir(emp);
+    box.querySelectorAll('[data-bm-transf-editar]').forEach(b => b.onclick = () => bmTransfEditar(+b.dataset.bmTransfEditar));
     box.querySelectorAll('[data-bm-transf-ver]').forEach(tr => { tr.onclick = ev => { if (ev.target.closest('button')) return; bmTransfVer(+tr.dataset.bmTransfVer); }; });
   });
   setTimeout(() => { const b = box.querySelector('[data-bm-zerar]'); if (b) b.onclick = async () => {
@@ -6781,10 +6782,10 @@ function renderBMPeriodos(box) {
       : '<tr><td colspan="7" class="vazio">Nenhum corte cadastrado. Ex.: BM1 da EJ em 03/09/2026.</td></tr>') +
     `</tbody></table></div></div>
     <div class="bloco"><div class="bloco-cab"><h2>Descontos e aditivos</h2><span class="acoes">${D?.usuario?.perfil === 'admin' || D?.usuario?.admin_obra ? `<button class="btn" data-bm-transf>Transferir saldo para outra empresa</button>` : ''}<button class="btn primario" data-novo="bm_deducoes">+ Desconto</button></span></div>
-      <p class="nota">Equipamento emprestado, faturamento direto, diesel, sinal de contrato (% do medido), medição antecipada, almoço... Valor negativo é crédito. Equipamentos lançados em Equipamentos entram sozinhos. <b>Aditivo</b> (transferência de saldo) é só registro: não desconta do BM; clique na linha para ver o que foi passado e os valores.</p>
+      <p class="nota">Equipamento emprestado, faturamento direto, diesel, sinal de contrato (% do medido), medição antecipada, almoço... Valor negativo é crédito. Equipamentos lançados em Equipamentos entram sozinhos. <b>Aditivo</b> (transferência de saldo) é só registro: não desconta do BM; clique na linha para ver os detalhes. Em Ajustar, escolha saldo entre empresas ou crédito/desconto no BM.</p>
       <div class="tabela-rolagem"><table><thead><tr><th>Data</th><th>BM</th><th>Tipo</th><th>Descrição</th><th class="n">Valor / %</th><th></th></tr></thead><tbody>` +
     (ds.length ? ds.map(d => { const tn = ganNorm(d.tipo) === 'ADITIVO' && (String(d.descricao || '').match(/Transfer[eê]ncia nº (\d+)/) || [])[1]; return `<tr${tn ? ` data-bm-transf-ver="${tn}" style="cursor:pointer" title="Clique para ver o que foi transferido e os valores"` : ''}><td>${fdA(d.data)}</td><td>${d.bm != null ? 'BM' + d.bm : '—'}</td><td>${tn ? '<span class="farol f-verde">Aditivo</span>' : esc(cap(d.tipo || ''))}</td><td>${esc((d.descricao || '').replace(/^\[planilha\]\s*/, ''))}${tn ? ' <span class="link">ver detalhes</span>' : ''}</td><td class="n">${d.percentual != null ? nf(d.percentual, 1) + '%' : rs(d.valor)}</td>
-      <td>${tn ? '' : `<button class="link" data-editar-reg="bm_deducoes" data-linha="${d.linha}">Editar</button>`}</td></tr>`; }).join('')
+      <td>${tn ? (D?.usuario?.perfil === 'admin' || D?.usuario?.admin_obra ? `<button class="link" data-bm-transf-editar="${tn}">Ajustar</button>` : '') : `<button class="link" data-editar-reg="bm_deducoes" data-linha="${d.linha}">Editar</button>`}</td></tr>`; }).join('')
       : '<tr><td colspan="6" class="vazio">Nenhum desconto lançado.</td></tr>') + `</tbody></table></div></div></div>`;
 }
 
@@ -6882,8 +6883,87 @@ function bmTransfVer(id) {
     <p>Saldo da <b>${esc(r.de)}</b> após o <b>BM${r.bm}</b> passado para a <b>${esc(r.para)}</b> em ${fdA(r.data)}${r.por ? ' por ' + esc(r.por) : ''}.${r.ajustado ? ` Na ${esc(r.para)}: <b>${nSom}</b> atividade(s) somada(s) às que ela já tinha e <b>${nNov}</b> atividade(s) nova(s); na ${esc(r.de)} a quantidade e o valor saíram do catálogo.${r.corrigida_em ? ` <span class="nota">(Refeita em ${fdA(String(r.corrigida_em).slice(0, 10))}: antes tinha ido para o item separado ${esc(r.item_antigo || 'ADT')}.)</span>` : ''}` : ` Item do aditivo na ${esc(r.para)}: <b>${esc(r.item_para || '')}</b>.`}</p>
     <div class="tiles">${bmTile('Atividades transferidas', nf(r.linhas.length, 0), r.ajustado ? `${nSom} somada(s) · ${nNov} nova(s)` : 'saldo depois do fechamento do BM' + r.bm, 'var(--acento)')}${bmTile(`Valor cedido pela ${r.de}`, rs2(r.total_de), `quantidade transferida a preço da ${r.de}`, 'var(--vermelho)')}${bmTile(`Recebido pela ${r.para}`, rs2(r.total_para), r.ajustado ? `somado no catálogo · preço da ${r.para}` : `item ${r.item_para || ''} · preço da ${r.para}`, 'var(--verde)')}${bmTile('Diferença de preço', rs2(r.total_para - r.total_de), `${r.para} − ${r.de}`, 'var(--fg3)')}</div>
     ${bmTransfTabela(r)}
+    ${(r.alteracoes || []).length ? `<details><summary>Histórico de ajustes (${r.alteracoes.length})</summary>${r.alteracoes.map(h => `<p><b>${esc(h.modo === 'catalogo' ? 'Saldo entre empresas' : 'Crédito/desconto no BM')}</b> · ${esc(h.em || '')} · ${esc(h.por || '')}<br>${esc(h.motivo || '')}${h.modo === 'financeiro' ? `<br>${esc(h.empresa)} · BM${esc(String(h.bm))} · ${rs2(h.valor)}` : ''}</p>`).join('')}</details>` : ''}
     <div class="acoes"><button type="button" class="btn primario" data-bt-fechar>Fechar</button></div></form>`);
   dlg.querySelector('[data-bt-fechar]').onclick = () => dlg.close();
+}
+
+
+function bmTransfEditar(id, modo = 'catalogo') {
+  const r = bmTransfs().find(t => +t.id === +id);
+  if (!r) return toast('Transferência não encontrada. Recarregue a tela.', true);
+  const emp = [r.de, r.para].includes(bmEmp) ? bmEmp : r.para;
+  const num = v => Number.isFinite(+v) ? +v : 0;
+  const token = window.crypto?.randomUUID ? window.crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+  const dlg = bmTransfDialogo(`<form><h2>Ajustar transferência nº ${esc(String(r.id))}</h2>
+    <div class="acoes"><button type="button" class="btn ${modo === 'catalogo' ? 'primario' : ''}" data-te-modo="catalogo">Saldo entre empresas</button><button type="button" class="btn ${modo === 'financeiro' ? 'primario' : ''}" data-te-modo="financeiro">Crédito ou desconto no BM</button></div>
+    ${modo === 'catalogo' ? `<p class="nota">Altera a quantidade e os valores dos catálogos da ${esc(r.de)} e da ${esc(r.para)}. Os BMs fechados permanecem registrados. Não gera crédito ou desconto no BM.</p>
+      <label>Como ajustar <select data-te-op><option value="definir">Definir valores finais</option><option value="adicionar">Adicionar ao transferido</option><option value="deduzir">Deduzir do transferido</option></select></label>
+      <div class="tabela-rolagem" style="max-height:48vh"><table data-sem-ferramentas><thead><tr><th>Atividade</th><th>Quantidade</th><th>Valor cedido (R$) · ${esc(r.de)}</th><th>Valor recebido (R$) · ${esc(r.para)}</th><th>Após o ajuste</th></tr></thead><tbody>
+      ${r.linhas.map((l, i) => `<tr data-te-linha="${i}"><td><b>${esc(l.codigo_de)}</b><br>${esc(l.atividade)}<div class="nota">Atual: ${nf(l.saldo, 4)} ${esc(l.unidade || '')} · ${rs2(l.valor_de)} / ${rs2(l.valor_para)}</div></td><td><input aria-label="Quantidade ${esc(l.codigo_de)}" type="number" min="0" step="0.0001" data-te-q value="${num(l.saldo)}" style="width:100px"> ${esc(l.unidade || '')}</td><td><input aria-label="Valor cedido ${esc(l.codigo_de)}" type="number" min="0" step="0.01" data-te-de value="${num(l.valor_de)}" style="width:120px"></td><td><input aria-label="Valor recebido ${esc(l.codigo_de)}" type="number" min="0" step="0.01" data-te-para value="${num(l.valor_para)}" style="width:120px"></td><td data-te-prev></td></tr>`).join('')}</tbody></table></div>`
+      : `<p class="nota">Lança um ajuste financeiro separado em Descontos e aditivos. Crédito aumenta o valor a faturar; desconto reduz. Não altera a quantidade nem o valor transferidos nos catálogos.</p>
+      <div class="grade-2"><label>Empresa<select data-te-empresa>${[r.de, r.para].map(e => `<option${e === emp ? ' selected' : ''}>${esc(e)}</option>`).join('')}</select></label><label>BM em aberto<select data-te-bm></select></label>
+      <label>Operação<select data-te-finop><option value="desconto">Deduzir — desconto no BM</option><option value="credito">Adicionar — crédito no BM</option></select></label><label>Quantidade<input type="number" min="0.0001" step="0.0001" value="1" data-te-quantidade required></label><label>Valor unitário (R$)<input type="number" min="0.000001" step="0.000001" data-te-unitario required></label></div>`}
+    <label>Motivo do ajuste<textarea data-te-motivo required maxlength="500" rows="2"></textarea></label>
+    <p data-te-resumo role="status"></p>
+    <div class="acoes"><button type="button" class="btn" data-te-cancelar>Cancelar</button><button type="submit" class="btn primario" data-te-salvar>Conferir ajuste</button></div>
+    <p class="nota">Fechar ou cancelar sem salvar mantém a transferência atual.</p></form>`);
+  const form = dlg.querySelector('form'), salvar = dlg.querySelector('[data-te-salvar]'), resumo = dlg.querySelector('[data-te-resumo]');
+  let confirmado = false, enviando = false, payload = null;
+  dlg.querySelector('[data-te-cancelar]').onclick = () => dlg.close();
+  dlg.querySelectorAll('[data-te-modo]').forEach(b => b.onclick = () => { dlg.close(); bmTransfEditar(id, b.dataset.teModo); });
+  const numero = (tr, sel) => { const e = tr.querySelector(sel); return e.value.trim() === '' ? NaN : Number(e.value); };
+  const opcoesBM = () => {
+    const empresa = dlg.querySelector('[data-te-empresa]').value;
+    const lista = bmPeriodos(empresa).filter(p => !p.fechado).map(p => +p.n);
+    const proximo = Math.max(0, ...bmTab('bm_fechamentos').filter(f => f.empresa === empresa).map(f => +f.bm)) + 1;
+    if (!lista.includes(proximo)) lista.push(proximo);
+    dlg.querySelector('[data-te-bm]').innerHTML = [...new Set(lista)].sort((a, b) => a - b).map(n => `<option value="${n}">BM${n} — em aberto</option>`).join('');
+  };
+  if (modo === 'financeiro') { opcoesBM(); dlg.querySelector('[data-te-empresa]').onchange = () => { opcoesBM(); recalcular(); }; }
+  const recalcular = () => {
+    confirmado = false; salvar.textContent = 'Conferir ajuste'; let erro = '', mudou = modo === 'financeiro';
+    payload = { id: r.id, modo, versao: r.edicao_versao || 0, token, motivo: dlg.querySelector('[data-te-motivo]').value.trim() };
+    if (modo === 'catalogo') {
+      const op = dlg.querySelector('[data-te-op]').value;
+      let td = 0, tp = 0;
+      payload.linhas = [...dlg.querySelectorAll('[data-te-linha]')].map(tr => {
+        const l = r.linhas[+tr.dataset.teLinha], q = numero(tr, '[data-te-q]'), de = numero(tr, '[data-te-de]'), para = numero(tr, '[data-te-para]');
+        const final = (atual, v) => op === 'definir' ? v : op === 'adicionar' ? num(atual) + v : num(atual) - v;
+        const row = { codigo: l.codigo_de, qtd: Math.round(final(l.saldo, q) * 1e4) / 1e4, valor_de: Math.round(final(l.valor_de, de) * 100) / 100, valor_para: Math.round(final(l.valor_para, para) * 100) / 100 };
+        const inval = [q, de, para, row.qtd, row.valor_de, row.valor_para].some(v => !Number.isFinite(v) || v < 0) || (row.qtd === 0 && (row.valor_de !== 0 || row.valor_para !== 0));
+        if (inval) erro = 'Confira os campos: não podem ficar vazios ou negativos. Quantidade zero exige valores zero.';
+        tr.querySelector('[data-te-prev]').textContent = inval ? 'Confira os valores' : `${nf(row.qtd, 4)} ${l.unidade || ''} · ${rs2(row.valor_de)} / ${rs2(row.valor_para)}`;
+        mudou ||= row.qtd !== num(l.saldo) || row.valor_de !== num(l.valor_de) || row.valor_para !== num(l.valor_para);
+        td += row.valor_de; tp += row.valor_para; return row;
+      });
+      resumo.textContent = erro || `Após o ajuste: ${r.de} cede ${rs2(td)}; ${r.para} recebe ${rs2(tp)}.`;
+    } else {
+      payload.empresa = dlg.querySelector('[data-te-empresa]').value; payload.bm = +dlg.querySelector('[data-te-bm]').value;
+      payload.operacao = dlg.querySelector('[data-te-finop]').value; payload.quantidade = numero(dlg, '[data-te-quantidade]'); payload.unitario = numero(dlg, '[data-te-unitario]');
+      const total = Math.round(payload.quantidade * payload.unitario * 100) / 100;
+      if (!(total > 0) || !(payload.quantidade > 0) || !(payload.unitario > 0)) erro = 'Informe quantidade e valor unitário maiores que zero.';
+      resumo.textContent = erro || `${payload.empresa} · BM${payload.bm}: ${payload.operacao === 'credito' ? 'adicionar crédito de' : 'deduzir desconto de'} ${rs2(total)} no valor a faturar.`;
+    }
+    if (!mudou && !erro) resumo.textContent = 'Nenhuma alteração nos valores.';
+    salvar.disabled = !!erro || !mudou || !payload.motivo || enviando;
+  };
+  if (modo === 'catalogo') dlg.querySelector('[data-te-op]').onchange = () => {
+    const definir = dlg.querySelector('[data-te-op]').value === 'definir';
+    dlg.querySelectorAll('[data-te-linha]').forEach(tr => {
+      const l = r.linhas[+tr.dataset.teLinha]; tr.querySelector('[data-te-q]').value = definir ? num(l.saldo) : 0; tr.querySelector('[data-te-de]').value = definir ? num(l.valor_de) : 0; tr.querySelector('[data-te-para]').value = definir ? num(l.valor_para) : 0;
+    }); recalcular();
+  };
+  form.addEventListener('input', recalcular);
+  form.addEventListener('change', () => { if (!enviando) recalcular(); });
+  form.onsubmit = async ev => {
+    ev.preventDefault(); if (enviando || salvar.disabled) return;
+    if (!confirmado) { confirmado = true; salvar.textContent = 'Confirmar e salvar ajuste'; return; }
+    enviando = true; salvar.disabled = true; salvar.textContent = 'Salvando…';
+    try { await postar(API + 'bm/transferir', payload); dlg.close(); await carregar(); toast(modo === 'catalogo' ? 'Transferência ajustada nos dois catálogos.' : 'Crédito/desconto registrado no BM escolhido.'); }
+    catch (err) { enviando = false; recalcular(); resumo.textContent = err.message; toast(err.message, true); }
+  };
+  recalcular();
 }
 
 function renderBMCatalogo(box) {

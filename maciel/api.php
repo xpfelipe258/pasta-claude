@@ -2227,6 +2227,7 @@ function acao_bm_copiar_atividade(array $corpo, array $usuario)
 function bm_transf_ler() { $j = json_decode((string)sistema_ler('bm_transferencias', '[]'), true); return is_array($j) ? $j : []; }
 function acao_bm_transferir(array $corpo, array $usuario)
 {
+    if (isset($corpo['modo'])) { require_once __DIR__ . '/inc/bm_transferencia_editar.php'; return bm_transferencia_editar($corpo, $usuario); }
     if (!usuario_admin_da_obra($usuario)) throw new ErroValidacao('Só o administrador da obra transfere saldo entre empresas.');
     $de = (string)($corpo['de'] ?? ''); $para = (string)($corpo['para'] ?? '');
     if ($de === '' || $para === '' || $de === $para) throw new ErroValidacao('Escolha a empresa que cede e a que recebe (diferentes).');

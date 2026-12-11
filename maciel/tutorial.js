@@ -448,9 +448,10 @@ const TUT_TOPICOS = [
     ],
     dica: 'Equipamento mensal com responsável aparece como "locação mensal" no BM; o uso diário dele não é cobrado em duplicidade.' },
 
-  { id: 'bm', mod: 'fin', aba: 'bm', titulo: 'Medição (BM)', novo: '2026-12-07',
+  { id: 'bm', mod: 'fin', aba: 'bm', titulo: 'Medição (BM)', novo: '2026-12-11',
     resumo: 'O boletim de medição de cada empresa: catálogo de atividades, quantidades, valores e descontos.',
     passos: [
+      { t: 'Administrador da obra: em Períodos e deduções › Descontos e aditivos, clique em Ajustar na transferência. Saldo entre empresas permite definir, adicionar ou deduzir quantidade e valor cedido/recebido nos catálogos. Crédito ou desconto no BM gera um lançamento financeiro separado, por quantidade × valor unitário, na empresa e no BM em aberto escolhidos. Informe o motivo, confira a prévia e confirme. Cancelar não grava; BMs fechados são preservados.', alvo: '[data-bm-transf-editar]', novo: '2026-12-11' },
       { t: 'Em Descontos e valor a faturar, confira cada equipamento: a linha mostra locação mensal ou dias de uso, combustível e o valor correspondente. A soma Total de equipamentos e abastecimento aparece em negrito. O detalhamento é o mesmo usado no PDF. Em BM fechado, o total continua sendo o registrado no fechamento; diferenças nos lançamentos atuais aparecem em Ajuste do fechamento.', alvo: '#bmCorpo', novo: '2026-12-07' },
       { t: 'O cartão Contrato total aparece no início do Catálogo de atividades e do Boletim. Mostra o contrato da empresa selecionada, com centavos. No Catálogo, soma o valor de cada item uma vez. No Boletim fechado, mostra o contrato registrado naquele fechamento; os valores históricos continuam preservados.', alvo: '[data-bm-contrato-total]', novo: '2026-12-07' },
       { t: 'Mês de referência: equipamentos, combustível, locação mensal, alimentação e descontos lançados sem número de BM contam só do dia 01 ao último dia do mês de referência do BM. Exemplo: BM de novembro fechado em 05/12 desconta só de 01/11 a 30/11; a produção (lançamentos) pode ir até 05/12. O BM seguinte começa no dia depois do corte (06/12) e desconta dezembro inteiro. O mês aparece no Boletim e em Períodos e deduções; ao fechar o BM você confirma ou troca o mês.', alvo: '[data-bm-fechar]', aba: 'bm', novo: '2026-12-04' },
