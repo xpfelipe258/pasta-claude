@@ -5,6 +5,7 @@ require __DIR__ . '/inc/nucleo.php';
 require_once __DIR__ . '/inc/sesmt_modelo.php';
 require __DIR__ . '/inc/menu_paginas.php';
 require_once __DIR__ . '/inc/rh_colaboradores_obra.php';
+require_once __DIR__ . '/inc/sesmt_novo_colaborador.php';
 
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 $eu = exigir_login_pagina();
@@ -44,6 +45,13 @@ if (isset($_GET['rh_previa'])) {   // prévia do custo mensal do colaborador enq
 $podeEditar = sesmt_pode_editar($eu);
 $ehAdmin = ($eu['perfil'] ?? '') === 'admin';
 $csrf = token_csrf();
+try { $cadastroRetorno = sv_colaborador_retorno($_GET, $_POST, sesmt_obra_id()); }
+catch (InvalidArgumentException $e) { responder_json(409, ['erro'=>$e->getMessage()]); }
+if (isset($_GET['colaborador_opcoes'])) {
+    $opcoes = []; foreach (sesmt_opcoes_ref('colaboradores') as $cid=>$rotulo) $opcoes[] = ['id'=>(int)$cid,'rotulo'=>(string)$rotulo];
+    responder_json(200, ['obra_id'=>sesmt_obra_id(),'colaboradores'=>$opcoes]);
+}
+
 // SESMT enxuto: ficam só os cadastros de Pessoas (aba "Pessoas" dentro de Gestão) e de Ocorrências; os demais grupos ficam guardados (dados e código), sem tela
 $GRUPOS_ATIVOS = ['Pessoas', 'Ocorrências'];
 $REG = array_filter(sesmt_registros(), function ($d) use ($GRUPOS_ATIVOS) { return in_array($d['grupo'], $GRUPOS_ATIVOS, true); });
@@ -162,11 +170,14 @@ function sv_input($reg, $k, array $c, $valor)
             }
             return $out . '</select>';
         case 'ref':
-            $out = '<select' . $nome . $req . '><option value="">—</option>';
+            $novoColaborador = $reg === 'desvios' && $arg === 'colaboradores' && !empty($GLOBALS['podeEditar']);
+            $atributos = $novoColaborador ? ' data-sv-novo-colaborador="' . h(sv_url(['reg'=>'colaboradores','modo'=>'form'])) . '" data-sv-opcoes="' . h(sv_url(['colaborador_opcoes'=>1])) . '" data-sv-obra="' . sesmt_obra_id() . '"' : '';
+            $out = '<select' . $nome . $req . $atributos . '><option value="">—</option>';
             foreach (sesmt_opcoes_ref($arg) as $idRef => $rot) {
                 $out .= '<option value="' . (int)$idRef . '"' . ((string)$idRef === (string)$valor ? ' selected' : '') . '>' . h($rot) . '</option>';
             }
-            return $out . '</select>';
+            if ($novoColaborador) $out .= '<option value="__novo_colaborador">+ Adicionar novo colaborador…</option>';
+            return $out . '</select>' . ($novoColaborador ? '<span class="dica" role="status" aria-live="polite" id="svNovoColaboradorStatus"></span><button type="button" class="btn" id="svNovoColaboradorTentar" hidden>Abrir cadastro</button>' : '');
         default:
             return '<input type="text" maxlength="255"' . $nome . ' value="' . h($valor) . '"' . $req . '>';
     }
@@ -248,6 +259,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $formId = (int)($_POST['id'] ?? 0);
             list($idSalvo, $erros) = sesmt_salvar($reg, $formId, $_POST);
             if (!$erros) {
+                if ($reg === 'colaboradores' && !$formId && $cadastroRetorno) {
+                    header('Content-Type: text/html; charset=utf-8');
+                    echo sv_colaborador_retorno_html((int)$idSalvo, $cadastroRetorno); exit;
+                }
                 sv_flash('ok', 'Registro salvo.');
                 sv_redirecionar(sv_url(['reg' => $reg]));
             }
@@ -805,6 +820,7 @@ elseif ($reg !== '' && $modo === 'form'):
     </script>
     <?php else: ?>
     <form method="post"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="acao" value="salvar"><input type="hidden" name="reg" value="<?= h($reg) ?>"><input type="hidden" name="id" value="<?= (int)$id ?>">
+      <?php if ($reg === 'colaboradores' && $cadastroRetorno): ?><input type="hidden" name="retorno_colaborador" value="<?= h($cadastroRetorno['token']) ?>"><input type="hidden" name="cadastro_obra_id" value="<?= (int)$cadastroRetorno['obra_id'] ?>"><?php endif; ?>
       <div class="sv-grid">
         <?php foreach (sesmt_campos_visiveis($reg) as $k => $c): $full = !empty($c['full']) || explode(':', $c['tipo'])[0] === 'longo'; ?>
           <div class="sv-campo <?= $full ? 'full' : '' ?>"><label for="f_<?= h($k) ?>"><?= h($c['rotulo']) ?><?= !empty($c['r']) ? ' <span class="obrig">*</span>' : '' ?></label>
@@ -942,6 +958,7 @@ elseif ($reg !== ''):
 var funcao=document.getElementById('f_funcao'),novaFuncao=document.getElementById('novaFuncaoBox');
 if(funcao&&novaFuncao){funcao.addEventListener('change',function(){var nova=funcao.value==='__nova',campo=document.getElementById('f_funcao_nova');novaFuncao.hidden=!nova;campo.disabled=!nova;campo.required=nova;if(nova)campo.focus();});}
 document.getElementById('sidebarToggle').onclick=function(){document.getElementById('sidebar').classList.toggle('aberta')};document.querySelectorAll('.sidebar-titulo').forEach(function(x){x.onclick=function(){x.classList.toggle('aberto');x.nextElementSibling&&x.nextElementSibling.classList.toggle('aberto')}});</script>
+<?php if ($reg === 'desvios' && $podeEditar): ?><script src="sesmt_colaborador.js?v=<?= (int)filemtime(__DIR__ . '/sesmt_colaborador.js') ?>"></script><?php endif; ?>
 <?= menu_paginas_script() ?>
 <script>
 // aqui o foco é o SESMT (ou Gestão, na aba Pessoas): os demais grupos do menu começam recolhidos (um clique no título abre)
