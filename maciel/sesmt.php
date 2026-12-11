@@ -257,7 +257,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             $formReg = $reg;
             $formId = (int)($_POST['id'] ?? 0);
-            list($idSalvo, $erros) = sesmt_salvar($reg, $formId, $_POST);
+            if ($reg === 'colaboradores' && !$formId && $cadastroRetorno) {
+                list($idSalvo, $erros) = sv_colaborador_salvar_simples($_POST, $eu);
+            } else {
+                list($idSalvo, $erros) = sesmt_salvar($reg, $formId, $_POST);
+            }
             if (!$erros) {
                 if ($reg === 'colaboradores' && !$formId && $cadastroRetorno) {
                     header('Content-Type: text/html; charset=utf-8');
@@ -768,6 +772,9 @@ elseif ($reg !== '' && $modo === 'form'):
         exit;
     }
     $lote = ($reg === 'presenca' && !$id);
+    $cadastroSimples = $reg === 'colaboradores' && !$id && $cadastroRetorno;
+    $camposFormulario = $cadastroSimples ? array_intersect_key(sesmt_campos_visiveis($reg), ['nome'=>true,'empresa'=>true]) : sesmt_campos_visiveis($reg);
+    if ($cadastroSimples) { $camposFormulario = ['nome'=>$camposFormulario['nome'],'empresa'=>$camposFormulario['empresa']]; $camposFormulario['empresa']['rotulo'] = 'Empresa responsável'; }
     $valores = [];
     foreach (sesmt_campos_visiveis($reg) as $k => $c) {
         if ($valoresForm !== null) {
@@ -822,13 +829,18 @@ elseif ($reg !== '' && $modo === 'form'):
     <form method="post"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="acao" value="salvar"><input type="hidden" name="reg" value="<?= h($reg) ?>"><input type="hidden" name="id" value="<?= (int)$id ?>">
       <?php if ($reg === 'colaboradores' && $cadastroRetorno): ?><input type="hidden" name="retorno_colaborador" value="<?= h($cadastroRetorno['token']) ?>"><input type="hidden" name="cadastro_obra_id" value="<?= (int)$cadastroRetorno['obra_id'] ?>"><?php endif; ?>
       <div class="sv-grid">
-        <?php foreach (sesmt_campos_visiveis($reg) as $k => $c): $full = !empty($c['full']) || explode(':', $c['tipo'])[0] === 'longo'; ?>
+        <?php foreach ($camposFormulario as $k => $c): $full = !empty($c['full']) || explode(':', $c['tipo'])[0] === 'longo'; ?>
           <div class="sv-campo <?= $full ? 'full' : '' ?>"><label for="f_<?= h($k) ?>"><?= h($c['rotulo']) ?><?= !empty($c['r']) ? ' <span class="obrig">*</span>' : '' ?></label>
-            <?= sv_input($reg, $k, $c, $valores[$k]) ?>
+            <?php if ($cadastroSimples && $k === 'empresa'): ?>
+            <select name="empresa" id="f_empresa" required><option value="">Escolha a empresa responsável</option>
+              <?php foreach (sv_colaborador_empresas_simples($eu) as $codigo=>$nome): ?><option value="<?= h($codigo) ?>" <?= sesmt_norm_empresa(sv_empresa_nome($valores[$k],$eu)) === sesmt_norm_empresa($nome) ? 'selected' : '' ?>><?= h($nome) ?></option><?php endforeach; ?>
+            </select>
+            <?php else: ?><?= sv_input($reg, $k, $c, $valores[$k]) ?><?php endif; ?>
             <?php if (!empty($c['dica'])): ?><span class="dica"><?= h($c['dica']) ?></span><?php endif; ?></div>
         <?php endforeach; ?>
       </div>
-      <?php if ($reg === 'colaboradores' && rh_pode_ver_salarios($eu)): ?>
+      <?php if ($cadastroSimples): ?><p class="faixa">Cadastro inicial: informe apenas o nome e a empresa. Depois, abra a ficha em Colaboradores para complementar os dados e enviar os documentos.</p><?php endif; ?>
+      <?php if ($reg === 'colaboradores' && !$cadastroSimples && rh_pode_ver_salarios($eu)): ?>
       <div class="rh-previa" id="rhPrevia" data-url="<?= h(sv_url(['rh_previa' => 1])) ?>">
         <div class="rh-previa-cab"><b>Custo mensal deste colaborador</b><span class="nota">calculado na hora, com os parâmetros de encargos da obra (Financeiro › Contas a pagar › Parâmetros da folha)</span></div>
         <div id="rhPreviaCorpo" class="nota">Informe o salário para ver os encargos e o custo mensal.</div>

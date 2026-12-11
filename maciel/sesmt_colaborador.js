@@ -14,7 +14,7 @@
     const empresa=select.form?.elements.empresa?.value?.trim();if(empresa)url.searchParams.set('empresa',empresa);
     janela=window.open(url.href,'svColaborador_'+token,'popup,width=1120,height=820');
     retry.hidden=!!janela;
-    avisar(janela?'Cadastre e salve o colaborador na janela aberta. Os dados desta ocorrência serão mantidos.':'O navegador bloqueou a janela. Clique em “Abrir cadastro” para tentar novamente.');
+    avisar(janela?'Informe apenas nome e empresa na janela aberta e salve. Os dados desta ocorrência serão mantidos.':'O navegador bloqueou a janela. Clique em “Abrir cadastro” para tentar novamente.');
   }
   select.addEventListener('change',()=>{
     if(select.value==='__novo_colaborador'){select.value=anterior;abrir();}
