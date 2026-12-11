@@ -16,18 +16,36 @@ function rdo_redmine_requisicao(string $url, string $chave, string $tipo = 'appl
 {
     $curl = curl_init($url);
     curl_setopt_array($curl, [
-        CURLOPT_HTTPHEADER => ['X-Redmine-API-Key: ' . $chave, 'Content-Type: ' . $tipo],
+        CURLOPT_HTTPHEADER => ['X-Redmine-API-Key: ' . $chave, 'Accept: application/json', 'Content-Type: ' . $tipo, 'Expect:'],
         CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_CONNECTTIMEOUT => 5,
-        CURLOPT_TIMEOUT => 15,
+        CURLOPT_CONNECTTIMEOUT => 10,
+        // PDFs com fotos podem exceder os 15 segundos usados para consultas simples.
+        CURLOPT_TIMEOUT => $tipo === 'application/octet-stream' ? 90 : 30,
+        CURLOPT_FOLLOWLOCATION => false,
     ]);
     if ($corpo !== null) {
         curl_setopt_array($curl, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $corpo]);
     }
     $resposta = curl_exec($curl);
     $status = (int)curl_getinfo($curl, CURLINFO_HTTP_CODE);
+    $diagnostico = ['curl_errno'=>curl_errno($curl), 'segundos'=>(float)curl_getinfo($curl, CURLINFO_TOTAL_TIME),
+        'bytes_enviados'=>(float)curl_getinfo($curl, CURLINFO_SIZE_UPLOAD)];
     curl_close($curl);
-    return [$status, json_decode((string)$resposta, true)];
+    return [$status, json_decode((string)$resposta, true), $diagnostico];
+}
+
+/** Mensagens sem chave, corpo do PDF ou resposta bruta do servidor. */
+function rdo_redmine_erro_upload(int $http, array $diagnostico = []): string
+{
+    $rede = (int)($diagnostico['curl_errno'] ?? 0);
+    if ($rede === 28) return 'O tempo de envio do PDF ao Redmine expirou. Nenhuma tarefa foi criada por esta tentativa. Tente novamente. (rede 28)';
+    if ($http === 0 || $rede !== 0) return 'Falha de conexão ao transmitir o PDF ao Redmine. Nenhuma tarefa foi criada por esta tentativa. (rede ' . $rede . ')';
+    if ($http === 413) return 'O PDF excede o limite de anexos aceito pelo Redmine ou pelo servidor de entrada. Nenhuma tarefa foi criada. (HTTP 413)';
+    if ($http === 401) return 'O Redmine recusou a autenticação para anexar o PDF. Confira a conexão da conta. (HTTP 401)';
+    if ($http === 403) return 'A conta conectada não tem permissão para anexar o PDF no Redmine. (HTTP 403)';
+    if (in_array($http, [429, 502, 503, 504], true)) return 'O Redmine está indisponível ou demorou para receber o PDF. Nenhuma tarefa foi criada por esta tentativa. Tente novamente. (HTTP ' . $http . ')';
+    if ($http === 417) return 'O servidor recusou a negociação do upload do PDF. Nenhuma tarefa foi criada. (HTTP 417)';
+    return 'O Redmine não confirmou o recebimento do PDF. Nenhuma tarefa foi criada por esta tentativa. (HTTP ' . $http . ')';
 }
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -113,10 +131,11 @@ $hoje = new DateTimeImmutable('today', new DateTimeZone('America/Bahia'));
 $camposTarefa['start_date'] = $hoje->format('Y-m-d');
 $camposTarefa['due_date'] = $hoje->modify('+' . $prazo . ' days')->format('Y-m-d');
 $arquivo = 'RDO-gestao-' . $dia . '.pdf';
-[$status, $resposta] = rdo_redmine_requisicao($base . '/uploads.json?filename=' . rawurlencode($arquivo), $chave, 'application/octet-stream', $pdf);
+[$status, $resposta, $diagnosticoUpload] = array_pad(rdo_redmine_requisicao($base . '/uploads.json?filename=' . rawurlencode($arquivo), $chave, 'application/octet-stream', $pdf), 3, []);
 $token = $resposta['upload']['token'] ?? '';
 if ($status !== 201 || !$token) {
-    rdo_redmine_responder(502, ['erro' => 'O Redmine não aceitou o PDF. Confira a chave e as permissões da conta.']);
+    error_log('rdo_redmine_upload ' . json_encode(['obra'=>$obra,'data'=>$dia,'http'=>$status,'curl_errno'=>(int)($diagnosticoUpload['curl_errno']??0),'segundos'=>(float)($diagnosticoUpload['segundos']??0),'bytes_pdf'=>strlen($pdf),'bytes_enviados'=>(float)($diagnosticoUpload['bytes_enviados']??0)]));
+    rdo_redmine_responder(502, ['erro' => rdo_redmine_erro_upload($status, $diagnosticoUpload)]);
 }
 $nome = q_global('SELECT nome FROM obras WHERE id = ?', [$obra])->fetchColumn() ?: 'Obra ' . $obra;
 $variaveis = ['{data}' => date('d/m/Y', strtotime($dia)), '{obra}' => $nome];
