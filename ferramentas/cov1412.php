@@ -10,8 +10,8 @@ JSON
 $written=[];
 try{
  mkdir($root.'/inc',0700,true);
- foreach($files as $f){$b=ps_baixar('https://raw.githubusercontent.com/xpfelipe258/pasta-claude/b5e20df54f7e1731b776aa6e0e52ff6f947667e1/maciel/'.$f['path']);if(hash('sha256',$b)!==$f['sha256'])throw new RuntimeException('Hash divergente: '.$f['path']);if(substr($f['path'],-4)==='.php')token_get_all($b,TOKEN_PARSE);file_put_contents($root.'/'.$f['path'],$b);$written[]=$root.'/'.$f['path'];}
- $test=ps_baixar('https://raw.githubusercontent.com/xpfelipe258/pasta-claude/b5e20df54f7e1731b776aa6e0e52ff6f947667e1/ferramentas/test_colaboradores_empresa.php');if(hash('sha256',$test)!=='2abaa9ec7314dcd13e66aaf79e041fe0f70bcc31db8647fd979a05f4a2c05acd')throw new RuntimeException('Teste divergente.');token_get_all($test,TOKEN_PARSE);
+ foreach($files as $f){$b=ps_baixar('https://raw.githubusercontent.com/xpfelipe258/pasta-claude/a7dc208cd34f593c8008890b5fd092b896163292/maciel/'.$f['path']);if(hash('sha256',$b)!==$f['sha256'])throw new RuntimeException('Hash divergente: '.$f['path']);if(substr($f['path'],-4)==='.php')token_get_all($b,TOKEN_PARSE);file_put_contents($root.'/'.$f['path'],$b);$written[]=$root.'/'.$f['path'];}
+ $test=ps_baixar('https://raw.githubusercontent.com/xpfelipe258/pasta-claude/a7dc208cd34f593c8008890b5fd092b896163292/ferramentas/test_colaboradores_empresa.php');if(hash('sha256',$test)!=='8bb21b0843deeb561bac472fc9793488c7ff2eeeeca3a8681582b81deea7e5c8')throw new RuntimeException('Teste divergente.');token_get_all($test,TOKEN_PARSE);
  file_put_contents($root.'/teste.php',$test);$written[]=$root.'/teste.php';
  foreach(['rh_pessoas.php','sesmt_modelo.php'] as $shim){file_put_contents($root.'/'.$shim,'<?php // Dependências substituídas por funções isoladas no teste.');$written[]=$root.'/'.$shim;}
  set_error_handler(static function($n,$m,$f,$l){if(error_reporting()&$n)throw new ErrorException($m,0,$n,$f,$l);return false;});
