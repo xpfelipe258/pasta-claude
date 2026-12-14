@@ -282,9 +282,10 @@ const TUT_TOPICOS = [
     ],
     dica: 'O assistente guarda um rascunho automático no navegador: se a página recarregar, ele é retomado.' },
 
-  { id: 'avanco', mod: 'prod', aba: 'avanco', titulo: 'Avanço físico, Gantt e Dashboard cliente',
+  { id: 'avanco', mod: 'prod', aba: 'avanco', titulo: 'Avanço físico, Gantt e Dashboard cliente', novo: '2026-12-14',
     resumo: 'Três formas de olhar o andamento: por contrato, no cronograma e como o cliente enxerga.',
     passos: [
+      { t: 'No Gantt, a barra cinza e o marcador de fim respeitam a data final cadastrada ou importada de cada atividade. A data calculada pela meta diária só é usada quando não existe fim informado. As atividades de fechamento lateral mantêm datas próprias. A linha pontilhada é uma projeção pelo ritmo atual e pode passar do fim planejado.', alvo: '#ganGrafico', aba: 'gantt', novo: '2026-12-14' },
       { t: 'Em "Avanço físico" veja o percentual executado por contrato e por empresa.', alvo: '#avancoResumo' },
       { t: 'No "Cronograma (Gantt)" mude o zoom e a frente (galpão, anexos). As barras mostram previsto e realizado.', alvo: '#segGanZoom', aba: 'gantt' },
       { t: '"Importar cronograma" lê um PDF, planilha ou MS Project (salvo em XML) e pede para você ligar cada atividade do arquivo às atividades do sistema antes de salvar.', alvo: '#btnGanImportar', aba: 'gantt' },

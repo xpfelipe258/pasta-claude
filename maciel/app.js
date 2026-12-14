@@ -2192,20 +2192,7 @@ function ganApontResumo(it, ate) {
 }
 
 function ganAjustarFechamentoLateral(ls) {
-  const linhas = ls.filter(l => ganNorm(l.it.frente).includes('FECHAMENTO LATERAL'));
-  if (!linhas.length) return ls;
-  const iniEstr = linhas.filter(l => ganNorm(l.it.servico).includes('ESTRUTURA')).map(l => l.ini).filter(Boolean).sort()[0];
-  const fimFech = linhas.filter(l => ganNorm(l.it.servico) === 'FECHAMENTO').flatMap(l => [l.fimPrev, l.prazo]).filter(Boolean).sort().pop();
-  const ri = linhas.map(l => l.ri).filter(Boolean).sort()[0] || null;
-  linhas.forEach(l => {
-    if (iniEstr) l.ini = iniEstr;
-    if (fimFech) {
-      l.fimPrev = fimFech;
-      if (!l.prazo || l.prazo < fimFech) l.prazo = fimFech;
-    }
-    if (ri && (!l.ri || l.ri > ri)) l.ri = ri;
-    if (l.ri && !l.rf) l.rf = l.status === 'CONCLUÍDO' ? l.ri : corte();
-  });
+  // Cada atividade conserva o início, o fim e o realizado próprios; a frente não substitui as datas das suas linhas.
   return ls;
 }
 
@@ -2233,7 +2220,7 @@ function ganLinhas(c) {
       if (dsFase.length) mapaEmp.set(x.nome, [...(mapaEmp.get(x.nome) || []), ...dsFase].sort((a, b) => a[0].localeCompare(b[0])));
     });
     const porEmp = [...mapaEmp.entries()].map(([nome, lista]) => ({ nome, ds: lista }));
-    return { it, ini: it.inicio_plan || null, fimPrev: fimMeta || it.prazo || null, prazo: it.prazo || null, ri: ds.length ? ds[0][0] : null,
+    return { it, ini: it.inicio_plan || null, fimPrev: it.prazo || fimMeta || null, prazo: it.prazo || null, ri: ds.length ? ds[0][0] : null,
       rf: concluiu || (ds.length ? c : null), ultimo: ds.length ? ds[ds.length - 1][0] : null, realAc, prevAc, pctReal: Math.min(1, realAc / it.qtd), pctPrev: Math.min(1, prevAc / it.qtd),
       projecao: p.projecao || null, status, porEmp,
       dsReal: [dsProd, dsBm, dsAp].sort((x, y) => soma0(y, ([, v]) => v) - soma0(x, ([, v]) => v))[0] || [] };
@@ -2317,7 +2304,7 @@ function renderGantt() {
   const ini = segunda(add(datas.reduce(minD), -7)), fim = add(datas.reduce(maxD), 14), px = GAN_PX[ganEst.zoom];
   const nd = diasEntre(ini, fim) + 1, W = Math.round(nd * px);
   const X = d => Math.round(diasEntre(ini, d) * px);
-  $('#ganNota').textContent = `${fdA(ini)} a ${fdA(fim)} · hoje = ${fdA(c)} (data de referência) · previsto = meta do cliente/dia × dias úteis`;
+  $('#ganNota').textContent = `${fdA(ini)} a ${fdA(fim)} · hoje = ${fdA(c)} (data de referência) · previsto = datas cadastradas · linha pontilhada = projeção pelo ritmo atual`;
 
   // cabeçalho: meses e semanas
   const meses = [];
@@ -2328,12 +2315,14 @@ function renderGantt() {
   }
   const nomeMes = k => { const [a, m] = k.split('-'); return ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'][+m - 1] + '/' + a.slice(2); };
   const cab = `<div class="g-linha g-cab"><div class="g-rot" style="width:${GAN_ESQ}px">Serviço</div><div class="g-trilha" style="width:${W}px">` +
-    meses.map(m => `<span class="g-mes" style="left:${X(m.d)}px;width:${Math.round(m.n * px)}px">${nomeMes(m.k)}</span>`).join('') + '</div></div>';
+    meses.map(m => `<span class="g-mes" style="left:${X(m.d)}px;width:${X(add(m.d, m.n)) - X(m.d)}px">${nomeMes(m.k)}</span>`).join('') + '</div></div>';
 
-  const bar = (cls, a, b, extra = '', tit = '', top = 0) => {
-    if (!a || !b) return '';
-    const x = X(a), w = Math.max(3, X(add(b, 1)) - x);
-    return `<div class="g-bar ${cls}" style="left:${x}px;width:${w}px;${top ? 'top:' + top + 'px;' : ''}${extra}" title="${esc(tit)}">`;
+  // Intervalo inclusivo: o fim fica na borda após o último dia, igual na barra e no marcador.
+  const bar = (cls, a, b, extra = '', tit = '', top = 0, progresso = null) => {
+    if (!a || !b || b < a) return '';
+    const x = X(a), w = Math.max(1, X(add(b, 1)) - x);
+    const preenchimento = progresso == null ? '' : `<i class="g-prog" style="width:${Math.max(0, Math.min(1, progresso)) * 100}%"></i>`;
+    return `<div class="g-bar ${cls}" data-gan-inicio="${esc(a)}" data-gan-fim="${esc(b)}" style="left:${x}px;width:${w}px;${top ? 'top:' + top + 'px;' : ''}${extra}" title="${esc(tit)}">${preenchimento}</div>`;
   };
   let corpo = '';
   const porFrente = {};
@@ -2358,17 +2347,17 @@ function renderGantt() {
       corpo += `<div class="g-linha ${semInicioAtrasado ? 'g-alerta-atraso' : ''}"><div class="g-rot" style="width:${GAN_ESQ}px" title="${esc(tit)}"><span class="g-nome">${l.it._impId || l.it._impNomes ? '<i class="g-imp" title="Datas do cronograma importado">⇄</i> ' : ''}${esc(cap(l.it.servico))}</span>
         <span class="g-num">${l.semLeitura ? '<span class="nota">s/ leitura</span>' : `<b class="${ganStatusAtrasado(l.status) ? 'valor-neg' : ''}">${nf(l.pctReal * 100, 0)}%</b>`} / ${nf(l.pctPrev * 100, 0)}%</span></div>
         <div class="g-trilha" style="width:${W}px">
-          ${bar('prev', l.ini, l.fimPrev, '', tit, 7)}<i class="g-prog prev-prog" style="width:${l.ini && l.fimPrev ? Math.round(l.pctPrev * Math.max(3, X(add(l.fimPrev, 1)) - X(l.ini))) : 0}px"></i></div>
-          ${bar('real ' + cor + (semInicioAtrasado ? ' inicio-atrasado' : ''), realIniVis, realFimVis, '', tit, 20)}<i class="g-prog" style="width:${realIniVis && realFimVis ? Math.round(realPctVis * Math.max(3, X(add(realFimVis, 1)) - X(realIniVis))) : 0}px"></i></div>
-          ${l.status !== 'CONCLUÍDO' && l.projecao && l.projecao > c ? bar('proj', add(c, 1), l.projecao, '', 'Projeção de término: ' + fdA(l.projReal || l.projecao) + (l.projReal ? ' (muito distante: ritmo atual quase parado)' : ''), 20) + '</div>' : ''}
+          ${bar('prev', l.ini, l.fimPrev, '', tit, 7, l.pctPrev)}
+          ${bar('real ' + cor + (semInicioAtrasado ? ' inicio-atrasado' : ''), realIniVis, realFimVis, '', tit, 20, realPctVis)}
+          ${l.status !== 'CONCLUÍDO' && l.projecao && l.projecao > c ? bar('proj', add(c, 1), l.projecao, '', 'Projeção de término: ' + fdA(l.projReal || l.projecao) + (l.projReal ? ' (muito distante: ritmo atual quase parado)' : ''), 20) : ''}
           ${l.ini ? `<span class="g-inicio-plan" style="left:${X(l.ini)}px" title="Início planejado ${fdA(l.ini)}"></span>` : ''}
           ${iniciouAtrasado ? `<span class="g-inicio-atraso" style="left:${X(l.ri)}px" title="Início real atrasado: ${fdA(l.ri)} · previsto: ${fdA(l.ini)}"></span>` : ''}
-          ${(l.fimPrev || l.prazo) ? `<span class="g-prazo" style="left:${X(l.fimPrev || l.prazo)}px" title="Fim planejado ${fdA(l.fimPrev || l.prazo)}${l.prazo ? ` · prazo contratual ${fdA(l.prazo)}` : ``}"></span>` : ''}
+          ${(l.fimPrev || l.prazo) ? `<span class="g-prazo" style="left:${X(add(l.fimPrev || l.prazo, 1))}px" title="Fim planejado ${fdA(l.fimPrev || l.prazo)}${l.prazo ? ` · prazo contratual ${fdA(l.prazo)}` : ``}"></span>` : ''}
         </div></div>`;
       if (ganEst.porEmp) l.porEmp.forEach(e => {
         const tot = soma0(e.ds, ([, v]) => v);
         corpo += `<div class="g-linha g-sub"><div class="g-rot" style="width:${GAN_ESQ}px"><span class="g-nome" style="--c:${corEmp(e.nome)}">${esc(e.nome)}</span><span class="g-num">${nf(tot, 1)}</span></div>
-          <div class="g-trilha" style="width:${W}px">${bar('real emp', e.ds[0][0], e.ds[e.ds.length - 1][0], `background:${corEmpHex(e.nome)}`, `${e.nome}: ${fdA(e.ds[0][0])} a ${fdA(e.ds[e.ds.length - 1][0])} · ${nf(tot, 1)} produzidos`, 12)}</div></div></div>`;
+          <div class="g-trilha" style="width:${W}px">${bar('real emp', e.ds[0][0], e.ds[e.ds.length - 1][0], `background:${corEmpHex(e.nome)}`, `${e.nome}: ${fdA(e.ds[0][0])} a ${fdA(e.ds[e.ds.length - 1][0])} · ${nf(tot, 1)} produzidos`, 12)}</div></div>`;
       });
     });
   });
