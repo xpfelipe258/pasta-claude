@@ -84,7 +84,7 @@ function render(){
  const tipos={equipe:round(ms.reduce((s,m)=>s+m.b.equipe,0)),equipamentos:round(ms.reduce((s,m)=>s+m.b.equipamentos,0))},draft=rows.filter(r=>!r.aprovado&&r.situacao!=='arquivado').length;
  const empresas=[...new Set((PC.data.catalogo||[]).map(a=>a.empresa))].sort((a,b)=>empName(a).localeCompare(empName(b),'pt-BR'));
  const card=(label,val,nota,ico,cls='')=>'<div class="pca-card '+cls+'"><span class="pca-card-icon" aria-hidden="true">'+icon(ico)+'</span><div class="pca-k-label">'+label+'</div><strong>'+val+'</strong><small>'+nota+'</small></div>';
- root.innerHTML='<header class="pca-head"><div><div class="pca-eyebrow">FINANCEIRO · GESTÃO DE CUSTOS</div><h2>Planejamento de custos por atividade</h2><p>Equipe e equipamentos por período, com avanço vinculado aos lançamentos.</p></div><div class="pca-head-actions"><button class="btn" data-pca="refresh" title="Atualizar catálogo, RH, usos e planejamentos">↻ Atualizar fontes</button>'+(PC.data.editar?'<button class="btn primario" data-pca="new">＋ Novo planejamento</button>':'<span class="pca-pill">Somente leitura</span>')+'</div></header>'+
+ root.innerHTML='<header class="pca-head"><div><div class="pca-eyebrow">FINANCEIRO · GESTÃO DE CUSTOS</div><h2>Planejamento de custos por atividade</h2><p>Equipe e equipamentos por período, com avanço vinculado aos lançamentos.</p></div><div class="pca-head-actions"><button class="btn" data-pca="report">Relatório (PDF)</button><button class="btn" data-pca="refresh" title="Atualizar catálogo, RH, usos e planejamentos">↻ Atualizar fontes</button>'+(PC.data.editar?'<button class="btn primario" data-pca="new">＋ Novo planejamento</button>':'<span class="pca-pill">Somente leitura</span>')+'</div></header>'+
  '<div class="pca-filters"><label>Empresa<select id="pcaEmpresa"><option value="">Todas as empresas</option>'+empresas.map(e=>'<option value="'+esc(e)+'"'+(PC.empresa===e?' selected':'')+'>'+esc(empName(e))+'</option>').join('')+'</select></label><label>Referência<input type="date" id="pcaRef" value="'+esc(PC.dataRef)+'" max="'+esc(PC.data.hoje)+'"></label><label>Situação<select id="pcaSituacao">'+[['ativos','Todos os ativos'],['aprovado','Aprovados'],['rascunho','Rascunhos'],['em_revisao','Em revisão'],['arquivado','Arquivados'],['todos','Todos']].map(([k,v])=>'<option value="'+k+'"'+(PC.situacao===k?' selected':'')+'>'+v+'</option>').join('')+'</select></label><label class="pca-filter-search">Buscar atividade<input type="search" id="pcaBusca" value="'+esc(PC.busca)+'" placeholder="Atividade, local ou código"></label><span class="pca-filter-count">'+rows.length+' planejamento(s)</span></div>'+
  (PC.erro?'<div class="pca-alert pca-alert-red">'+esc(PC.erro)+'</div>':'')+
  '<div class="pca-cards">'+card('Orçamento aprovado',money(orc),ms.length+' aprovado(s) · '+draft+' rascunho(s) fora do total','budget')+card('Custo apontado',money(ap),'Recursos registrados até '+fmt(PC.dataRef),'people')+card('Previsão final indicativa',money(proj),estim.length?'Produtividade · '+estim.length+' de '+ms.length+' · '+estim.filter(m=>m.pendentes).length+' parcial(is)':'Aguardando avanço e apontamentos','trend')+card('Desvio projetado',des===null?'—':(des>0?'+ ':'')+money(des),des===null?'Sem base para projetar':des>0?'Acima do orçamento nas projeções disponíveis':'Dentro do orçamento nas projeções disponíveis','clock',des>0?'pca-k-danger':'')+'</div>'+
@@ -94,9 +94,89 @@ function render(){
  '</tbody></table></div><p class="pca-table-note">Avanço = quantidade lançada no período ÷ meta planejada. O custo apontado é gerencial e não representa pagamento. Projeção = custo apontado ÷ avanço; apontamentos incompletos são sinalizados. Não altera BM, folha nem contas a pagar.</p></section>';
  bind(root);
 }
+
+function reportModel(rows,options={}){
+ if(!rows.length)throw Error('Selecione pelo menos um planejamento.');
+ const selected=rows.map(row=>({row,m:metrics(row)})),approved=selected.filter(x=>x.row.aprovado);
+ const totals={previsto:0,previstoAte:0,realizado:0,equipe:0,equipamentos:0,rascunho:0,pendentes:0};
+ for(const {row,m}of selected){
+  if(!row.aprovado){totals.rascunho=round(totals.rascunho+m.b.total);continue;}
+  totals.previsto=round(totals.previsto+m.b.total);totals.previstoAte=round(totals.previstoAte+m.prevAte);totals.realizado=round(totals.realizado+m.ap);
+  totals.equipe=round(totals.equipe+m.b.equipe);totals.equipamentos=round(totals.equipamentos+m.b.equipamentos);totals.pendentes+=m.pendentes;
+ }
+ const detail=({row,m})=>{
+  const actual=new Map();
+  for(const a of m.aps)for(const r of a.recursos||[]){
+   const key=r.tipo+'|'+r.id,old=actual.get(key)||{id:r.id,tipo:r.tipo,nome:r.nome,total:0,revisoes:new Set()};
+   old.total=round(old.total+r.custo);old.revisoes.add(a.revisao_orcamento||1);actual.set(key,old);
+  }
+  const resourceRows=tipo=>{
+   const out=(m.p[tipo]||[]).map(r=>({base:r,previsto:m.b.recursos[r.id]?.total||0,previstoAte:quote(m.p,PC.dataRef).recursos[r.id]?.total||0,realizado:actual.get(tipo+'|'+r.id)?.total||0,historico:false}));
+   const ids=new Set((m.p[tipo]||[]).map(r=>r.id));
+   for(const a of actual.values())if(a.tipo===tipo&&!ids.has(a.id))out.push({base:{id:a.id,nome:a.nome},previsto:0,previstoAte:0,realizado:a.total,historico:true});
+   return out;
+  };
+  return {row,m,equipe:resourceRows('equipe'),equipamentos:resourceRows('equipamentos')};
+ };
+ return {selected,approved,totals,details:selected.map(detail),options:{equipe:options.equipe!==false,equipamentos:options.equipamentos!==false,apontamentos:options.apontamentos!==false},ref:PC.dataRef,
+  inicio:selected.map(x=>x.m.p.inicio).sort()[0],fim:selected.map(x=>x.m.p.fim).sort().pop()};
+}
+function reportHtml(data){
+ if(typeof tplDocumento!=='function')throw Error('Atualize o sistema para carregar o padrão de relatórios.');
+ const {selected,approved,totals,details,options,ref}=data;
+ const status=r=>statusLabel(r.situacao)+(r.aprovado?' · RV-'+String(r.aprovado.revisao||1).padStart(2,'0'):'');
+ const realLabel=(row,m,value)=>!row.aprovado?'Não aprovado':!m.aps.length?'Sem apontamento':money(value);
+ const cards=[['Custo previsto aprovado',money(totals.previsto)],['Previsto até '+fmt(ref),money(totals.previstoAte)],['Custo realizado apontado',approved.some(x=>x.m.aps.length)?money(totals.realizado):'Sem apontamento'],['Diferença até a referência',approved.some(x=>x.m.aps.length)?money(round(totals.realizado-totals.previstoAte)):'Sem base apontada']];
+ const summary='<div class="pca-doc-cards">'+cards.map(([l,v])=>'<div><small>'+esc(l)+'</small><strong>'+esc(v)+'</strong></div>').join('')+'</div>'+
+ '<p class="pca-doc-note">Previsto = orçamento aprovado. Realizado = recursos apontados até a referência; não representa pagamento. Equipamento mensal = valor mensal ÷ 30 × dias corridos, com o rateio informado. Ausência de apontamento não comprova custo zero.</p>'+
+ (totals.pendentes?'<div class="pca-doc-alert">'+totals.pendentes+' dia(s) sem apontamento nos planejamentos aprovados. A leitura do realizado é parcial.</div>':'')+
+ (selected.length>approved.length?'<p class="pca-doc-note">'+(selected.length-approved.length)+' rascunho(s) listado(s) separadamente, fora dos totais aprovados: '+money(totals.rascunho)+'.</p>':'')+
+ (selected.length>1?'<h2>Resumo das atividades selecionadas</h2><table class="pca-doc-table"><colgroup><col style="width:29%"><col style="width:15%"><col style="width:10%"><col style="width:11%"><col style="width:12%"><col style="width:12%"><col style="width:11%"></colgroup><thead><tr><th>Empresa / atividade</th><th>Período / meta</th><th>Avanço físico</th><th>Previsto total</th><th>Previsto até referência</th><th>Realizado apontado</th><th>Situação</th></tr></thead><tbody>'+
+ selected.map(({row,m})=>'<tr><td><b>'+esc(empName(row.empresa))+' · '+esc(row.codigo)+'</b><br>'+esc(m.p.titulo)+'<small>'+esc(m.p.codigo_atividade)+' · '+esc(m.p.local)+'</small></td><td>'+fmt(m.p.inicio)+' a '+fmt(m.p.fim)+'<small>'+num(m.p.quantidade,2)+' '+esc(m.p.unidade)+'</small></td><td>'+esc(m.pct==null?'Fonte indisponível':num(m.pct*100,2)+'%')+'<small>'+esc(m.real==null?'—':num(m.real,2)+' '+m.p.unidade)+'</small></td><td class="n">'+money(m.b.total)+(row.aprovado?'':'<small>Rascunho</small>')+'</td><td class="n">'+money(m.prevAte)+'</td><td class="n">'+realLabel(row,m,m.ap)+'</td><td>'+esc(status(row))+'</td></tr>').join('')+'</tbody></table>':'');
+ const recurso=(d,tipo)=>{
+  const rs=d[tipo],titulo=tipo==='equipe'?'Equipe':'Equipamentos',m=d.m,row=d.row;
+  if(!options[tipo])return '';
+  if(!rs.length)return '<h3>'+titulo+'</h3><p class="pca-doc-note">Nenhum recurso deste tipo.</p>';
+  const subtotal=rs.reduce((a,r)=>({previsto:round(a.previsto+r.previsto),previstoAte:round(a.previstoAte+r.previstoAte),realizado:round(a.realizado+r.realizado)}),{previsto:0,previstoAte:0,realizado:0});
+  return '<h3>'+titulo+'</h3><table class="pca-doc-table"><colgroup>'+[24,17,6,10,11,7,9,8,8].map(v=>'<col style="width:'+v+'%">').join('')+'</colgroup><thead><tr><th>Recurso</th><th>Período</th><th>Qtd.</th><th>Uso / cobrança</th><th>Tarifa</th><th>Dedicação</th><th>Previsto total</th><th>Previsto até ref.</th><th>Realizado</th></tr></thead><tbody>'+rs.map(r=>{
+   const b=r.base;
+   return '<tr><td><b>'+esc(b.nome)+'</b>'+(r.historico?'<small>Recurso de revisão anterior</small>':'<small>'+esc(({rh:'Base RH · custo completo',cadastro:'Cadastro de equipamentos',manual:'Tarifa informada'})[b.origem]||'Tarifa aprovada')+'</small>')+'</td><td>'+esc(r.historico?'Histórico preservado':fmt(b.inicio)+' a '+fmt(b.fim))+'</td><td class="n">'+(r.historico?'—':num(b.quantidade,0))+'</td><td>'+esc(r.historico?'Conforme apontado':({hora:'Hora',diaria:'Diária',mensal:'Mensal ÷ 30'})[b.cobranca])+(b.cobranca==='hora'?'<small>'+num(b.horas_dia,2)+' h/dia</small>':'')+'</td><td class="n">'+(r.historico?'—':money(b.valor))+'</td><td class="n">'+(r.historico?'—':num(b.dedicacao,2)+'%')+'</td><td class="n">'+money(r.previsto)+'</td><td class="n">'+money(r.previstoAte)+'</td><td class="n"><b>'+realLabel(row,m,r.realizado)+'</b></td></tr>';
+  }).join('')+'</tbody><tfoot><tr><th colspan="6">Total de '+titulo.toLowerCase()+'</th><th class="n">'+money(subtotal.previsto)+'</th><th class="n">'+money(subtotal.previstoAte)+'</th><th class="n">'+realLabel(row,m,subtotal.realizado)+'</th></tr></tfoot></table>';
+ };
+ const body=summary+details.map(d=>{
+  const {row,m}=d,p=m.p,primeiro=options.equipe&&d.equipe.length?'equipe':options.equipamentos&&d.equipamentos.length?'equipamentos':null;
+  return '<section class="pca-doc-atividade'+(selected.length===1?' pca-doc-atividade-single':'')+'"><figure class="pca-doc-intro"><h2>'+esc(row.codigo)+' · '+esc(p.titulo)+'</h2><p class="pca-doc-meta"><b>'+esc(empName(row.empresa))+'</b> · '+esc(p.codigo_atividade)+' · '+esc(p.atividade)+'<br>'+esc(p.local)+' · Planejado: '+fmt(p.inicio)+' a '+fmt(p.fim)+' · '+esc(calendarName(p.calendario))+'<br>Meta: '+num(p.quantidade,2)+' '+esc(p.unidade)+' de '+num(p.catalogo_qtd,2)+' '+esc(p.unidade)+' do catálogo · '+esc(status(row))+'</p>'+
+  (row.situacao==='em_revisao'?'<div class="pca-doc-alert">Revisão em rascunho não incluída: este documento usa o orçamento aprovado.</div>':'')+
+  (m.catalogoAlterado?'<div class="pca-doc-alert">O catálogo mudou após a aprovação. A base do orçamento foi preservada.</div>':'')+
+  (primeiro?recurso(d,primeiro):'')+'</figure>'+['equipe','equipamentos'].filter(k=>k!==primeiro).map(k=>recurso(d,k)).join('')+
+  '<div class="pca-doc-total"><span>Custo previsto '+money(m.b.total)+'</span><strong>Realizado até '+fmt(ref)+': '+realLabel(row,m,m.ap)+'</strong></div>'+
+  (options.apontamentos?'<h3>Apontamentos de recursos até '+fmt(ref)+'</h3><table class="pca-doc-table"><thead><tr><th>Data</th><th>Equipe</th><th>Equipamentos</th><th>Total realizado</th><th>Registro / observações</th></tr></thead><tbody>'+(m.aps.length?m.aps.map(a=>'<tr><td>'+fmt(a.data)+'</td><td class="n">'+money(a.equipe)+'</td><td class="n">'+money(a.equipamentos)+'</td><td class="n"><b>'+money(a.total)+'</b></td><td>'+esc(a.por||'—')+' · RV-'+String(a.revisao_orcamento||1).padStart(2,'0')+(a.sem_uso?' · Sem utilização':'')+'<small>'+esc(a.observacoes||'')+'</small></td></tr>').join(''):'<tr><td colspan="5">Sem apontamentos de recursos neste corte.</td></tr>')+'</tbody></table>':'')+
+  (p.observacoes?'<h3>Premissas do orçamento</h3><p class="pca-doc-pre">'+esc(p.observacoes)+'</p>':'')+'</section>';
+ }).join('');
+ const css='<style>@page{size:A4 landscape}.tpl-pagina{max-width:1400px}.tpl-corpo{padding-bottom:0}.pca-doc-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0 0 12px}.pca-doc-cards>div{background:#f0f4fa;border-left:4px solid #0a2c57;padding:12px}.pca-doc-cards small{display:block;font-size:10px;color:#52647d}.pca-doc-cards strong{display:block;font-size:19px;color:#0a2c57;margin-top:5px}.pca-doc-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:10px}.pca-doc-table th,.pca-doc-table td{padding:4px 6px;overflow-wrap:anywhere;vertical-align:top;border-bottom:1px solid #d9e1ec}.pca-doc-table thead th{background:#0a2c57;color:#fff;text-align:left;font-size:9px}.pca-doc-table tbody tr:nth-child(even){background:#f4f7fc}.pca-doc-table .n{text-align:right}.pca-doc-table small{display:block;font-size:9px;color:#52647d;margin-top:3px}.pca-doc-table tfoot th{background:#e7eef7;color:#0a2c57}.pca-doc-table thead{display:table-header-group}.pca-doc-table tfoot{display:table-row-group}.pca-doc-table tr{break-inside:avoid}.pca-doc-atividade{margin-top:24px;break-before:page}.pca-doc-atividade-single{break-before:auto}.pca-doc-intro{margin:0;break-inside:avoid}.pca-doc-meta{font-size:11px;line-height:1.4;margin:6px 0}.pca-doc-note{font-size:10px;color:#52647d;line-height:1.5}.pca-doc-alert{font-size:11px;background:#fff5dc;border-left:3px solid #d58a00;padding:8px 10px;margin:8px 0}.pca-doc-total{display:flex;justify-content:space-between;gap:12px;background:#e7eef7;padding:10px;color:#0a2c57;margin-top:10px;font-size:12px}.pca-doc-pre{white-space:pre-wrap;font-size:11px;margin:6px 0}.pca-doc-atividade h3{margin:8px 0 5px}h2,h3{break-after:avoid}h2{font-size:17px;color:#0a2c57}h3{font-size:13px;color:#0a2c57;margin:15px 0 7px}@media print{.pca-doc-table{font-size:9px}.pca-doc-table th,.pca-doc-table td{padding:5px}.pca-doc-cards strong{font-size:16px}}</style>';
+ const empresa=selected.length&&selected.every(x=>sameEmp(x.row.empresa,selected[0].row.empresa))?selected[0].row.empresa:'';
+ return tplDocumento({titulo:'Planejamento de custos por atividade',subtitulo:'Período planejado: '+fmt(data.inicio)+' a '+fmt(data.fim)+' | Referência dos custos realizados: '+fmt(ref),meta:selected.length+' planejamento(s) selecionado(s) · '+approved.length+' aprovado(s). Valores gerenciais, sujeitos à atualização dos apontamentos.',corpo:body,css,empresa});
+}
+function openReport(ids=null){
+ const rows=ids?PC.data.planos.filter(r=>ids.includes(r.id)):planRows();
+ if(!rows.length)throw Error('Nenhum planejamento disponível neste filtro.');
+ const body='<form id="pcaReportForm"><p class="pca-help">O relatório respeita a empresa, a situação e a busca da tela. O realizado será considerado até <b>'+fmt(PC.dataRef)+'</b>. Escolha os planejamentos e o conteúdo.</p>'+
+ '<fieldset class="pca-report-options"><legend>Conteúdo</legend>'+[['equipe','Equipe'],['equipamentos','Equipamentos'],['apontamentos','Apontamentos diários']].map(([k,l])=>'<label style="display:inline-flex;align-items:center;gap:5px;margin:6px 16px 6px 0"><input type="checkbox" name="'+k+'"'+(k==='apontamentos'?'':' checked')+'> '+l+'</label>').join('')+'</fieldset>'+
+ '<div class="tabela-rolagem"><table class="pca-table"><thead><tr><th><input type="checkbox" data-pca-report-all checked aria-label="Selecionar todos"></th><th>Planejamento</th><th>Empresa</th><th>Situação</th></tr></thead><tbody>'+rows.map(r=>'<tr><td><input type="checkbox" name="plano" value="'+r.id+'" checked aria-label="Selecionar '+esc(r.codigo)+'"></td><td><b>'+esc(r.codigo)+'</b> · '+esc((r.aprovado||r.rascunho).titulo)+'</td><td>'+esc(empName(r.empresa))+'</td><td>'+statusPill(r.situacao)+'</td></tr>').join('')+'</tbody></table></div><p class="pca-help">Rascunhos ficam identificados e não entram no total aprovado. Revisões ainda não aprovadas não substituem a base aprovada no relatório.</p></form>';
+ const d=dialog('Relatório de custos por atividade','Prévia no padrão dos relatórios da obra, com opção de baixar PDF.',body,'<button class="btn" data-pca-cancel>Cancelar</button><button class="btn primario" form="pcaReportForm" type="submit">Visualizar relatório</button>','pca-dialog-wide');if(!d)return;
+ d.querySelector('[data-pca-report-all]').onchange=e=>d.querySelectorAll('[name=plano]').forEach(x=>x.checked=e.target.checked);
+ const f=d.querySelector('form');f.onsubmit=e=>{e.preventDefault();try{
+  const ids=[...f.querySelectorAll('[name=plano]:checked')].map(x=>Number(x.value)),selected=rows.filter(r=>ids.includes(r.id));
+  if(typeof reAbrirPrevia!=='function')throw Error('Atualize o sistema para carregar a visualização padrão dos relatórios.');
+  const data=reportModel(selected,{equipe:f.elements.equipe.checked,equipamentos:f.elements.equipamentos.checked,apontamentos:f.elements.apontamentos.checked}),html=reportHtml(data),file='planejamento_custos_'+(selected.length===1?selected[0].codigo+'_':'')+PC.dataRef+'.html';
+  closeDialog(true);reAbrirPrevia(html,file,'Planejamento de custos por atividade');
+ }catch(err){dialogError(err);}};
+}
+
 function bind(root){
  root.onclick=async ev=>{const b=ev.target.closest('[data-pca]');if(!b)return;try{
   if(b.dataset.pca==='new')openEditor();
+  if(b.dataset.pca==='report')openReport();
   if(b.dataset.pca==='detail')openDetail(Number(b.dataset.id));
   if(b.dataset.pca==='refresh'){b.disabled=true;await load(true);if(typeof API==='string'&&typeof M!=='undefined'){const raw=await fetch(API+'dados',{credentials:'same-origin',cache:'no-store'});const dados=await raw.json();if(!raw.ok||!dados.modelo)throw Error(dados.erro||'Não foi possível atualizar os lançamentos.');M=dados.modelo;T=M.tabelas||{};}render();}
  }catch(e){notify(e.message,true);b.disabled=false;}};
@@ -139,10 +219,11 @@ function openDetail(id){
  (p.observacoes?'<h3 class="pca-section-title">Premissas do orçamento</h3><p class="pca-pre">'+esc(p.observacoes)+'</p>':'')+
  (row.revisoes.length?'<details class="pca-history"><summary>Histórico · '+row.revisoes.length+' orçamento(s) anterior(es)</summary>'+row.revisoes.map(r=>'<p>Revisão '+r.revisao+' · '+fmt(r.aprovado_em)+' · '+money(quote(r).total)+' · '+esc(r.aprovado_por)+'</p>').join('')+'</details>':'');
  const edit=PC.data.editar,arch=row.situacao==='arquivado';
- const footer='<div class="pca-footer-left">'+(edit?'<button class="btn pca-btn-muted" data-pca-archive>'+(arch?'Restaurar':'Arquivar')+'</button>':'')+'</div><button class="btn" data-pca-cancel>Fechar</button>'+
+ const footer='<div class="pca-footer-left">'+(edit?'<button class="btn pca-btn-muted" data-pca-archive>'+(arch?'Restaurar':'Arquivar')+'</button>':'')+'</div><button class="btn" data-pca-report>Relatório (PDF)</button><button class="btn" data-pca-cancel>Fechar</button>'+
  (edit&&!arch?'<button class="btn" data-pca-edit>'+(row.aprovado?'Editar / criar revisão':'Editar planejamento')+'</button>':'')+
  (edit&&!arch&&row.rascunho?'<button class="btn primario" data-pca-approve>✓ Aprovar orçamento</button>':edit&&!arch&&row.aprovado?'<button class="btn primario" data-pca-point>＋ Apontar recursos</button>':'');
  const d=dialog(p.titulo,'Catálogo, orçamento e recursos da atividade',body,footer,'pca-dialog-wide');if(!d)return;
+ d.querySelector('[data-pca-report]')?.addEventListener('click',()=>openReport([row.id]));
  d.querySelector('[data-pca-edit]')?.addEventListener('click',()=>openEditor(row.id));
  d.querySelector('[data-pca-point]')?.addEventListener('click',()=>openPoint(row.id));
  d.querySelectorAll('[data-pca-edit-point]').forEach(b=>b.onclick=()=>openPoint(row.id,b.dataset.pcaEditPoint));

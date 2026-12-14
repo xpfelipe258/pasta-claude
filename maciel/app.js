@@ -1742,16 +1742,21 @@ function ganDataOverrides() {
 
 // Programação da G200 revisada em 14/12/2026. Datas condicionais não alteram produção/BMs.
 const GAN_PROGRAMACAO_REV = 'g200-anexos-20261214';
+const GAN_VESTIARIO_REV = 'vestiario-mais-30-20261214';
 function ganProgramacaoAtividade(it) {
   if (!M?.cronograma_padrao || !it._ganCatalogo) return null;
   const cod = it._ganCodigo, p = (inicio_plan, prazo, nota) => ({ inicio_plan, prazo, nota });
   const projeto = 'Referência condicionada à solução de projetos após não conformidade e avaria por terceiros. Equipe a definir.';
   const liberacao = 'Condicionado à confirmação da liberação com uma semana de antecedência para programar a equipe. Terça Z na fábrica.';
   if (/^3\.3\.3-0[1-4]$/.test(cod)) return p('2026-11-26','2026-12-02',projeto+' Reconfirmar a janela da estrutura da cobertura.');
+  if (cod==='3.3.8-01') return p('2027-01-09','2027-01-13',liberacao+' Programação deslocada em 30 dias; duração de 5 dias corridos preservada.');
+  if (cod==='3.3.8-02') return p('2027-01-13','2027-01-17',liberacao+' Programação deslocada em 30 dias; duração de 5 dias corridos preservada.');
+  if (/^3\.3\.8-0[34]$/.test(cod)) return p('2027-01-18','2027-01-25','Alinhado após as terças, conforme confirmação da programação. Duração original de 8 dias corridos preservada; condicionado à liberação da frente.');
+  if (cod==='3.4.1-04') return p('2027-01-26','2027-02-04','Cobertura do Vestiário reprogramada após a estrutura. Duração original de 10 dias corridos preservada.');
   if (/^3\.3\.[78]-01$/.test(cod)) return p('2026-12-10','2026-12-14',liberacao+' 10/12 é a referência de liberação; vigas até 14/12.');
   if (/^3\.3\.[78]-02$/.test(cod)) return p('2026-12-14','2026-12-18',liberacao);
   if (cod==='3.4.1-02') return p(null,'2026-12-12','Meta de término condicionada à solução de projetos e conclusão da estrutura da Portaria. Início a reconfirmar.');
-  if (['3.4.1-04','3.4.2-01','3.4.2-02','3.4.2-04'].includes(cod)) return p('2027-01-06','2027-01-15','Janela de retomada da cobertura. Sem frente de 20/12/2026 a 05/01/2027; conclusão em 15/01, condicionada à liberação e à estrutura.');
+  if (['3.4.2-01','3.4.2-02','3.4.2-04'].includes(cod)) return p('2027-01-06','2027-01-15','Janela de retomada da cobertura. Sem frente de 20/12/2026 a 05/01/2027; conclusão em 15/01, condicionada à liberação e à estrutura.');
   if (cod==='3.4.2-03') return p('2027-01-23','2027-02-15','Meta revisada de rufos e arremates do Refeitório, após evolução da cobertura.');
   if (cod==='3.4.4-03') return p(null,'2026-12-01','Conclusão prevista informada para 01/12/2026 — Globo Aços. Avanço físico permanece o dos lançamentos.');
   if (['3.4.10-02','3.4.10-09','3.4.10-04','3.4.10-11','3.4.10-06','3.4.10-13'].includes(cod)) return p(null,null,'Datas a definir conforme liberação da frente e evolução da montagem/cobertura. Não considerar as metas anteriores de 30/12 ou 10/01.');
@@ -1764,10 +1769,14 @@ function ganProgramacaoMarcos(escopo='geral') {
   const visivel = bmTab('bm_atividades'), tem = cod => visivel.some(a=>ganCatCodigo(a)===cod);
   const xs=[];
   if(escopo!=='cobertura' && tem('3.3.3-01'))xs.push(['Portaria','Estrutura da cobertura','2026-11-26','2026-12-02','Referência a reconfirmar após solução de projetos; equipe a definir.']);
-  if(escopo!=='cobertura' && (tem('3.3.7-01')||tem('3.3.8-01')))xs.push(['Vestiários / Refeitório','Vigas · liberação em 10/12','2026-12-10','2026-12-14','Confirmar liberação com uma semana de antecedência.']);
-  if(escopo!=='cobertura' && (tem('3.3.7-02')||tem('3.3.8-02')))xs.push(['Vestiários / Refeitório','Terça Z','2026-12-14','2026-12-18','Material na fábrica; programação depende da liberação.']);
+  if(escopo!=='cobertura' && tem('3.3.7-01'))xs.push(['Refeitório','Vigas · liberação em 10/12','2026-12-10','2026-12-14','Confirmar liberação com uma semana de antecedência.']);
+  if(escopo!=='cobertura' && tem('3.3.8-01'))xs.push(['Vestiário','Vigas','2027-01-09','2027-01-13','Deslocado em 30 dias; duração preservada.']);
+  if(escopo!=='cobertura' && tem('3.3.7-02'))xs.push(['Refeitório','Terça Z','2026-12-14','2026-12-18','Material na fábrica; programação depende da liberação.']);
+  if(escopo!=='cobertura' && tem('3.3.8-02'))xs.push(['Vestiário','Terça Z','2027-01-13','2027-01-17','Deslocado em 30 dias; duração preservada.']);
+  if(escopo!=='cobertura' && (tem('3.3.8-03')||tem('3.3.8-04')))xs.push(['Vestiário','Contraventamento e checklist','2027-01-18','2027-01-25','Após as terças; duração de 8 dias preservada.']);
   if(escopo!=='estrutura' && tem('3.4.1-02'))xs.push(['Portaria','Telhas da cobertura',null,'2026-12-12','Condicionado à solução de projetos e conclusão da estrutura.']);
-  if(escopo!=='estrutura' && (tem('3.4.1-04')||tem('3.4.2-01')))xs.push(['Vestiários / Refeitório','Cobertura · retomada','2027-01-06','2027-01-15','Sem frente de cobertura após 19/12 até o retorno em 06/01.']);
+  if(escopo!=='estrutura' && tem('3.4.2-01'))xs.push(['Refeitório','Cobertura · retomada','2027-01-06','2027-01-15','Sem frente de cobertura após 19/12 até o retorno em 06/01.']);
+  if(escopo!=='estrutura' && tem('3.4.1-04'))xs.push(['Vestiário','Cobertura','2027-01-26','2027-02-04','Após a estrutura; duração de 10 dias preservada.']);
   if(escopo!=='estrutura' && tem('3.4.2-03'))xs.push(['Refeitório','Rufos e arremates','2027-01-23','2027-02-15','Meta revisada; calhas acompanham liberação e cobertura.']);
   if(escopo!=='estrutura' && tem('3.4.1-07')) {
     xs.push(['Portaria','Rufos e arremates','2027-01-06','2027-01-22','Meta de referência condicionada à solução de projetos.']);
@@ -1781,7 +1790,7 @@ function ganProgramacaoResumo(escopo='geral') {
  return '<div class="caixa gan-programacao"><h3>Marcos por local · programação revisada</h3><p class="nota">Eclusa: testeira informada como finalizada (EJ) e calhas finalizadas, sem data de conclusão informada. O avanço permanece o dos lançamentos. Referências sujeitas à liberação de projetos e frentes. Estes marcos não duplicam quantidades nem entram no avanço físico. Recesso da cobertura: 20/12/2026 a 05/01/2027.</p><table class="tabela"><thead><tr><th>Local</th><th>Serviço</th><th>Início de referência</th><th>Fim de referência</th><th>Premissa</th></tr></thead><tbody>'+linhas.map(x=>'<tr>'+x.map((v,i)=>'<td>'+esc(i===2||i===3?v?fdA(v):'A confirmar':v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
 }
 
-function ganSalvarDataOverride(k, v) { const o = ganDataOverrides(); o[k] = { ...v, _rev: ganImpRev(), _programacao: GAN_PROGRAMACAO_REV }; localStorage.setItem('obra198_gantt_datas', JSON.stringify(o)); }
+function ganSalvarDataOverride(k, v) { const o = ganDataOverrides(); o[k] = { ...v, _rev: ganImpRev(), _programacao: GAN_PROGRAMACAO_REV, _vestiario_rev: GAN_VESTIARIO_REV }; localStorage.setItem('obra198_gantt_datas', JSON.stringify(o)); }
 function ganAplicarDatas(it) {
   const k = ganDataKey(it), kn = ganNorm(k);
   const padrao = Object.entries(GAN_AJUSTES_DATAS_PADRAO).find(([kk]) => ganNorm(kk) === kn);
@@ -1794,7 +1803,8 @@ function ganAplicarDatas(it) {
   const aj = { ...(padrao ? padrao[1] : {}), ...(imp ? { inicio_plan: imp.inicio_plan, prazo: imp.prazo } : {}), ...(locVale ? loc : {}) };
   const programa=ganProgramacaoAtividade(it);
   if(programa){
-    const usarLocal=locVale && loc._programacao===GAN_PROGRAMACAO_REV;
+    const alvoVestiario=it._ganCatalogo && (/^3\.3\.8-/.test(it._ganCodigo)||it._ganCodigo==='3.4.1-04');
+    const usarLocal=locVale && loc._programacao===GAN_PROGRAMACAO_REV && (!alvoVestiario||loc._vestiario_rev===GAN_VESTIARIO_REV);
     Object.assign(aj,programa,usarLocal?loc:{});
     it._ganProgramacaoNota=programa.nota;
     it._ganDatasOrigem='Programação revisada em 14/12/2026'+(usarLocal?' · ajuste manual posterior':'');
