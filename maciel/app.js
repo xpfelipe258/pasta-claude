@@ -1651,7 +1651,7 @@ function projecoesPorEmpresa(ate) {
 // Previsto: início planejado até o término pela meta do cliente (meta/dia x dias úteis), com o prazo contratual marcado.
 // Realizado: primeiro dia com produção até a data de referência (ou até concluir), preenchido pelo % do contrato produzido.
 // Tracejado: término projetado no ritmo das últimas duas semanas.
-const ganEst = { zoom: 'normal', frente: '', porEmp: false };
+const ganEst = { zoom: 'normal', frente: '', porEmp: false, escopo: (() => { try { const v = sessionStorage.getItem('obra-gantt-escopo:' + (window.OBRA_ATUAL?.id || window.location.pathname)); return ['estrutura', 'cobertura'].includes(v) ? v : 'geral'; } catch { return 'geral'; } })() };
 const GAN_PX = { semana: 2.2, normal: 4.5, detalhe: 11 };
 const GAN_ESQ = 300;
 
@@ -1726,7 +1726,7 @@ const GAN_AJUSTES_DATAS_PADRAO = {
   'PASSARELAS / ÁREA DE VIVÊNCIA|Cobertura Área de Vivência|1': { inicio_plan: '2026-12-18', prazo: '2027-01-15' },
 };
 
-function ganDataKey(it) { return `${it.frente || 'SEM FRENTE'}|${it.servico}|${ganFaseNumero(it)}`; }
+function ganDataKey(it) { const k = `${it.frente || 'SEM FRENTE'}|${it.servico}|${ganFaseNumero(it)}`; return it._ganEscopo && it._ganEscopo !== 'geral' ? k + '|' + it._ganEscopo : k; }
 function ganDataOverrides() {
   try {
     const o = JSON.parse(localStorage.getItem('obra198_gantt_datas') || '{}') || {};
@@ -1745,8 +1745,9 @@ function ganAplicarDatas(it) {
   const padrao = Object.entries(GAN_AJUSTES_DATAS_PADRAO).find(([kk]) => ganNorm(kk) === kn);
   // Cronograma importado (aba Gantt › Importar cronograma) vale sobre as datas padrão. A data alterada à mão neste navegador ("Alterar datas")
   // só vale sobre o importado se foi feita DEPOIS da importação atual (mesma revisão); ajuste antigo não esconde o cronograma novo.
-  const imp = ganImpMapa()?.linhas.get(kn) || null;
-  const loc = ganDataOverrides()[k] || null;
+  const baseK = it._ganEscopo && it._ganEscopo !== 'geral' ? ganDataKey({ ...it, _ganEscopo: 'geral' }) : k;
+  const imp = ganImpMapa()?.linhas.get(kn) || ganImpMapa()?.linhas.get(ganNorm(baseK)) || null;
+  const overrides = ganDataOverrides(), loc = overrides[k] || overrides[baseK] || null;
   const locVale = !!loc && (!imp || loc._rev === ganImpRev());
   const aj = { ...(padrao ? padrao[1] : {}), ...(imp ? { inicio_plan: imp.inicio_plan, prazo: imp.prazo } : {}), ...(locVale ? loc : {}) };
   if (aj.inicio_plan) it.inicio_plan = aj.inicio_plan;
@@ -2289,10 +2290,37 @@ function ganCatDatas(a, templates) {
   const fim = datas.map(t => t.prazo).filter(ehISO).sort().pop() || null;
   return { inicio_plan: ini, prazo: fim, origem: candidatos.length ? 'Datas da etapa vinculada no cronograma' : datas.length ? 'Janela da frente; ajuste as datas desta atividade em Alterar datas' : 'Sem datas vinculadas; informe em Alterar datas', nomes: candidatos.flatMap(t => t._impNomes || []) };
 }
+function ganEmpresaNoCronograma(nome, escopo) {
+  const n = ganNorm(nome);
+  return escopo === 'estrutura' ? /^(EJ|CMM)(?: |$)/.test(n) : escopo === 'cobertura' ? /^GLOBO ACOS(?: |$)/.test(n) : true;
+}
+function ganEscopoAtual() {
+  const pedido = ['estrutura', 'cobertura'].includes(ganEst.escopo) ? ganEst.escopo : 'geral';
+  if (pedido !== 'geral' && !bmTab('bm_atividades').some(a => ganEmpresaNoCronograma(a.empresa, pedido))) return 'geral';
+  return pedido;
+}
+function ganNomeCronograma(escopo = ganEscopoAtual()) {
+  return escopo === 'estrutura' ? 'Estrutura — EJ + CMM' : escopo === 'cobertura' ? 'Cobertura — GLOBO AÇOS' : 'Geral — todas as empresas';
+}
+function ganRenderEscopos() {
+  const zoom = $('#segGanZoom'); if (!zoom) return;
+  let seg = $('#segGanEscopo');
+  if (!seg) { seg = document.createElement('div'); seg.id = 'segGanEscopo'; seg.className = zoom.className || 'segmentos'; seg.setAttribute('role', 'tablist'); seg.setAttribute('aria-label', 'Cronograma por catálogo de empresas'); zoom.insertAdjacentElement('beforebegin', seg); }
+  const atual = ganEscopoAtual(); ganEst.escopo = atual;
+  const opcoes = [['geral', 'Geral'], ['estrutura', 'Estrutura · EJ + CMM'], ['cobertura', 'Cobertura · GLOBO AÇOS']].filter(([k]) => k === 'geral' || bmTab('bm_atividades').some(a => ganEmpresaNoCronograma(a.empresa, k)));
+  seg.innerHTML = opcoes.map(([k, nome]) => `<button type="button" role="tab" aria-selected="${k === atual}" class="${k === atual ? 'ativa' : ''}" data-gan-escopo="${k}">${nome}</button>`).join('');
+  seg.onclick = ev => { const b = ev.target.closest('[data-gan-escopo]'); if (!b || !seg.contains(b) || b.dataset.ganEscopo === ganEst.escopo) return;
+    ganEst.escopo = b.dataset.ganEscopo; ganEst.frente = ''; ganEst.rolou = false;
+    try { sessionStorage.setItem('obra-gantt-escopo:' + (window.OBRA_ATUAL?.id || window.location.pathname), ganEst.escopo); } catch { }
+    renderGantt();
+  };
+}
+
 function ganCatalogoLinhas(ate) {
-  const catalogo = bmTab('bm_atividades').filter(a => a.codigo && Number(a.qtd) >= 0);
+  const escopo = ganEscopoAtual();
+  const catalogo = bmTab('bm_atividades').filter(a => a.codigo && Number(a.qtd) >= 0 && ganEmpresaNoCronograma(a.empresa, escopo));
   const referencia = a => /^(CMM(?: |$)|GLOBO ACOS(?: |$))/.test(ganNorm(a.empresa));
-  if (!catalogo.length) return null;
+  if (!catalogo.length) return escopo === 'geral' ? null : [];
   const grupos = new Map();
   // CMM e Globo definem o catálogo de referência. A EJ e demais empresas visíveis conservam a parte contratada e o avanço próprios.
   [...catalogo.filter(referencia), ...catalogo.filter(a => !referencia(a))].forEach(a => {
@@ -2307,7 +2335,7 @@ function ganCatalogoLinhas(ate) {
     if (!(qtd > 0)) return;
     const a = g.ref, frente = ganCatFrente(a), datas = ganCatDatas(a, templates);
     const it = { servico: a.atividade, frente: frente + ' · ' + a.item + ' · ' + a.item_desc, fase: '1', qtd, unidade: a.unidade, peso: 1, inicio_plan: datas.inicio_plan, prazo: datas.prazo,
-      _ganCatalogo: true, _ganBaseFrente: frente, _ganCodigo: ganCatCodigo(a), _ganAtividades: g.atividades, _ganDatasOrigem: datas.origem, _impNomes: datas.nomes.length ? datas.nomes : null };
+      _ganCatalogo: true, _ganEscopo: escopo, _ganBaseFrente: frente, _ganCodigo: ganCatCodigo(a), _ganAtividades: g.atividades, _ganDatasOrigem: datas.origem, _impNomes: datas.nomes.length ? datas.nomes : null };
     ganAplicarDatas(it);
     if (faseFiltro && ganFaseNumero(it) !== faseFiltro) return;
     it.meta_dia = metaDiaPorPrazo(it);
@@ -2411,8 +2439,9 @@ function ganAbrirPopupDatas() {
 
 
 function renderGantt() {
+  ganRenderEscopos();
   const c = corte(), linhasBase = ganLinhas(c), fisico = linhasBase.some(l => l.it._ganCatalogo);
-  const importadas = ganLinhasImportadas(c).filter(l => !fisico || (ganImp()?.atividades || []).some(a => a.id === l.it._impId && a.vinculo?.tipo === 'nova'));
+  const importadas = ganLinhasImportadas(c).filter(l => ganEscopoAtual() === 'geral' && (!fisico || (ganImp()?.atividades || []).some(a => a.id === l.it._impId && a.vinculo?.tipo === 'nova')));
   const ls0 = [...linhasBase, ...importadas];
   if (typeof ciAtualizarBarra === 'function') ciAtualizarBarra();
   const frentes = [...new Set(ls0.map(l => l.it.frente || 'SEM FRENTE'))];
@@ -2442,11 +2471,11 @@ function renderGantt() {
   ls.forEach(l => { if (l.projecao && l.projecao > limite) { l.projReal = l.projecao; l.projecao = limite; } });
   const datas = [c];
   ls.forEach(l => [l.ini, l.fimPrev, l.prazo, l.ri, l.rf, l.projecao].forEach(d => d && datas.push(d)));
-  if (!ls.length) { $('#ganGrafico').innerHTML = '<p class="vazio">Nenhum serviço com quantidade contratada em METAS CLIENTE.</p>'; return; }
+  if (!ls.length) { $('#ganGrafico').innerHTML = '<p class="vazio">Nenhuma atividade com quantidade no catálogo deste cronograma.</p>'; return; }
   const ini = segunda(add(datas.reduce(minD), -7)), fim = add(datas.reduce(maxD), 14), px = GAN_PX[ganEst.zoom];
   const nd = diasEntre(ini, fim) + 1, W = Math.round(nd * px);
   const X = d => Math.round(diasEntre(ini, d) * px);
-  $('#ganNota').textContent = `${fdA(ini)} a ${fdA(fim)} · hoje = ${fdA(c)} (data de referência) · ${fisico ? 'quantidade = catálogo · % = executado ÷ contratado · ' + fisicas.filter(l => !l.ini || !l.prazo).length + ' atividade(s) sem datas vinculadas' : 'previsto = datas cadastradas'} · linha pontilhada = projeção pelo ritmo atual`;
+  $('#ganNota').textContent = `${ganNomeCronograma()} · ${fdA(ini)} a ${fdA(fim)} · hoje = ${fdA(c)} (data de referência) · ${fisico ? 'quantidade = catálogo · % = executado ÷ contratado · ' + fisicas.filter(l => !l.ini || !l.prazo).length + ' atividade(s) sem datas vinculadas' : 'previsto = datas cadastradas'} · linha pontilhada = projeção pelo ritmo atual`;
 
   // cabeçalho: meses e semanas
   const meses = [];
