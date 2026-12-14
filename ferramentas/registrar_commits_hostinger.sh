@@ -47,13 +47,15 @@ fi
 #     do git tem commits de antes do registro começar)
 inicio=$(grep -m1 -oE '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9:]{8}' "$TMP/atual.txt" || true)
 novos=0
-while IFS=$'\t' read -r hash ts msg; do
-  grep -q -F "| $hash |" "$TMP/atual.txt" && continue
+#    O commit já registrado é reconhecido pelo código curto (linhas deste script)
+#    ou pelo código completo de 40 caracteres (linhas dos publicadores seletivos).
+while IFS=$'\t' read -r hash completo ts msg; do
+  grep -q -F -e "| $hash |" -e "| $completo |" "$TMP/atual.txt" && continue
   quando=$(TZ=America/Sao_Paulo date -d "@$ts" '+%Y-%m-%d %H:%M:%S')
   [ -n "$inicio" ] && [[ "$quando" < "$inicio" ]] && continue
   printf '%s | %s | %s\r\n' "$quando" "$hash" "$msg" >> "$TMP/atual.txt"
   novos=$((novos + 1))
-done < <(git log --reverse --format='%h%x09%ct%x09%s' "$REV")
+done < <(git log --reverse --format='%h%x09%H%x09%ct%x09%s' "$REV")
 
 if [ "$novos" -eq 0 ]; then echo "Registro já está em dia (nenhum commit novo)."; exit 0; fi
 
