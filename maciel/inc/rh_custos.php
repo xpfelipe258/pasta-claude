@@ -275,7 +275,10 @@ function rh_folha_mes($ym, array $p = null)
     }
     $zero = ['n' => 0, 'remuneracao' => 0.0, 'encargos' => 0.0, 'provisoes' => 0.0, 'beneficios' => 0.0, 'total' => 0.0];
     $f = $zero + ['mes' => $ym, 'sem_salario' => 0, 'colaboradores' => [], 'por_empresa' => [], 'sem_salario_nomes' => []];
+    require_once __DIR__ . '/rh_pessoas.php';
+    $centralizados=rhp_legados_centralizados(sesmt_obra_id(),$ym);
     foreach ($linhas[$chave] as $c) {
+        if(isset($centralizados[(int)$c['id']]))continue;
         $k = rh_custo_colaborador($c, $p, $ym);
         if (!$k['ativo']) {
             continue;

@@ -110,6 +110,8 @@ function sv_listar_com_rh($reg, array $filtros, array $u)
         $cpf = preg_replace('/\D/', '', (string)($p['cpf'] ?? ''));
         return $cpf === '' || !isset($cpfs[$cpf]);
     });
+    $centralizados=rhp_legados_centralizados(sesmt_obra_id());
+    $legados=array_filter($legados,static function($p)use($centralizados){return !isset($centralizados[(int)$p['id']]);});
     $todos = array_merge(array_values($legados), $novos);
     foreach ($todos as &$linha) {
         $linha['empresa_exib'] = sv_nome_empresa_linha($linha,$ctxObra);
@@ -235,4 +237,92 @@ function sv_ocultar_custo_externo(array $r,array $u,array $ctx)
     foreach(['salario','tipo_salario','adicional','vale_transporte','alimentacao','outros_beneficios'] as $k)$r[$k]=null;
     foreach(($def['calc_rh']??[]) as $k)unset($r['calc'][$k]);
     return $r;
+}
+/** O custo usa a mesma base mensal cheia da coluna "Custo mensal", com as mesmas permissões. */
+function sv_folha_por_empresa(array $linhas, array $u)
+{
+    $res=[];
+    foreach($linhas as $r){
+        $nome=trim((string)($r['empresa_exib']??$r['empresa']??'')) ?: 'Sem empresa vinculada';
+        if(!isset($res[$nome]))$res[$nome]=['empresa'=>$nome,'n'=>0,'ativos'=>0,'sem_salario'=>0,'restritos'=>0,'remuneracao'=>0.0,'adicionais'=>0.0,'total'=>0.0];
+        $res[$nome]['n']++;
+        if(($r['status']??'')==='Demitido')continue;
+        $res[$nome]['ativos']++;
+        if(!rh_pode_ver_salarios($u) || !array_key_exists('custo_mensal',$r['calc']??[])){$res[$nome]['restritos']++;continue;}
+        $k=rh_custo_colaborador($r,rh_params(),null);
+        if($k['sem_salario']){$res[$nome]['sem_salario']++;continue;}
+        $res[$nome]['remuneracao']+=$k['remuneracao'];
+        $res[$nome]['adicionais']+=$k['encargos']+$k['provisoes']+$k['beneficios'];
+        $res[$nome]['total']+=$k['total'];
+    }
+    uksort($res,'strnatcasecmp');
+    return $res;
+}
+function sv_pode_retirar_colaborador(array $r,array $u)
+{
+    if(!sesmt_pode_editar($u) || !usuario_pode_obra($u,obra_atual_id()) || !empty($r['_somente_consulta']))return false;
+    if(empty($r['_origem_rh']))return true;
+    return (($u['perfil']??'')==='admin' || usuario_admin_organizacao($u) || obras_que_administra($u)) && (bool)rhp_obter((int)$r['id'],$u);
+}
+/** Retira só a alocação. O registro antigo e suas referências de SST continuam preservados. */
+function sv_retirar_colaborador($id,$origem,array $u)
+{
+    if(!in_array($origem,['rh','obra'],true) || (int)$id<=0)throw new InvalidArgumentException('Colaborador inválido.');
+    $r=null;
+    foreach(sv_listar_com_rh('colaboradores',[],$u) as $p){
+        if((int)$p['id']===(int)$id && (!empty($p['_origem_rh'])? 'rh':'obra')===$origem){$r=$p;break;}
+    }
+    if(!$r || !sv_pode_retirar_colaborador($r,$u))throw new InvalidArgumentException('Colaborador não encontrado ou sem permissão para retirar desta obra.');
+    garantir_rh_pessoas();
+    $pdo=bd();$propria=!$pdo->inTransaction();if($propria)$pdo->beginTransaction();
+    try{
+        $ctx=sv_contexto_obra($u);$fonteObra=(int)($r['obra_id']??sesmt_obra_id());
+        $legados=[];
+        if($origem==='rh'){
+            $p=rhp_obter((int)$id,$u);
+            if(!$p || (int)$p['obra_id']!==$fonteObra)throw new InvalidArgumentException('A alocação mudou. Atualize a lista.');
+            $pid=(int)$p['id'];$org=(int)$p['organizacao_id'];$cpf=preg_replace('/\D/','',(string)($p['cpf']??''));
+            if($cpf!==''){
+                foreach(q_global('SELECT * FROM sesmt_colaboradores WHERE obra_id=? AND cpf=?',[$fonteObra,$cpf])->fetchAll() as $l){
+                    if(sv_org_por_empresa($l['empresa']??'',$ctx)===$org)$legados[]=$l;
+                }
+            }
+            $alterado=q_global('UPDATE rh_pessoas SET obra_id=NULL,alocado_em=NULL,atualizado_em=? WHERE id=? AND obra_id=?',[agora(),$pid,$fonteObra])->rowCount();
+            if($alterado!==1)throw new InvalidArgumentException('A alocação mudou. Atualize a lista.');
+            $nova=0;
+        }else{
+            $l=q_global('SELECT * FROM sesmt_colaboradores WHERE id=? AND obra_id=?'.((config()['driver']??'mysql')==='mysql'?' FOR UPDATE':''),[(int)$id,$fonteObra])->fetch();
+            if(q_global('SELECT pessoa_id FROM rh_origens_sesmt WHERE obra_id=? AND colaborador_id=?',[$fonteObra,(int)$id])->fetchColumn())throw new InvalidArgumentException('Esta ficha já está centralizada no RH. Atualize a lista.');
+            if(!$l)throw new InvalidArgumentException('Cadastro não encontrado. Atualize a lista.');
+            $org=sv_org_por_empresa($l['empresa']??'',$ctx);
+            if(!$org)throw new InvalidArgumentException('Vincule a empresa deste colaborador ao cadastro de empresas antes de retirá-lo da obra.');
+            $cpf=preg_replace('/\D/','',(string)($l['cpf']??''));
+            $p=$cpf!==''?q_global('SELECT * FROM rh_pessoas WHERE organizacao_id=? AND cpf=?',[$org,$cpf])->fetch():null;
+            if($p && !empty($p['obra_id']) && (int)$p['obra_id']!==$fonteObra)throw new InvalidArgumentException('Este CPF já está alocado em outra obra no RH. Confira a ficha antes de retirar.');
+            $nova=$p?0:1;
+            if(!$p){
+                $campos=['empresa','nome','cpf','rg','nascimento','sexo','celular','email','endereco','cidade','uf','ctps','serie','status','setor','funcao','admissao','desligamento','tipo_salario','salario','adicional','vale_transporte','alimentacao','outros_beneficios','obs'];
+                $novo=['organizacao_id'=>$org,'obra_id'=>null,'alocado_em'=>null,'criado_por'=>(int)$u['id'],'criado_em'=>agora(),'atualizado_em'=>agora()];
+                foreach($campos as $c)$novo[$c]=$l[$c]??null;
+                $novo['empresa']=$ctx['empresas'][$org]['nome'];$novo['nome']=$l['nome'];$novo['status']=$l['status']?:'Contratado';$novo['tipo_salario']=$l['tipo_salario']?:'Mensal';
+                $cols=array_keys($novo);
+                q_global('INSERT INTO rh_pessoas ('.implode(',',$cols).') VALUES ('.implode(',',array_fill(0,count($cols),'?')).')',array_values($novo));
+                $pid=(int)$pdo->lastInsertId();
+            }else{
+                $pid=(int)$p['id'];
+                q_global('UPDATE rh_pessoas SET obra_id=NULL,alocado_em=NULL,atualizado_em=? WHERE id=? AND (obra_id IS NULL OR obra_id=0 OR obra_id=?)',[agora(),$pid,$fonteObra]);
+                if(q_global('SELECT obra_id FROM rh_pessoas WHERE id=?',[$pid])->fetchColumn())throw new InvalidArgumentException('A alocação mudou. Atualize a lista.');
+            }
+            $legados=[$l];
+        }
+        foreach($legados as $l){
+            $oid=(int)$l['obra_id'];$lid=(int)$l['id'];
+            $ex=q_global('SELECT pessoa_id FROM rh_origens_sesmt WHERE obra_id=? AND colaborador_id=?',[$oid,$lid])->fetchColumn();
+            if(!$ex)q_global('INSERT INTO rh_origens_sesmt (obra_id,colaborador_id,pessoa_id,pessoa_nova,centralizado_em) VALUES (?,?,?,?,?)',[$oid,$lid,$pid,$nova,sesmt_agora()]);
+            q_global("UPDATE rh_documentos SET origem='p',pessoa_id=?,organizacao_id=? WHERE origem='s' AND pessoa_id=? AND obra_id=?",[$pid,$org,$lid,$oid]);
+        }
+        registrar_global('colaborador_retirado_obra',['obra'=>$fonteObra,'origem'=>$origem,'id'=>(int)$id,'pessoa_id'=>$pid,'por'=>$u['login']??'']);
+        if($propria)$pdo->commit();
+        return $pid;
+    }catch(Throwable $e){if($propria && $pdo->inTransaction())$pdo->rollBack();throw $e;}
 }

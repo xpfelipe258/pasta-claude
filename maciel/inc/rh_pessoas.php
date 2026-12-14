@@ -47,7 +47,17 @@ function garantir_rh_pessoas()
     }
     try { bd()->exec('CREATE INDEX idx_rh_pessoas_org ON rh_pessoas (organizacao_id, obra_id)'); } catch (Throwable $e) { /* já existe */ }
     try { bd()->exec('CREATE INDEX idx_rh_doc_pessoa ON rh_documentos (origem, pessoa_id)'); } catch (Throwable $e) { /* já existe */ }
+    bd()->exec("CREATE TABLE IF NOT EXISTS rh_origens_sesmt (obra_id INT NOT NULL, colaborador_id INT NOT NULL, pessoa_id INT NOT NULL, pessoa_nova INT NOT NULL DEFAULT 0, centralizado_em VARCHAR(19) NOT NULL, PRIMARY KEY (obra_id,colaborador_id))$fim");
     $ok = true;
+}
+
+/** Vínculo permanente entre o cadastro antigo da obra e a ficha central, sem apagar o histórico. */
+function rhp_legados_centralizados($obraId, $ym = null)
+{
+    garantir_rh_pessoas();
+    $sql='SELECT colaborador_id FROM rh_origens_sesmt WHERE obra_id=?'; $par=[(int)$obraId];
+    if ($ym !== null) { $sql.=' AND centralizado_em < ?'; $par[]=date('Y-m-d',strtotime($ym.'-01 +1 month')); }
+    return array_fill_keys(array_map('intval',q_global($sql,$par)->fetchAll(PDO::FETCH_COLUMN)),true);
 }
 
 /** Empresa cliente do usuário e se ele vê todas (administrador do sistema). */
@@ -309,7 +319,13 @@ function rhp_params_da_obra($obraId)
 
 function rhp_custo(array $p, $ym)
 {
-    return rh_custo_colaborador($p, rhp_params_da_obra((int)($p['obra_id'] ?? 0)), $ym);
+    $k=rh_custo_colaborador($p, rhp_params_da_obra((int)($p['obra_id'] ?? 0)), $ym);
+    if($ym!==null && !empty($p['id'])){
+        garantir_rh_pessoas();
+        $inicio=q_global('SELECT MIN(centralizado_em) FROM rh_origens_sesmt WHERE pessoa_id=? AND pessoa_nova=1',[(int)$p['id']])->fetchColumn();
+        if($inicio && $ym<substr($inicio,0,7)){$k['ativo']=false;foreach(['fracao','base','adicional','bruto','remuneracao','encargos','provisoes','beneficios','total','fator','fator_enc'] as $campo)$k[$campo]=0;}
+    }
+    return $k;
 }
 
 /** Todos os colaboradores do escopo (com nome da obra), ordenados por nome. */
@@ -354,11 +370,21 @@ function rhp_documentos($pessoaId, $origem = 'p')
     return q_global('SELECT * FROM rh_documentos WHERE origem = ? AND pessoa_id = ? ORDER BY tipo, validade, id', [$origem, (int)$pessoaId])->fetchAll();
 }
 
-function rhp_documento_enviar($pessoaId, array $post, array $u)
+function rhp_documento_enviar($pessoaId, array $post, array $u, $origem = 'p')
 {
     garantir_rh_pessoas();
-    $p = rhp_obter($pessoaId, $u);
-    if (!$p) { throw new InvalidArgumentException('Colaborador não encontrado.'); }
+    if ($origem === 's') {
+        if (!sesmt_pode_editar($u) || !rhp_documento_colaborador_obra($pessoaId, $u)) {
+            throw new InvalidArgumentException('Sem acesso para anexar documentos nesta ficha.');
+        }
+        $p = ['organizacao_id' => 0];
+        $obraId = sesmt_obra_id();
+    } else {
+        $origem = 'p';
+        $p = rhp_obter($pessoaId, $u);
+        $obraId = null;
+        if (!$p) { throw new InvalidArgumentException('Colaborador não encontrado.'); }
+    }
     $tipo = (string)($post['tipo'] ?? '');
     if ($tipo === '__outro') { $tipo = trim((string)($post['tipo_outro'] ?? '')); }
     elseif (!in_array($tipo, rhp_tipos_documento(), true)) { $tipo = ''; }
@@ -377,8 +403,14 @@ function rhp_documento_enviar($pessoaId, array $post, array $u)
         if (!@copy($f['tmp_name'], rhp_pasta_docs() . '/' . $nome)) { throw new RuntimeException('Não consegui gravar o arquivo no servidor.'); }
     }
     q_global('INSERT INTO rh_documentos (organizacao_id, origem, pessoa_id, obra_id, tipo, titulo, validade, arquivo, arquivo_nome, mime, tamanho, enviado_por, enviado_em) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
-        [(int)$p['organizacao_id'], 'p', (int)$pessoaId, null, $tipo, mb_substr(trim((string)($post['titulo'] ?? '')), 0, 160) ?: null, $validade, $nome,
+        [(int)$p['organizacao_id'], $origem, (int)$pessoaId, $obraId, $tipo, mb_substr(trim((string)($post['titulo'] ?? '')), 0, 160) ?: null, $validade, $nome,
             mb_substr(preg_replace('/[^\p{L}\p{N}._\- ()]/u', '_', (string)$f['name']), 0, 200), $ext, (int)$f['size'], $u['nome'] ?? ($u['login'] ?? ''), agora()]);
+}
+
+function rhp_documento_colaborador_obra($id, array $u)
+{
+    return obra_atual_id() > 0 && usuario_pode_obra($u, obra_atual_id())
+        && sesmt_pode_ver($u) && sesmt_obter('colaboradores', (int)$id);
 }
 
 function rhp_documento_obter($id, array $u)
@@ -386,14 +418,20 @@ function rhp_documento_obter($id, array $u)
     garantir_rh_pessoas();
     $d = q_global('SELECT * FROM rh_documentos WHERE id = ?', [(int)$id])->fetch();
     if (!$d) { return null; }
-    if ($d['origem'] === 'p' && !rhp_obter((int)$d['pessoa_id'], $u)) { return null; }
-    return $d;
+    if ($d['origem'] === 'p') {
+        return central_pode($u) && rhp_obter((int)$d['pessoa_id'], $u) ? $d : null;
+    }
+    if ($d['origem'] === 's' && rhp_documento_colaborador_obra($d['pessoa_id'], $u)
+        && (int)$d['obra_id'] === sesmt_obra_id()) {
+        return $d;
+    }
+    return null;
 }
 
 function rhp_documento_excluir($id, array $u, $semChecar = false)
 {
     $d = $semChecar ? q_global('SELECT * FROM rh_documentos WHERE id = ?', [(int)$id])->fetch() : rhp_documento_obter($id, $u);
-    if (!$d) { throw new InvalidArgumentException('Documento não encontrado.'); }
+    if (!$d || $d['origem'] !== 'p') { throw new InvalidArgumentException('Documento não encontrado.'); }
     $p = rhp_pasta_docs() . '/' . basename((string)$d['arquivo']);
     if (is_file($p)) { @unlink($p); }
     q_global('DELETE FROM rh_documentos WHERE id = ?', [(int)$id]);

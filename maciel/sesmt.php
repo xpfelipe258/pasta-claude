@@ -245,7 +245,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!$podeEditar) {
             throw new InvalidArgumentException('Seu perfil é somente consulta.');
         }
-        if ($acao === 'doc_colaborador_enviar') {
+        if ($acao === 'retirar_colaborador') {
+            if ($reg !== 'colaboradores') throw new InvalidArgumentException('Cadastro inválido.');
+            sv_retirar_colaborador((int)($_POST['id']??0),(string)($_POST['origem']??''),$eu);
+            sv_flash('ok','Colaborador retirado da obra. Ficha e documentos mantidos no RH, sem obra.');
+            sv_redirecionar(sv_url(['reg'=>'colaboradores','empresa'=>(string)($_POST['empresa']??''),'q'=>(string)($_POST['q']??''),'sit'=>(string)($_POST['sit']??'')]));
+        } elseif ($acao === 'doc_colaborador_enviar') {
             $formReg = 'colaboradores';
             $formId = (int)($_POST['id'] ?? 0);
             rhp_documento_enviar($formId, $_POST, $eu, 's');
@@ -946,17 +951,39 @@ elseif ($reg !== ''):
       <button class="btn primario">Filtrar</button><a class="btn" href="<?= h(sv_url(['reg' => $reg])) ?>">Limpar</a>
       <span class="nota"><?= (int)$total ?> registro(s)</span>
     </form>
+    <?php if ($reg === 'colaboradores' && $linhas): $folhasEmpresa = sv_folha_por_empresa($linhas, $eu); ?>
+    <div class="sv-folha-empresas">
+      <h3>Folha mensal por empresa</h3>
+      <p class="nota">Estimativa de mês cheio dos colaboradores ativos nos filtros atuais, somando remuneração, encargos, provisões e benefícios. Não representa pagamento realizado. Valores seguem as permissões de acesso à folha.</p>
+      <div class="tabela-rolagem"><table class="sv-tabela-pequena"><thead><tr><th>Empresa</th><th>Colaboradores ativos</th><th>Remuneração mensal</th><th>Encargos, provisões e benefícios</th><th>Folha mensal estimada</th></tr></thead><tbody>
+      <?php foreach ($folhasEmpresa as $fe): $custoRestrito = !rh_pode_ver_salarios($eu) || $fe['restritos'] > 0; ?>
+        <tr><td><a href="<?= h(sv_url(['reg'=>'colaboradores','empresa'=>$fe['empresa'],'q'=>$filtros['q']])) ?>"><strong><?= h($fe['empresa']) ?></strong></a></td><td><?= (int)$fe['ativos'] ?> <span class="nota">de <?= (int)$fe['n'] ?> cadastro(s)</span><?php if ($fe['sem_salario']): ?><br><span class="nota"><?= (int)$fe['sem_salario'] ?> sem salário informado</span><?php endif; ?></td>
+        <?php foreach (['remuneracao','adicionais','total'] as $fc): ?><td class="n"><?= $custoRestrito ? '<span class="nota">Acesso restrito</span>' : ($fc === 'total' ? '<strong>' : '') . 'R$ ' . number_format($fe[$fc],2,',','.') . ($fc === 'total' ? '</strong>' : '') ?></td><?php endforeach; ?></tr>
+      <?php endforeach; ?></tbody></table></div>
+    </div>
+    <style>.sv-folha-empresas{margin:18px 0 22px}.sv-folha-empresas h3{margin-bottom:5px}.sv-colab-grupo td{background:var(--fundo2,#f3f4f6);border-top:2px solid var(--borda,#ddd);padding:12px 10px!important}.sv-colab-grupo span{margin-left:12px}.sv-colab-acoes{display:flex;gap:6px;align-items:center;white-space:nowrap}.sv-colab-acoes form{display:inline;margin:0}.sv-colab-retirar{min-width:30px;min-height:30px;padding:3px 9px;font-size:20px;line-height:1;color:var(--vermelho,#c81e2b);border:1px solid currentColor;background:transparent;border-radius:5px;cursor:pointer}.sv-colab-retirar:focus-visible{outline:2px solid currentColor;outline-offset:2px}</style>
+    <?php endif; ?>
     <?php if (!$linhas): ?>
       <div class="faixa" style="margin:0"><?= ($filtros['q'] !== '' || $filtros['empresa'] !== '' || $filtros['sit'] !== '') ? 'Nenhum registro com esses filtros.' : 'Nada cadastrado ainda.' ?><?= $podeEditar ? ' Use o botão “+ Novo ' . h($def['singular']) . '”.' : '' ?></div>
     <?php else: ?>
     <div class="tabela-rolagem"><table class="sv-tabela-pequena">
       <thead><tr><?php foreach ($cols as $c) { echo '<th>' . h($c[0]) . '</th>'; } ?><th></th></tr></thead>
-      <tbody><?php foreach ($visiveis as $r): ?>
+      <tbody><?php $grupoEmpresaAtual = null; foreach ($visiveis as $r): ?>
+        <?php if ($reg === 'colaboradores' && $grupoEmpresaAtual !== $r['empresa_exib']): $grupoEmpresaAtual = $r['empresa_exib']; $fe = $folhasEmpresa[$grupoEmpresaAtual] ?? null; ?>
+        <tr class="sv-colab-grupo"><td colspan="<?= count($cols)+1 ?>"><strong><?= h($grupoEmpresaAtual ?: 'Sem empresa vinculada') ?></strong><?php if ($fe): ?><span class="nota"><?= (int)$fe['ativos'] ?> ativo(s) · <?= (int)$fe['n'] ?> cadastro(s)</span><?php if (rh_pode_ver_salarios($eu) && !$fe['restritos']): ?><span>Folha mensal estimada: <strong>R$ <?= number_format($fe['total'],2,',','.') ?></strong></span><?php endif; ?><?php endif; ?></td></tr>
+        <?php endif; ?>
         <tr><?php foreach ($cols as $c) { echo '<td>' . $c[1]($r) . '</td>'; } ?>
-          <td><?php if (!empty($r['_origem_rh'])): ?>
+          <td><div class="sv-colab-acoes"><?php if (!empty($r['_origem_rh'])): ?>
             <?php if ((($eu['perfil'] ?? '') === 'admin' || usuario_admin_organizacao($eu) || obras_que_administra($eu)) && rhp_obter((int)$r['id'], $eu)): ?><a class="btn" href="colaborador.php?id=<?= (int)$r['id'] ?>&amp;ficha=1" target="_blank" rel="noopener" data-ficha-popup>Abrir ficha</a><?php else: ?><span class="nota">Cadastro no RH</span><?php endif; ?>
           <?php elseif(!empty($r['_somente_consulta'])): ?><span class="nota">Cadastro da executora</span>
-          <?php else: ?><a class="btn" href="<?= h(sv_url(['reg' => $reg, 'modo' => 'form', 'id' => $r['id']])) ?>"<?= $reg === 'colaboradores' ? ' target="_blank" rel="noopener" data-ficha-popup' : '' ?>><?= $reg === 'colaboradores' ? 'Abrir ficha' : ($podeEditar ? 'Editar' : 'Ver') ?></a><?php endif; ?></td></tr>
+          <?php else: ?><a class="btn" href="<?= h(sv_url(['reg' => $reg, 'modo' => 'form', 'id' => $r['id']])) ?>"<?= $reg === 'colaboradores' ? ' target="_blank" rel="noopener" data-ficha-popup' : '' ?>><?= $reg === 'colaboradores' ? 'Abrir ficha' : ($podeEditar ? 'Editar' : 'Ver') ?></a><?php endif; ?>
+            <?php if ($reg === 'colaboradores' && sv_pode_retirar_colaborador($r,$eu)): ?>
+            <form method="post" onsubmit="return confirm('Retirar este colaborador somente desta obra? A ficha e os documentos serão mantidos no RH, sem obra.')" class="sv-colab-retirar-form">
+              <input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="acao" value="retirar_colaborador"><input type="hidden" name="reg" value="colaboradores"><input type="hidden" name="id" value="<?= (int)$r['id'] ?>"><input type="hidden" name="origem" value="<?= !empty($r['_origem_rh']) ? 'rh' : 'obra' ?>">
+              <input type="hidden" name="empresa" value="<?= h($filtros['empresa']) ?>"><input type="hidden" name="q" value="<?= h($filtros['q']) ?>"><input type="hidden" name="sit" value="<?= h($filtros['sit']) ?>">
+              <button class="sv-colab-retirar" type="submit" title="Retirar da obra e manter no RH" aria-label="<?= h('Retirar '.$r['nome'].' desta obra e manter no RH') ?>">×</button>
+            </form>
+            <?php endif; ?></div></td></tr>
       <?php endforeach; ?></tbody>
     </table></div>
     <?php if ($paginas > 1): ?><nav class="sv-pag" aria-label="Páginas"><?php for ($i = 1; $i <= $paginas; $i++) { echo '<a class="' . ($i === $pagina ? 'atual' : '') . '" href="' . h(sv_url($params + ['p' => $i])) . '">' . $i . '</a>'; } ?></nav><?php endif; ?>
