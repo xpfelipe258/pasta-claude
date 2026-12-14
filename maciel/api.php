@@ -2549,7 +2549,12 @@ function acao_estoque_remessa(array $corpo)
         if ($tipoRem !== '' && remessa_tag_eh_fixador($dados, $tag) !== ($tipoRem === 'FIXADOR')) {
             throw new ErroValidacao("Item $n: a TAG $tag " . ($tipoRem === 'FIXADOR' ? 'não é fixador; lance-a numa remessa de carga.' : 'é fixador; lance-o numa remessa de fixador.'));
         }
-        $lancamentos[$tag] = ($lancamentos[$tag] ?? 0) + qtd_positiva($it, $n);
+        // Na edição, zero retira a TAG desta remessa; novas remessas continuam exigindo quantidade positiva.
+        $qtd = $substituir ? numero($it['quantidade'] ?? null) : qtd_positiva($it, $n);
+        if ($qtd === null || !is_finite((float)$qtd) || $qtd < 0) {
+            throw new ErroValidacao("Item $n: quantidade inválida; informe zero para remover ou uma quantidade positiva.");
+        }
+        $lancamentos[$tag] = ($lancamentos[$tag] ?? 0) + $qtd;
     }
     if (!in_array($nome, $dados['remessas']['colunas'], true)) {
         $dados['remessas']['colunas'][] = $nome;
@@ -2581,7 +2586,11 @@ function acao_estoque_remessa(array $corpo)
     }
     foreach ($lancamentos as $tag => $qtd) {
         $item = &$dados['remessas']['itens'][$porTag[$tag]];
-        $item['qtd_por_remessa'][$nome] = $substituir ? $qtd : (($item['qtd_por_remessa'][$nome] ?? 0) + $qtd);
+        if ($substituir && $qtd == 0) {
+            unset($item['qtd_por_remessa'][$nome]);
+        } else {
+            $item['qtd_por_remessa'][$nome] = $substituir ? $qtd : (($item['qtd_por_remessa'][$nome] ?? 0) + $qtd);
+        }
         $item['total_recebido'] = array_sum($item['qtd_por_remessa']);
         $recebido = $item['total_recebido'];
         unset($item);

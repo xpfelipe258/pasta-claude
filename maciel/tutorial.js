@@ -376,11 +376,12 @@ const TUT_TOPICOS = [
       { t: 'Marque várias linhas para mudar o local, mudar o tipo ou excluir de uma vez. Itens com recebimento ou consumo só são excluídos se você marcar a opção de forçar.' },
     ] },
 
-  { id: 'estrem', mod: 'sup', aba: 'estrem', titulo: 'Remessas de carga e de fixador',
+  { id: 'estrem', mod: 'sup', aba: 'estrem', titulo: 'Remessas de carga e de fixador', novo: '2026-12-14',
     resumo: 'O que chegou na obra, remessa a remessa. Carga (estrutura) e fixador ficam em telas separadas.',
     passos: [
       { t: 'Alterne entre "Remessas de carga" e "Remessas de fixador".', alvo: '#segRemTipo' },
       { t: '"+ Remessa" cria uma coluna nova no tipo certo; digite a quantidade recebida em cada item.', alvo: '#btnNovaRemessaCarga' },
+      { t: 'Para retirar um item de uma remessa existente, clique em Editar remessa, informe quantidade 0 na TAG e salve. O item sai apenas daquela remessa, mantendo o cadastro e os recebimentos das demais remessas. Totais recebidos e saldos são recalculados; novas remessas e consumo exigem quantidades positivas.', alvo: '#tabEstRem', novo: '2026-12-14' },
       { t: 'Os totais por TAG alimentam o Materiais e os alertas de falta.', alvo: '#tabEstRem' },
     ] },
 

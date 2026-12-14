@@ -3562,7 +3562,7 @@ function renderEstRemessas() {
     `<th class="n">Total</th></tr></thead><tbody>` +
     (vis.length ? vis.map(m => `<tr><td><b>${esc(m.tag)}</b><br><button type="button" class="link" data-rs-item="${esc(m.tag)}" title="Gerar relatório apenas desta TAG">Relatório deste item</button></td><td>${esc(m.material)}</td><td>${esc(m.produto)}</td><td>${esc(m.etapa)}</td>` +
       (!ed ? cols.map(c => { const q = m.qtd_por_remessa[c]; return `<td class="n">${q ? nf(q) : ''}</td>`; }).join('') : '') +
-      (ed ? `<td class="col-nova"><input class="ed-in" data-ed="rem" data-tag="${esc(m.tag)}" data-col="q" inputmode="decimal" value="${esc(ed.val.get(m.tag) || '')}" aria-label="${esc(m.tag)}"></td>` : '') +
+      (ed ? `<td class="col-nova"><input class="ed-in" data-ed="rem" data-tag="${esc(m.tag)}" data-col="q" inputmode="decimal" value="${esc(ed.val.get(m.tag) ?? '')}" aria-label="${esc(m.tag)}"></td>` : '') +
       `<td class="n"><b>${nf(m.total_recebido)}</b></td></tr>`).join('')
     : `<tr><td colspan="${4 + (ed ? 1 : cols.length) + 1}" class="vazio">Nenhum item encontrado.</td></tr>`) + '</tbody>';
   cxR.scrollLeft = sxR;   // redesenhar (filtro, digitação) não pode voltar a tabela para o início
@@ -3582,7 +3582,7 @@ function edItens(k) {
   ed.val.forEach((v, chave) => {
     if (!String(v).trim()) return;
     const [tag, emp] = chave.split('|'), q = edNum(v);
-    if (!(q > 0)) erro ||= `${tag}${emp ? ' (' + emp + ')' : ''}: quantidade inválida.`;
+    if (!Number.isFinite(q) || q < 0 || (q === 0 && !(k === 'rem' && ed.substituir))) erro ||= `${tag}${emp ? ' (' + emp + ')' : ''}: quantidade inválida.`;
     else itens.push({ tag, empresa: emp || undefined, quantidade: q });
   });
   return { itens, erro };
@@ -3603,7 +3603,7 @@ function edBarra(k) {
         + `<label>Emissão NF<input class="ed-dat" data-ed="${k}" data-ed-dat="emissaoNf" placeholder="dd/mm/aaaa" value="${esc(ed.emissaoNf)}"></label>`
         + `<label>Chegada obra<input class="ed-dat" data-ed="${k}" data-ed-dat="chegadaObra" placeholder="dd/mm/aaaa" value="${esc(ed.chegadaObra)}"></label></span>` : '';
     const tipoTxt = k === 'rem' ? (ed.tipo === 'FIXADOR' ? ' de fixador' : ' de carga') : '';
-    box.innerHTML = `<span><b>${k === 'rem' ? (ed.substituir ? 'Editar remessa' : 'Nova remessa') + tipoTxt : 'Novo consumo'}:</b> ${k === 'rem' && ed.substituir ? 'ajuste quantidades, nome e datas; ao salvar substitui a remessa original.' : 'preencha a coluna no fim da tabela e escreva o ' + (k === 'rem' ? 'nº da remessa' : 'período da semana') + ' no cabeçalho.'}</span>`
+    box.innerHTML = `<span><b>${k === 'rem' ? (ed.substituir ? 'Editar remessa' : 'Nova remessa') + tipoTxt : 'Novo consumo'}:</b> ${k === 'rem' && ed.substituir ? 'ajuste quantidades, nome e datas; quantidade 0 remove o item desta remessa ao salvar.' : 'preencha a coluna no fim da tabela e escreva o ' + (k === 'rem' ? 'nº da remessa' : 'período da semana') + ' no cabeçalho.'}</span>`
       + datasHtml
       + (k === 'cons' ? `<span class="ed-datas"><label>Período do consumo — de<input type="date" class="ed-dat" data-ed="cons" data-ed-dat="periodoIni" value="${esc(ed.periodoIni || '')}"></label><label>até<input type="date" class="ed-dat" data-ed="cons" data-ed-dat="periodoFim" value="${esc(ed.periodoFim || '')}"></label></span>` : '')
       + `<span class="ed-resumo"></span><span class="espaco"></span>`
