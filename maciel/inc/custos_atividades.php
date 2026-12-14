@@ -31,9 +31,9 @@ function pca_emp_uso($valor,$empresa,array $ctx)
 function pca_catalogo(array $u,array $ctx)
 {
     $out=[];
-    foreach(q('SELECT * FROM bm_atividades ORDER BY empresa,item,codigo')->fetchAll() as $a){
+    foreach(pca_precos_catalogo(q('SELECT * FROM bm_atividades ORDER BY empresa,item,codigo')->fetchAll()) as $a){
         if(!pca_emp_permitida($a['empresa'],$u,$ctx)||!($a['qtd']>0))continue;
-        $out[]=['id'=>(int)$a['id'],'codigo'=>$a['codigo'],'empresa'=>$a['empresa'],'empresa_nome'=>(function_exists('sv_nome_empresa_linha')?sv_nome_empresa_linha($a,$ctx):$a['empresa']),'atividade'=>$a['atividade'],'item'=>$a['item'],'item_desc'=>$a['item_desc'],'unidade'=>$a['unidade'],'qtd'=>(float)$a['qtd'],'controle'=>$a['controle']??'','peso'=>(float)($a['peso']??0)];
+        $out[]=['id'=>(int)$a['id'],'codigo'=>$a['codigo'],'empresa'=>$a['empresa'],'empresa_nome'=>(function_exists('sv_nome_empresa_linha')?sv_nome_empresa_linha($a,$ctx):$a['empresa']),'atividade'=>$a['atividade'],'item'=>$a['item'],'item_desc'=>$a['item_desc'],'unidade'=>$a['unidade'],'qtd'=>(float)$a['qtd'],'controle'=>$a['controle']??'','peso'=>(float)($a['peso']??0),'receita_base'=>$a['receita_base']];
     }
     return $out;
 }
@@ -136,7 +136,7 @@ function pca_gravar(array $in,array $u)
             $doc['rascunho']=$p;$emp=$p['empresa'];
         }elseif($acao==='aprovar'){
             if(!$id||empty($doc['rascunho']))throw new InvalidArgumentException('Salve um rascunho antes de aprovar.');
-            $p=pca_validar_plano($doc['rascunho'],$cat);pca_conferir_aprovacao($p,$id,$rows);
+            $p=pca_validar_plano($doc['rascunho'],$cat);if(array_key_exists('receita_prevista',$doc['rascunho'])&&!pca_mesma_receita($doc['rascunho']['receita_prevista'],$p['receita_prevista']))throw new InvalidArgumentException('O valor do catálogo mudou desde o rascunho. Revise e salve o planejamento antes de aprovar.');pca_conferir_aprovacao($p,$id,$rows);
             foreach(q_global('SELECT data FROM custos_atividade_apontamentos WHERE obra_id=? AND plano_id=?',[$oid,$id])->fetchAll(PDO::FETCH_COLUMN) as $d)if($d<$p['inicio']||$d>$p['fim'])throw new InvalidArgumentException('A revisão não pode excluir datas que já têm recursos apontados.');
             if(!empty($doc['aprovado']))$doc['revisoes'][]=$doc['aprovado'];
             $p['revisao']=count($doc['revisoes'])+1;$p['aprovado_em']=$agora;$p['aprovado_por']=$por;$doc['aprovado']=$p;$doc['rascunho']=null;

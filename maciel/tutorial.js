@@ -19,12 +19,13 @@ const TUT_MODULOS = [
 const TUT_TOPICOS = [
   {id:'custosativ',mod:'fin',aba:'custosativ',quem:'Gestão da obra e Financeiro',quando:'Antes de executar a atividade e durante o acompanhamento dos recursos.',titulo:'Planejamento de custos por atividade',novo:'2026-12-14',resumo:'Planeje a equipe e os equipamentos por período, vincule a atividade do catálogo e compare orçamento, recursos apontados e avanço físico.',passos:[
     {t:'Abra Financeiro › Planejamento de custos por atividade. Filtre a empresa e a data de referência. Rascunhos não entram no total aprovado.',alvo:'#pcaRoot'},
-    {t:'Em Novo planejamento, escolha a atividade do catálogo, o período e a meta em quantidade. O percentual representa a parcela do catálogo e não substitui a unidade física.'},
+    {t:'Em Novo planejamento, escolha a atividade do catálogo, o período e a meta em quantidade. O percentual representa a parcela do catálogo e não substitui a unidade física. Ao informar a meta, a receita bruta prevista é calculada pelo valor unitário do contrato da executora, com os pesos do item do catálogo.'},
     {t:'Defina funções, pessoas, horas por dia e dedicação. O RH sugere o custo completo médio por função; você pode ajustar a tarifa. Cada recurso pode ter seu próprio período.'},
-    {t:'Inclua equipamentos por hora, diária ou mensal. Mensais usam valor ÷ 30 × dias corridos, com rateio de dedicação. A alocação de um equipamento cadastrado não pode exceder 100% em períodos sobrepostos.'},
-    {t:'Salve o rascunho e aprove para fixar o orçamento. Uma revisão fica separada da base aprovada até ser aprovada novamente; o histórico é preservado.'},
+    {t:'Inclua equipamentos por hora, diária ou mensal. Nos mensais, informe o valor mensal. A diária equivalente aparece automaticamente: mensal ÷ 30. O período usa os dias corridos e o rateio de dedicação. A alocação de um equipamento cadastrado não pode exceder 100% em períodos sobrepostos.'},
+    {t:'Salve o rascunho e aprove para fixar o orçamento. Uma revisão fica separada da base aprovada até ser aprovada novamente; o histórico é preservado. A receita também fica fixada na aprovação. Se o preço do catálogo mudar durante um rascunho, revise e salve antes de aprovar.'},
     {t:'Em Apontar recursos, registre o uso diário de equipe/equipamentos ou vincule um uso de Consumo. O avanço vem dos lançamentos e do catálogo, sem duplicar o mesmo avanço registrado na grade e BM.'},
     {t:'Use Relatório (PDF) para escolher os planejamentos visíveis e incluir equipe, equipamentos e apontamentos diários. O relatório respeita os filtros e a referência da tela. Rascunhos ficam identificados e fora dos totais aprovados. Na ficha de uma atividade, o mesmo botão gera o relatório individual. A prévia permite baixar PDF ou imprimir.',alvo:'[data-pca=report]',novo:'2026-12-14'},
+    {t:'Veja no resumo a receita prevista da meta, os custos de equipe e equipamentos e o resultado previsto. Resultado é receita menos os custos deste planejamento; não é lucro líquido da empresa. Nos orçamentos antigos sem receita gravada, aparece a estimativa pelo catálogo atual até aprovar uma revisão.',alvo:'#pcaEditorQuote',novo:'2026-12-14'},
     {t:'A previsão final é indicativa: custo apontado dividido pelo avanço. Dias sem apontamentos são sinalizados. O planejamento não gera pagamentos nem altera BM, folha ou produção.'}
   ]},
   { id: 'inicio', mod: 'ini', aba: 'tutorial', titulo: 'Primeiro acesso: por onde começar', novo: '2026-12-04',
@@ -47,6 +48,9 @@ const TUT_TOPICOS = [
     resumo: 'O significado, em linguagem simples, das palavras que aparecem nas telas.',
     termos: [
       ['Planejamento de custos por atividade', 'Orçamento da equipe e dos equipamentos de uma atividade do catálogo, por período e dedicação. Compara recursos apontados e avanço lançado, sem gerar pagamentos.'],
+      ['Receita prevista da meta', 'Quantidade que será executada × valor unitário do contrato da executora, distribuído pelos pesos do item do catálogo. É uma previsão bruta.'],
+      ['Resultado previsto da atividade', 'Receita prevista da meta menos os custos orçados de equipe e equipamentos. Outros gastos fora do planejamento não entram nessa diferença.'],
+      ['Diária equivalente do mensal', 'Valor mensal dividido por 30. O total do período usa os dias corridos e o rateio de dedicação, sem arredondar a diária antes do cálculo.'],
       ['PDF de custos por atividade', 'Relatório com equipe, equipamentos, custo previsto total, previsto até a referência e custo realizado pelos apontamentos. Sem apontamento não significa custo zero.'],
       ['Marcos por local', 'Datas de referência de uma frente. Não dividem quantidades consolidadas nem representam produção executada.'],
       ['PDF do cronograma', 'Documento separado de Estrutura (cabeçalho CMM, base EJ + CMM) ou Cobertura (Globo Aços), em paisagem, com quantidades físicas, datas, avanço e linha do tempo na data de referência escolhida.'],

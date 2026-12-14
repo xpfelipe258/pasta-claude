@@ -117,3 +117,15 @@
 .pca-icon{display:inline-block;width:20px;height:20px;vertical-align:middle}.pca-resource-block h3 .pca-icon{width:15px;height:15px;margin-right:5px}.pca-footer-budget small{display:block;font-size:9px;color:var(--fg2,#6b778b)}.pca-footer-budget strong{display:block;font-size:21px;color:#2563eb;margin-top:3px}
 
 .pca-unit-costs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;font-size:10px;margin:14px 0;color:var(--fg2,#6b778b)}.pca-unit-costs b{display:block;font-size:15px;color:var(--fg,#18222f);margin-top:6px}@media(max-width:700px){.pca-unit-costs{grid-template-columns:1fr 1fr}}
+
+/* Receita bruta da meta e diária equivalente, sem alterar a tarifa mensal original. */
+.pca-cards.pca-cards-finance{grid-template-columns:repeat(3,minmax(0,1fr))}
+.pca-k-positive{--pca-card:#169456}.pca-k-positive>strong,.pca-finance-positive strong{color:#167544}
+.pca-daily-rate{color:var(--azul,#1755a5);font-weight:600;font-size:10px;display:block;margin-top:5px}
+.pca-quote-grid .pca-quote-receita,.pca-quote-grid .pca-quote-resultado{grid-column:1/-1}
+.pca-quote-grid .pca-quote-receita{border-left:4px solid #2563eb;background:#edf4ff}.pca-quote-grid .pca-quote-resultado{border-left:4px solid #169456;background:#edf8f1}.pca-quote-grid .pca-quote-resultado.pca-text-red{border-left-color:#d22330;background:#fff1f2}
+.pca-finance-strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:16px 0}.pca-finance-strip>div{border:1px solid var(--borda,#dfe3e8);border-radius:8px;padding:12px}.pca-finance-strip small,.pca-finance-strip span{display:block;font-size:11px}.pca-finance-strip strong{display:block;font-size:20px;margin:5px 0}
+@media(max-width:1000px){.pca-cards.pca-cards-finance{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.pca-cards.pca-cards-finance,.pca-finance-strip{grid-template-columns:1fr}}
+
+.pca-quote-grid .pca-quote-receita,.pca-quote-grid .pca-quote-resultado{color:#123568}.pca-quote-grid .pca-quote-receita small,.pca-quote-grid .pca-quote-receita span,.pca-quote-grid .pca-quote-resultado small,.pca-quote-grid .pca-quote-resultado span{color:#405775}.pca-quote-grid .pca-quote-resultado.pca-text-red strong{color:#b51c29}

@@ -25,6 +25,46 @@ function pca_dias($ini, $fim, $calendario = 'uteis')
     return $n;
 }
 function pca_texto($v, $max=160) { return mb_substr(trim((string)$v),0,$max); }
+
+/** Usa a mesma base da medição: valor do item × peso normalizado ÷ quantidade, por empresa/item. */
+function pca_precos_catalogo(array $catalogo)
+{
+    $grupos=[];
+    foreach($catalogo as $a){
+        $k=json_encode([(string)($a['empresa']??''),(string)($a['item']??'')]);
+        if(!isset($grupos[$k]))$grupos[$k]=['valor'=>$a['valor_rotula']??null,'soma'=>0.0,'invalido'=>false];
+        $peso=$a['peso']??0;
+        if(!is_numeric($peso)||!is_finite((float)$peso)||(float)$peso<0)$grupos[$k]['invalido']=true;
+        else $grupos[$k]['soma']+=(float)$peso;
+    }
+    foreach($catalogo as &$a){
+        $k=json_encode([(string)($a['empresa']??''),(string)($a['item']??'')]);$g=$grupos[$k];$v=$g['valor'];$q=(float)($a['qtd']??0);
+        $a['receita_base']=null;
+        if($g['invalido']||!is_numeric($v)||!is_finite((float)$v)||(float)$v<0||$g['soma']<=0||$q<=0)continue;
+        $total=(float)$v*(float)($a['peso']??0)/$g['soma'];
+        if(!is_finite($total)||$total>1000000000000)continue;
+        $a['receita_base']=['fonte'=>'contrato_executora','valor_item'=>pca_dinheiro($v),'peso_atividade'=>(float)($a['peso']??0),'soma_pesos'=>$g['soma'],'qtd_catalogo'=>$q,'unidade'=>(string)($a['unidade']??''),'valor_atividade'=>pca_dinheiro($total),'valor_unitario'=>$total/$q];
+    }unset($a);
+    return $catalogo;
+}
+function pca_receita_meta(array $catalogo, $meta)
+{
+    $b=$catalogo['receita_base']??null;
+    if(!is_array($b))return null;
+    $b['quantidade_planejada']=(float)$meta;
+    $b['total']=pca_dinheiro((float)$b['valor_unitario']*(float)$meta);
+    if(!is_finite($b['total'])||$b['total']>1000000000000)throw new InvalidArgumentException('A receita prevista ultrapassa o limite de cálculo.');
+    return $b;
+}
+function pca_mesma_receita($a,$b)
+{
+    if($a===null||$b===null)return $a===$b;
+    if(!is_array($a)||!is_array($b)||($a['fonte']??'')!==($b['fonte']??'')||($a['unidade']??'')!==($b['unidade']??''))return false;
+    foreach(['valor_item','peso_atividade','soma_pesos','qtd_catalogo','valor_unitario','quantidade_planejada','total']as$k)
+        if(!isset($a[$k],$b[$k])||abs((float)$a[$k]-(float)$b[$k])>0.0000001)return false;
+    return true;
+}
+
 function pca_validar_plano(array $in, array $catalogo)
 {
     $codigo=(string)($in['codigo_atividade']??'');$emp=(string)($in['empresa']??'');$cat=null;
@@ -63,6 +103,7 @@ function pca_validar_plano(array $in, array $catalogo)
             $p[$tipo][]=$nr;
         }
     }
+    $p['receita_prevista']=pca_receita_meta($cat,$q);
     $p['orcamento']=pca_orcamento($p);
     if(!is_finite($p['orcamento']['total'])||$p['orcamento']['total']>1000000000000)throw new InvalidArgumentException('O orçamento ultrapassa o limite de cálculo. Confira as tarifas e quantidades.');
     return $p;
