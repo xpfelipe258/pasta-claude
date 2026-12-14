@@ -39,6 +39,8 @@ $html = str_replace('<html lang="pt-BR">', '<html lang="' . h($prefs['idioma']) 
 $html = str_replace('<!--ICONES-->', icones_html(), $html);
 $html = str_replace('src="datas_br.js"', 'src="datas_br.js?v=' . @filemtime(__DIR__ . '/datas_br.js') . '"', $html);
 $html = str_replace('href="style.css"', 'href="style.css?v=' . @filemtime(__DIR__ . '/style.css') . '"', $html);
+$html = str_replace('src="custos_atividades.js"', 'src="custos_atividades.js?v=' . @filemtime(__DIR__ . '/custos_atividades.js') . '"', $html);
+$html = str_replace('href="custos_atividades.css"', 'href="custos_atividades.css?v=' . @filemtime(__DIR__ . '/custos_atividades.css') . '"', $html);
 $html = str_replace('src="app.js"', 'src="app.js?v=' . @filemtime(__DIR__ . '/app.js') . '"', $html);
 $html = str_replace('<script src="app.js', '<script src="consumo_ifc.js?v=' . @filemtime(__DIR__ . '/consumo_ifc.js') . '"></script><script src="app.js', $html);
 $html = str_replace('src="planos.js"', 'src="planos.js?v=' . @filemtime(__DIR__ . '/planos.js') . '"', $html);

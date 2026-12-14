@@ -17,6 +17,15 @@ const TUT_MODULOS = [
 
 // alvo = seletor CSS do elemento a destacar; aba (no passo) = tela onde o alvo está, se for diferente da do tópico.
 const TUT_TOPICOS = [
+  {id:'custosativ',mod:'fin',aba:'custosativ',quem:'Gestão da obra e Financeiro',quando:'Antes de executar a atividade e durante o acompanhamento dos recursos.',titulo:'Planejamento de custos por atividade',novo:'2026-12-14',resumo:'Planeje a equipe e os equipamentos por período, vincule a atividade do catálogo e compare orçamento, recursos apontados e avanço físico.',passos:[
+    {t:'Abra Financeiro › Planejamento de custos por atividade. Filtre a empresa e a data de referência. Rascunhos não entram no total aprovado.',alvo:'#pcaRoot'},
+    {t:'Em Novo planejamento, escolha a atividade do catálogo, o período e a meta em quantidade. O percentual representa a parcela do catálogo e não substitui a unidade física.'},
+    {t:'Defina funções, pessoas, horas por dia e dedicação. O RH sugere o custo completo médio por função; você pode ajustar a tarifa. Cada recurso pode ter seu próprio período.'},
+    {t:'Inclua equipamentos por hora, diária ou mensal. Mensais usam valor ÷ 30 × dias corridos, com rateio de dedicação. A alocação de um equipamento cadastrado não pode exceder 100% em períodos sobrepostos.'},
+    {t:'Salve o rascunho e aprove para fixar o orçamento. Uma revisão fica separada da base aprovada até ser aprovada novamente; o histórico é preservado.'},
+    {t:'Em Apontar recursos, registre o uso diário de equipe/equipamentos ou vincule um uso de Consumo. O avanço vem dos lançamentos e do catálogo, sem duplicar o mesmo avanço registrado na grade e BM.'},
+    {t:'A previsão final é indicativa: custo apontado dividido pelo avanço. Dias sem apontamentos são sinalizados. O planejamento não gera pagamentos nem altera BM, folha ou produção.'}
+  ]},
   { id: 'inicio', mod: 'ini', aba: 'tutorial', titulo: 'Primeiro acesso: por onde começar', novo: '2026-12-04',
     resumo: 'Se você nunca usou o sistema, leia este tópico primeiro. Ele mostra o caminho mais curto para cada tipo de trabalho.',
     passos: [
@@ -36,6 +45,8 @@ const TUT_TOPICOS = [
   { id: 'glossario', mod: 'ini', aba: 'tutorial', titulo: 'Palavras usadas no sistema (glossário)', novo: '2026-11-17',
     resumo: 'O significado, em linguagem simples, das palavras que aparecem nas telas.',
     termos: [
+      ['Planejamento de custos por atividade', 'Orçamento da equipe e dos equipamentos de uma atividade do catálogo, por período e dedicação. Compara recursos apontados e avanço lançado, sem gerar pagamentos.'],
+      ['Marcos por local', 'Datas de referência de uma frente. Não dividem quantidades consolidadas nem representam produção executada.'],
       ['PDF do cronograma', 'Documento separado de Estrutura (cabeçalho CMM, base EJ + CMM) ou Cobertura (Globo Aços), em paisagem, com quantidades físicas, datas, avanço e linha do tempo na data de referência escolhida.'],
       ['Itens para solicitar (canteiro)', 'Cadastro de itens avulsos reutilizáveis, salvo no servidor por obra. Nome, unidade e local podem ser usados em pedidos futuros. Excluir uma solicitação não apaga o item.'],
       ['Unidade da solicitação', 'Tipo da quantidade solicitada, como litros (L), quilogramas (kg), unidades (UND/un), pacotes (PCT/pct) ou caixas. Unidades diferentes não são somadas nem convertidas automaticamente.'],
@@ -291,6 +302,7 @@ const TUT_TOPICOS = [
       { t: 'No Gantt, o catálogo da CMM e da Globo Aços organiza as atividades. A quantidade contratada soma as parcelas das empresas visíveis, inclusive a parte mantida na EJ após transferências. Cada etapa tem sua própria linha e unidade: un, vão, m ou m². O percentual de cada linha é a quantidade realizada dividida pela contratada. O avanço consolidado, os totais por frente e o PDF ponderam esse progresso pelo peso da atividade no item e pela participação do item no contrato, conforme o catálogo; não usam média simples. As parcelas das empresas são ponderadas separadamente antes da consolidação. Atividades com peso zero não aumentam o avanço consolidado. Lançamentos das três empresas entram por atividade e data. O mesmo avanço na grade e no BM, no mesmo dia, entra uma vez pela maior fonte. Dias diferentes são somados. Em Mostrar por empresa, confira a contribuição de cada uma. Atividades sem datas e quantidades acima do catálogo são sinalizadas para conferência; os cadastros originais não são alterados.', alvo: '#ganGrafico', aba: 'gantt', novo: '2026-12-14' },
       { t: 'No Gantt, a barra cinza e o marcador de fim respeitam a data final cadastrada ou importada de cada atividade. A data calculada pela meta diária só é usada quando não existe fim informado. As atividades de fechamento lateral mantêm datas próprias. A linha pontilhada é uma projeção pelo ritmo atual e pode passar do fim planejado.', alvo: '#ganGrafico', aba: 'gantt', novo: '2026-12-14' },
       { t: 'Em "Avanço físico" veja o percentual executado por contrato e por empresa.', alvo: '#avancoResumo' },
+      {t:'Na G200, a programação de Portaria, Eclusa, Vestiários e Refeitório mostra marcos por local e datas condicionadas à liberação. O recesso da cobertura vai de 20/12/2026 a 05/01/2027. Os marcos não duplicam quantidades nem alteram o avanço realizado. Use Alterar datas para registrar uma nova definição.',alvo:'#ganProgramacaoResumo',aba:'gantt',novo:'2026-12-14'},
       { t: 'No "Cronograma (Gantt)" mude o zoom e a frente (galpão, anexos). As barras mostram previsto e realizado.', alvo: '#segGanZoom', aba: 'gantt' },
       { t: '"Importar cronograma" lê um PDF, planilha ou MS Project (salvo em XML) e pede para você ligar cada atividade do arquivo às atividades do sistema antes de salvar.', alvo: '#btnGanImportar', aba: 'gantt' },
       { t: 'Obra nova começa com o Gantt vazio: importe o cronograma da obra. As linhas fixas da G200 só aparecem na G200.' },

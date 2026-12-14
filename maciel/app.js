@@ -592,11 +592,11 @@ function renderAba() {
   // cada aba é chamada só quando é a atual: um script que não carregou (ex.: tarefas.js) deixa de derrubar TODAS as telas
   const ABAS = { tarefas: () => renderTarefas(), painel: () => renderPainel(), semana: () => renderSemana(), lanc: () => renderLanc(), avanco: () => renderAvanco(), cliente: () => renderCliente(), gantt: () => renderGantt(),
      estmat: () => renderEstMateriais(), estrem: () => renderEstRemessas(), estcons: () => renderEstConsumo(), estinv: () => renderEstInventario(), estcrit: () => renderEstCriticos(), estsis: () => renderEstoque(), estvinc: () => renderVinculos(), estpronto: () => renderPronto(), estsol: () => renderSolicitacao(),
-     equip: () => renderEquip(), bm: () => renderBM(), metas: () => renderMetas(), impactos: () => renderImpactos(), dp: () => renderDP(), tendencia: () => renderTendencia(), proj: () => renderProjecao(), cff: () => renderCff(), contaspagar: () => renderContasPagar(), apont: () => renderApont(), rdo: () => renderRdo(), m3d: () => renderModelo3d(), qualidade: () => renderQualidade(), sesmtocorr: () => renderSesmtOcorr(),
+     equip: () => renderEquip(), bm: () => renderBM(), metas: () => renderMetas(), impactos: () => renderImpactos(), dp: () => renderDP(), tendencia: () => renderTendencia(), proj: () => renderProjecao(), cff: () => renderCff(), contaspagar: () => renderContasPagar(), custosativ: () => renderCustosAtividades(), apont: () => renderApont(), rdo: () => renderRdo(), m3d: () => renderModelo3d(), qualidade: () => renderQualidade(), sesmtocorr: () => renderSesmtOcorr(),
      plan: () => $('#aba-metas').hidden ? renderPlanejamento() : renderMetas(), config: () => renderConfig(), tutorial: () => renderTutorial() };
   const rendFn = ABAS[abaAtual];
   if (!rendFn) return;
-  const exigido = { tarefas: ['renderTarefas', 'tarefas.js'], rdo: ['renderRdo', 'rdo.js'], m3d: ['renderModelo3d', 'modelo3d.js'], qualidade: ['renderQualidade', 'qualidade.js'], sesmtocorr: ['renderSesmtOcorr', 'sesmt_aba.js'], cff: ['renderCff', 'cff.js'], contaspagar: ['renderContasPagar', 'contas_pagar.js'], proj: ['renderProjecao', 'projecao.js'], plan: ['renderPlanejamento', 'planos.js'], estvinc: ['renderVinculos', 'vinculos.js'], estpronto: ['renderPronto', 'vinculos.js'], estsol: ['renderSolicitacao', 'solicitacao.js'], config: ['renderConfig', 'config.js'], tutorial: ['renderTutorial', 'tutorial.js'] }[abaAtual];
+  const exigido = { tarefas: ['renderTarefas', 'tarefas.js'], rdo: ['renderRdo', 'rdo.js'], m3d: ['renderModelo3d', 'modelo3d.js'], qualidade: ['renderQualidade', 'qualidade.js'], sesmtocorr: ['renderSesmtOcorr', 'sesmt_aba.js'], cff: ['renderCff', 'cff.js'], contaspagar: ['renderContasPagar', 'contas_pagar.js'], custosativ: ['renderCustosAtividades', 'custos_atividades.js'], proj: ['renderProjecao', 'projecao.js'], plan: ['renderPlanejamento', 'planos.js'], estvinc: ['renderVinculos', 'vinculos.js'], estpronto: ['renderPronto', 'vinculos.js'], estsol: ['renderSolicitacao', 'solicitacao.js'], config: ['renderConfig', 'config.js'], tutorial: ['renderTutorial', 'tutorial.js'] }[abaAtual];
   if (exigido && typeof window[exigido[0]] !== 'function') {   // o arquivo da aba não foi carregado (rede/cache): busca de novo uma vez e redesenha
     const chave = '_script_' + exigido[1];
     if (window[chave] === 'carregando') return;   // já está buscando; redesenha quando chegar
@@ -1739,7 +1739,49 @@ function ganDataOverrides() {
     return o;
   } catch { return {}; }
 }
-function ganSalvarDataOverride(k, v) { const o = ganDataOverrides(); o[k] = { ...v, _rev: ganImpRev() }; localStorage.setItem('obra198_gantt_datas', JSON.stringify(o)); }
+
+// Programação da G200 revisada em 14/12/2026. Datas condicionais não alteram produção/BMs.
+const GAN_PROGRAMACAO_REV = 'g200-anexos-20261214';
+function ganProgramacaoAtividade(it) {
+  if (!M?.cronograma_padrao || !it._ganCatalogo) return null;
+  const cod = it._ganCodigo, p = (inicio_plan, prazo, nota) => ({ inicio_plan, prazo, nota });
+  const projeto = 'Referência condicionada à solução de projetos após não conformidade e avaria por terceiros. Equipe a definir.';
+  const liberacao = 'Condicionado à confirmação da liberação com uma semana de antecedência para programar a equipe. Terça Z na fábrica.';
+  if (/^3\.3\.3-0[1-4]$/.test(cod)) return p('2026-11-26','2026-12-02',projeto+' Reconfirmar a janela da estrutura da cobertura.');
+  if (/^3\.3\.[78]-01$/.test(cod)) return p('2026-12-10','2026-12-14',liberacao+' 10/12 é a referência de liberação; vigas até 14/12.');
+  if (/^3\.3\.[78]-02$/.test(cod)) return p('2026-12-14','2026-12-18',liberacao);
+  if (cod==='3.4.1-02') return p(null,'2026-12-12','Meta de término condicionada à solução de projetos e conclusão da estrutura da Portaria. Início a reconfirmar.');
+  if (['3.4.1-04','3.4.2-01','3.4.2-02','3.4.2-04'].includes(cod)) return p('2027-01-06','2027-01-15','Janela de retomada da cobertura. Sem frente de 20/12/2026 a 05/01/2027; conclusão em 15/01, condicionada à liberação e à estrutura.');
+  if (cod==='3.4.2-03') return p('2027-01-23','2027-02-15','Meta revisada de rufos e arremates do Refeitório, após evolução da cobertura.');
+  if (cod==='3.4.4-03') return p(null,'2026-12-01','Conclusão prevista informada para 01/12/2026 — Globo Aços. Avanço físico permanece o dos lançamentos.');
+  if (['3.4.10-02','3.4.10-09','3.4.10-04','3.4.10-11','3.4.10-06','3.4.10-13'].includes(cod)) return p(null,null,'Datas a definir conforme liberação da frente e evolução da montagem/cobertura. Não considerar as metas anteriores de 30/12 ou 10/01.');
+  if (cod==='3.4.1-07') return p(null,null,'Rufos consolidados dos anexos: quantidade única preservada. Prazos por local nos marcos da programação; sem rateio de quantidade inventado.');
+  if (['3.4.10-01','3.4.10-08'].includes(cod)) return {nota:'Calhas da Eclusa informadas como finalizadas. Data de conclusão não informada; confirmação física pelos lançamentos.'};
+  return null;
+}
+function ganProgramacaoMarcos(escopo='geral') {
+  if (!M?.cronograma_padrao) return [];
+  const visivel = bmTab('bm_atividades'), tem = cod => visivel.some(a=>ganCatCodigo(a)===cod);
+  const xs=[];
+  if(escopo!=='cobertura' && tem('3.3.3-01'))xs.push(['Portaria','Estrutura da cobertura','2026-11-26','2026-12-02','Referência a reconfirmar após solução de projetos; equipe a definir.']);
+  if(escopo!=='cobertura' && (tem('3.3.7-01')||tem('3.3.8-01')))xs.push(['Vestiários / Refeitório','Vigas · liberação em 10/12','2026-12-10','2026-12-14','Confirmar liberação com uma semana de antecedência.']);
+  if(escopo!=='cobertura' && (tem('3.3.7-02')||tem('3.3.8-02')))xs.push(['Vestiários / Refeitório','Terça Z','2026-12-14','2026-12-18','Material na fábrica; programação depende da liberação.']);
+  if(escopo!=='estrutura' && tem('3.4.1-02'))xs.push(['Portaria','Telhas da cobertura',null,'2026-12-12','Condicionado à solução de projetos e conclusão da estrutura.']);
+  if(escopo!=='estrutura' && (tem('3.4.1-04')||tem('3.4.2-01')))xs.push(['Vestiários / Refeitório','Cobertura · retomada','2027-01-06','2027-01-15','Sem frente de cobertura após 19/12 até o retorno em 06/01.']);
+  if(escopo!=='estrutura' && tem('3.4.2-03'))xs.push(['Refeitório','Rufos e arremates','2027-01-23','2027-02-15','Meta revisada; calhas acompanham liberação e cobertura.']);
+  if(escopo!=='estrutura' && tem('3.4.1-07')) {
+    xs.push(['Portaria','Rufos e arremates','2027-01-06','2027-01-22','Meta de referência condicionada à solução de projetos.']);
+    xs.push(['Vestiário','Rufos e arremates','2027-01-23','2027-02-15','Meta revisada; calhas acompanham liberação e cobertura.']);
+  }
+  if(escopo!=='estrutura' && tem('3.4.4-03')) xs.push(['Eclusa','Rufos e arremates',null,'2026-12-01','Conclusão prevista informada; Globo Aços.']);
+  return xs;
+}
+function ganProgramacaoResumo(escopo='geral') {
+ const linhas=ganProgramacaoMarcos(escopo);if(!linhas.length)return '';
+ return '<div class="caixa gan-programacao"><h3>Marcos por local · programação revisada</h3><p class="nota">Eclusa: testeira informada como finalizada (EJ) e calhas finalizadas, sem data de conclusão informada. O avanço permanece o dos lançamentos. Referências sujeitas à liberação de projetos e frentes. Estes marcos não duplicam quantidades nem entram no avanço físico. Recesso da cobertura: 20/12/2026 a 05/01/2027.</p><table class="tabela"><thead><tr><th>Local</th><th>Serviço</th><th>Início de referência</th><th>Fim de referência</th><th>Premissa</th></tr></thead><tbody>'+linhas.map(x=>'<tr>'+x.map((v,i)=>'<td>'+esc(i===2||i===3?v?fdA(v):'A confirmar':v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+}
+
+function ganSalvarDataOverride(k, v) { const o = ganDataOverrides(); o[k] = { ...v, _rev: ganImpRev(), _programacao: GAN_PROGRAMACAO_REV }; localStorage.setItem('obra198_gantt_datas', JSON.stringify(o)); }
 function ganAplicarDatas(it) {
   const k = ganDataKey(it), kn = ganNorm(k);
   const padrao = Object.entries(GAN_AJUSTES_DATAS_PADRAO).find(([kk]) => ganNorm(kk) === kn);
@@ -1750,8 +1792,15 @@ function ganAplicarDatas(it) {
   const overrides = ganDataOverrides(), loc = overrides[k] || overrides[baseK] || null;
   const locVale = !!loc && (!imp || loc._rev === ganImpRev());
   const aj = { ...(padrao ? padrao[1] : {}), ...(imp ? { inicio_plan: imp.inicio_plan, prazo: imp.prazo } : {}), ...(locVale ? loc : {}) };
-  if (aj.inicio_plan) it.inicio_plan = aj.inicio_plan;
-  if (aj.prazo) it.prazo = aj.prazo;
+  const programa=ganProgramacaoAtividade(it);
+  if(programa){
+    const usarLocal=locVale && loc._programacao===GAN_PROGRAMACAO_REV;
+    Object.assign(aj,programa,usarLocal?loc:{});
+    it._ganProgramacaoNota=programa.nota;
+    it._ganDatasOrigem='Programação revisada em 14/12/2026'+(usarLocal?' · ajuste manual posterior':'');
+  }
+  if(Object.prototype.hasOwnProperty.call(aj,'inicio_plan'))it.inicio_plan=aj.inicio_plan;
+  if(Object.prototype.hasOwnProperty.call(aj,'prazo'))it.prazo=aj.prazo;
   if (imp) { it._impNomes = imp.nomes; if (!locVale) it._impDatas = true; }
   return it;
 }
@@ -2390,16 +2439,16 @@ function ganCronogramaHtml(dados) {
   const { linhas, titulo, ate, emissor, obra, inicioPlanejado, fimPlanejado } = dados, eixo = ganCronogramaEixo(dados);
   const x = d => Math.max(0, Math.min(1, diasEntre(eixo.ini, d) / eixo.nd)) * 316 + 2;
   const legenda = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="22" viewBox="0 0 320 22">${eixo.meses.filter((m, i) => i % Math.max(1, Math.ceil(eixo.meses.length / 6)) === 0).map(m => { const [a, mm] = m.k.split('-'); const rot = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'][+mm - 1] + '/' + a.slice(2); return `<text x="${Math.min(282, x(m.d))}" y="15" font-family="Arial" font-size="9" fill="#ffffff">${rot}</text>`; }).join('')}</svg>`;
-  const grafico = l => `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="27" viewBox="0 0 320 27">${eixo.meses.map(m => `<line x1="${x(m.d)}" x2="${x(m.d)}" y1="0" y2="27" stroke="#dfe6ef"/>`).join('')}${l.ini && l.fimPrev ? `<rect x="${x(l.ini)}" y="4" width="${Math.max(1, x(add(l.fimPrev, 1)) - x(l.ini))}" height="4" fill="#b8c1cf"/>` : '<text x="3" y="8" font-family="Arial" font-size="8" fill="#64748b">Sem datas planejadas</text>'}${l.ri && l.rf ? `<rect x="${x(l.ri)}" y="15" width="${Math.max(1, x(add(l.rf, 1)) - x(l.ri))}" height="5" fill="#16629f"/>` : ''}<line x1="${x(ate)}" x2="${x(ate)}" y1="0" y2="27" stroke="#c91e28" stroke-width="1.2"/></svg>`;
+  const grafico = l => `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="27" viewBox="0 0 320 27">${eixo.meses.map(m => `<line x1="${x(m.d)}" x2="${x(m.d)}" y1="0" y2="27" stroke="#dfe6ef"/>`).join('')}${l.ini && l.fimPrev ? `<rect x="${x(l.ini)}" y="4" width="${Math.max(1, x(add(l.fimPrev, 1)) - x(l.ini))}" height="4" fill="#b8c1cf"/>` : '<text x="3" y="8" font-family="Arial" font-size="8" fill="#64748b">Janela a confirmar</text>'}${!l.ini && l.fimPrev ? `<path d="M ${x(l.fimPrev)} 1 l 4 4 l -4 4 l -4 -4 z" fill="#b8c1cf"/>` : ''}${l.ri && l.rf ? `<rect x="${x(l.ri)}" y="15" width="${Math.max(1, x(add(l.rf, 1)) - x(l.ri))}" height="5" fill="#16629f"/>` : ''}<line x1="${x(ate)}" x2="${x(ate)}" y1="0" y2="27" stroke="#c91e28" stroke-width="1.2"/></svg>`;
   let grupo = '';
   const rows = linhas.map(l => {
     const rot = l.it._ganBaseFrente + ' - ' + l.it._ganAtividades[0].item + ' - ' + l.it._ganAtividades[0].item_desc;
     const cab = rot !== grupo ? `<tr class="grupo"><td colspan="10"><b>${esc(rot)}</b></td></tr>` : ''; grupo = rot;
-    return cab + `<tr><td>${esc(l.it._ganCodigo)}</td><td>${esc(l.it.servico)}</td><td>${esc(l.it.unidade || '')}</td><td class="n">${nf(l.it.qtd, 2)}</td><td class="n">${nf(l.realAc, 2)}${l.realAc > l.it.qtd + 1e-6 ? '*' : ''}</td><td>${l.ini ? fdA(l.ini) : '-'}</td><td>${l.fimPrev ? fdA(l.fimPrev) : '-'}</td><td class="n">${l.ini && l.fimPrev ? nf(l.pctPrev * 100, 2) + '%' : '-'}</td><td class="n"><b>${nf(l.pctReal * 100, 2)}%</b></td><td class="gan-doc-tempo">${grafico(l)}</td></tr>`;
+    return cab + `<tr><td>${esc(l.it._ganCodigo)}</td><td>${esc(l.it.servico)}${l.it._ganProgramacaoNota?'<small style="display:block;font-size:9px;color:#64748b">'+esc(l.it._ganProgramacaoNota)+'</small>':''}</td><td>${esc(l.it.unidade || '')}</td><td class="n">${nf(l.it.qtd, 2)}</td><td class="n">${nf(l.realAc, 2)}${l.realAc > l.it.qtd + 1e-6 ? '*' : ''}</td><td>${l.ini ? fdA(l.ini) : '-'}</td><td>${l.fimPrev ? fdA(l.fimPrev) : '-'}</td><td class="n">${l.ini && l.fimPrev ? nf(l.pctPrev * 100, 2) + '%' : '-'}</td><td class="n"><b>${nf(l.pctReal * 100, 2)}%</b></td><td class="gan-doc-tempo">${grafico(l)}</td></tr>`;
   }).join('');
   const media = ganAvancoCatalogo(linhas, 'pctReal');
   const cards = [['Atividades', linhas.length], ['Avanço ponderado', nf(media, 2) + '%'], ['Concluídas', linhas.filter(l => l.status === 'CONCLUÍDO').length], ['Sem início / fim', linhas.filter(l => !l.ini || !l.fimPrev).length]];
-  const corpo = `<div class="cards gan-doc-cards">${cards.map(([rot, val]) => `<div class="card az"><div class="rot">${esc(rot)}</div><div class="val">${esc(val)}</div></div>`).join('')}</div><p class="nota">Quantidade = catálogo. Avanço da atividade = executado / catálogo. Consolidado ponderado pelos pesos e valores dos itens do catálogo. Planejado (%) = previsão até a data de referência. Cinza = planejado; azul = período com avanço; vermelho = referência. * Quantidade acima do catálogo: conferir.</p><table class="gan-doc-tabela"><colgroup>${[8.5, 23.5, 3.5, 7, 7, 7, 7, 6, 6, 24.5].map(w => `<col style="width:${w}%">`).join('')}</colgroup><thead><tr>${['Código', 'Atividade', 'Un.', 'Quantidade<br>catálogo', 'Quantidade<br>executada', 'Início<br>planejado', 'Fim<br>planejado', 'Planejado<br>(%)', 'Avanço<br>(%)'].map(s => `<th>${s}</th>`).join('')}<th>${legenda}</th></tr></thead><tbody>${rows}</tbody></table>`;
+  const corpo = `<div class="cards gan-doc-cards">${cards.map(([rot, val]) => `<div class="card az"><div class="rot">${esc(rot)}</div><div class="val">${esc(val)}</div></div>`).join('')}</div>${ganProgramacaoResumo(dados.escopo)}<p class="nota">Quantidade = catálogo. Avanço da atividade = executado / catálogo. Consolidado ponderado pelos pesos e valores dos itens do catálogo. Planejado (%) = previsão até a data de referência. Cinza = planejado; azul = período com avanço; vermelho = referência. * Quantidade acima do catálogo: conferir.</p><table class="gan-doc-tabela"><colgroup>${[8.5, 23.5, 3.5, 7, 7, 7, 7, 6, 6, 24.5].map(w => `<col style="width:${w}%">`).join('')}</colgroup><thead><tr>${['Código', 'Atividade', 'Un.', 'Quantidade<br>catálogo', 'Quantidade<br>executada', 'Início<br>planejado', 'Fim<br>planejado', 'Planejado<br>(%)', 'Avanço<br>(%)'].map(s => `<th>${s}</th>`).join('')}<th>${legenda}</th></tr></thead><tbody>${rows}</tbody></table>`;
   const subtitulo = 'Obra: ' + obra + ' | Referência: ' + fdA(ate) + ' | Início planejado: ' + (inicioPlanejado ? fdA(inicioPlanejado) : 'Não definido') + ' | Fim planejado: ' + (fimPlanejado ? fdA(fimPlanejado) : 'Não definido');
   const css = `<style>@page{size:A4 landscape}.tpl-pagina{max-width:1400px}.gan-doc-cards{grid-template-columns:repeat(4,minmax(0,1fr))}.gan-doc-tabela{table-layout:fixed!important;font-size:11.5px}.gan-doc-tabela th{font-size:10px;background:#0a2c57;color:#fff}.gan-doc-tabela td,.gan-doc-tabela th{padding:5px 4px;overflow-wrap:anywhere;vertical-align:middle}.gan-doc-tabela td:nth-child(3){white-space:nowrap;font-size:9px}.gan-doc-tempo{padding:0!important}.gan-doc-tempo svg,.gan-doc-tabela th svg{display:block;width:100%;height:27px}.gan-doc-tabela th svg{height:22px}.gan-doc-tabela tr{break-inside:avoid}.gan-doc-tabela thead{display:table-header-group}</style>`;
   if (typeof tplDocumento === 'function') return tplDocumento({ titulo, subtitulo, meta: GAN_CRONOGRAMA_AVISO, corpo, css, empresa: emissor });
@@ -2528,6 +2577,9 @@ function ganAbrirPopupDatas() {
 
 function renderGantt() {
   ganRenderEscopos();
+  let programacao=document.getElementById('ganProgramacaoResumo');
+  if(!programacao){programacao=document.createElement('div');programacao.id='ganProgramacaoResumo';document.getElementById('ganTiles').after(programacao);}
+  programacao.innerHTML=ganProgramacaoResumo(ganEscopoAtual());
   const c = corte(), linhasBase = ganLinhas(c), fisico = linhasBase.some(l => l.it._ganCatalogo);
   const importadas = ganLinhasImportadas(c).filter(l => ganEscopoAtual() === 'geral' && (!fisico || (ganImp()?.atividades || []).some(a => a.id === l.it._impId && a.vinculo?.tipo === 'nova')));
   const ls0 = [...linhasBase, ...importadas];
@@ -2552,7 +2604,7 @@ function renderGantt() {
   $('#ganTiles').innerHTML =
     tile(fisico ? 'Avanço ponderado do catálogo' : 'Avanço físico realizado', nf(avReal, 1) + '%', `Previsto: ${nf(avPrev, 1)}% · desvio ${gap >= 0 ? '+' : ''}${nf(gap, 1)} p.p. em ${fdA(c)}`, `<span class="farol f-${gap >= 0 ? 'verde' : gap > -5 ? 'amarelo' : 'vermelho'}">${gap >= 0 ? 'ADIANTADO' : 'ATRASADO'}</span>`, 'var(--fg)') +
     tile('Serviços atrasados', String(atras), `${ok} no prazo/adiantados de ${ls.length} serviços${atrasSemInicio ? ` · ${atrasSemInicio} sem início` : ''}`, atrasSemInicio ? '<span class="farol f-vermelho">INÍCIO ATRASADO</span>' : '', atras ? 'var(--vermelho)' : 'var(--verde)') +
-    tile('Término projetado', projFinal ? fdA(projFinal) : 'Indefinido', prazoFinal ? `Prazo contratual: ${fdA(prazoFinal)}` : '', projFinal && prazoFinal ? `<span class="farol f-${projFinal <= prazoFinal ? 'verde' : 'vermelho'}">${projFinal <= prazoFinal ? 'NO PRAZO' : 'ATRASO'}</span>` : '');
+    tile('Término projetado', projFinal ? fdA(projFinal) : 'Indefinido', prazoFinal ? `${ls.some(l=>l.it._ganProgramacaoNota)?'Fim de referência (ver premissas)':'Prazo contratual'}: ${fdA(prazoFinal)}` : '', projFinal && prazoFinal ? `<span class="farol f-${projFinal <= prazoFinal ? 'verde' : 'vermelho'}">${projFinal <= prazoFinal ? 'NO PRAZO' : 'ATRASO'}</span>` : '');
 
   // projeções muito distantes (ritmo quase parado) não esticam a escala: ficam limitadas ao prazo final + 4 meses
   const limite = add(ls.map(l => l.prazo).filter(Boolean).reduce(maxD, c), 120);
@@ -2603,8 +2655,8 @@ function renderGantt() {
       const realPctVis = l.ri && l.rf ? l.pctReal : l.ri ? Math.max(l.pctReal, .03) : 0;
       const un = l.it._ganCatalogo ? ' ' + (l.it.unidade || '') : l.it._impId ? (l.it._impUn === '%' ? ' %' : ' ' + l.it._impUn) : l.it.bm_percentual ? ' %' : servicoUsaCatalogoM2(l.it.servico) && !l.it.virtual_gantt ? ' m²' : '';
       const rotStatus = semInicioAtrasado ? 'INÍCIO ATRASADO' : iniciouAtrasado ? 'INICIOU ATRASADO' : l.status;
-      const tit = `${cap(l.it.servico)}\nStatus: ${rotStatus}\nPrevisto: ${l.ini ? fdA(l.ini) : '—'} a ${l.fimPrev ? fdA(l.fimPrev) : '—'} (prazo ${l.prazo ? fdA(l.prazo) : '—'})\nRealizado: ${l.ri ? fdA(l.ri) : 'não iniciado'}${l.rf && l.status === 'CONCLUÍDO' ? ' a ' + fdA(l.rf) : ''}\nProduzido ${nf(l.realAc, 1)}${un} de ${nf(l.it.qtd, l.it._ganCatalogo ? 2 : 0)}${un} (${nf(l.pctReal * 100, 1)}%) · previsto até hoje ${nf(l.prevAc, 1)}${un} (${nf(l.pctPrev * 100, 1)}%)${semInicioAtrasado ? '\nAlerta: atividade já deveria ter iniciado.' : ''}${l.projecao && l.status !== 'CONCLUÍDO' ? '\nProjeção de término: ' + fdA(l.projReal || l.projecao) : ''}${l.it._ganCatalogo && l.realAc > l.it.qtd + 1e-6 ? '\nATENÇÃO: quantidade lançada acima do catálogo; registros preservados para conferência.' : ''}${l.it._ganCatalogo ? '\nCatálogo: ' + l.it._ganAtividades.map(a => a.codigo + ' (' + a.empresa + ': ' + nf(a.qtd, 2) + ' ' + (a.unidade || '') + ')').join('; ') + '\nDatas: ' + l.it._ganDatasOrigem : ''}${l.it._impId ? '\nCronograma importado · ' + l.impDetalhe : l.it._impNomes ? '\nCronograma importado: ' + l.it._impNomes.join(' + ') + (l.it._impDatas ? '' : ' (datas alteradas à mão depois)') : ''}`;
-      corpo += `<div class="g-linha ${semInicioAtrasado ? 'g-alerta-atraso' : ''}"><div class="g-rot" style="width:${GAN_ESQ}px" title="${esc(tit)}"><span class="g-nome">${l.it._impId || l.it._impNomes ? '<i class="g-imp" title="Datas do cronograma importado">⇄</i> ' : ''}${esc(cap(l.it.servico))}</span>
+      const tit = `${cap(l.it.servico)}${l.it._ganProgramacaoNota ? '\nProgramação: '+l.it._ganProgramacaoNota : ''}\nStatus: ${rotStatus}\nPrevisto: ${l.ini ? fdA(l.ini) : '—'} a ${l.fimPrev ? fdA(l.fimPrev) : '—'} (prazo ${l.prazo ? fdA(l.prazo) : '—'})\nRealizado: ${l.ri ? fdA(l.ri) : 'não iniciado'}${l.rf && l.status === 'CONCLUÍDO' ? ' a ' + fdA(l.rf) : ''}\nProduzido ${nf(l.realAc, 1)}${un} de ${nf(l.it.qtd, l.it._ganCatalogo ? 2 : 0)}${un} (${nf(l.pctReal * 100, 1)}%) · previsto até hoje ${nf(l.prevAc, 1)}${un} (${nf(l.pctPrev * 100, 1)}%)${semInicioAtrasado ? '\nAlerta: atividade já deveria ter iniciado.' : ''}${l.projecao && l.status !== 'CONCLUÍDO' ? '\nProjeção de término: ' + fdA(l.projReal || l.projecao) : ''}${l.it._ganCatalogo && l.realAc > l.it.qtd + 1e-6 ? '\nATENÇÃO: quantidade lançada acima do catálogo; registros preservados para conferência.' : ''}${l.it._ganCatalogo ? '\nCatálogo: ' + l.it._ganAtividades.map(a => a.codigo + ' (' + a.empresa + ': ' + nf(a.qtd, 2) + ' ' + (a.unidade || '') + ')').join('; ') + '\nDatas: ' + l.it._ganDatasOrigem : ''}${l.it._impId ? '\nCronograma importado · ' + l.impDetalhe : l.it._impNomes ? '\nCronograma importado: ' + l.it._impNomes.join(' + ') + (l.it._impDatas ? '' : ' (datas alteradas à mão depois)') : ''}`;
+      corpo += `<div class="g-linha ${semInicioAtrasado ? 'g-alerta-atraso' : ''}"><div class="g-rot" style="width:${GAN_ESQ}px" title="${esc(tit)}"><span class="g-nome">${l.it._impId || l.it._impNomes ? '<i class="g-imp" title="Datas do cronograma importado">⇄</i> ' : ''}${esc(cap(l.it.servico))}${l.it._ganProgramacaoNota ? '<small style="display:block;font-size:9px;color:var(--fg3)">Programação revisada · ver premissas</small>' : ''}</span>
         <span class="g-num">${l.semLeitura ? '<span class="nota">s/ leitura</span>' : `<b class="${ganStatusAtrasado(l.status) ? 'valor-neg' : ''}">${nf(l.pctReal * 100, l.it._ganCatalogo ? 2 : 0)}%</b>`} / ${nf(l.pctPrev * 100, l.it._ganCatalogo ? 2 : 0)}%${l.it._ganCatalogo ? `<small style="display:block;font-size:10px">${l.realAc > l.it.qtd + 1e-6 ? '⚠ ' : ''}${nf(l.realAc, 2)} / ${nf(l.it.qtd, 2)} ${esc(l.it.unidade || '')}</small>` : ''}</span></div>
         <div class="g-trilha" style="width:${W}px">
           ${bar('prev', l.ini, l.fimPrev, '', tit, 7, l.pctPrev)}

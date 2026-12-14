@@ -1242,7 +1242,7 @@ function ui_catalogo()
         ['consumo', 'Consumo', [['equip', 'Equipamentos', []]]],
         ['financeiro', 'Financeiro', [
             ['bm', 'Medição (BM)', [['boletim', 'Boletim (BM)'], ['periodos', 'Períodos e deduções'], ['catalogo', 'Catálogo de atividades']]],
-            ['proj', 'Projeção físico-financeira', []], ['cff', 'Cronograma físico-financeiro', []], ['contaspagar', 'Contas a pagar', []],
+            ['proj', 'Projeção físico-financeira', []], ['cff', 'Cronograma físico-financeiro', []], ['custosativ', 'Planejamento de custos por atividade', []], ['contaspagar', 'Contas a pagar', []],
         ]],
         ['gestao', 'Gestão', [['impactos', 'Impactos', []], ['dp', 'Pessoal', []]]],
         ['qualidade', 'Qualidade', [['qualidade', 'Não conformidades', []]]],

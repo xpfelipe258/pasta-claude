@@ -11,6 +11,7 @@
 <!--ICONES-->
 <title>Obra 198 · Gestão de Obras</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="custos_atividades.css">
 <script src="datas_br.js" defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 </head>
@@ -97,6 +98,7 @@
         <button data-aba="bm">Medição (BM)</button>
         <button data-aba="proj">Projeção físico-financeira</button>
         <button data-aba="cff">Cronograma físico-financeiro</button>
+        <button data-aba="custosativ">Planejamento de custos por atividade</button>
         <button data-aba="contaspagar">Contas a pagar</button>
       </div>
     </div>
@@ -696,6 +698,8 @@
   </section>
 
   <!-- METAS -->
+  <section id="aba-custosativ" hidden aria-label="Planejamento de custos por atividade"><div id="pcaRoot"></div></section>
+
   <section id="aba-bm" hidden>
     <div class="barra-acoes">
       <div class="seg" id="segBmEmp"></div>
@@ -1045,6 +1049,7 @@
 <script src="cff.js"></script>
 <script src="cronograma_imp.js"></script>
 <script src="contas_pagar.js"></script>
+<script src="custos_atividades.js"></script>
 <script src="tarefas_redmine.js"></script>
 <script src="tarefas.js"></script>
 <script src="mapa_obra.js"></script>
