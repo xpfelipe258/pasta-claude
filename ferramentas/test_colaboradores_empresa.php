@@ -51,7 +51,7 @@ foreach(['garantir_rh_pessoas','rhp_legados_centralizados','rhp_contexto','rhp_e
 foreach(['sv_empresa_cadastrada','sv_rh_empresa_corresponde','sv_rh_alocados','sv_listar_com_rh','sv_org_por_empresa','sv_nome_empresa_linha','sv_filtro_empresa_linha','sv_legados_gerenciadora','sv_ocultar_custo_externo','sv_folha_por_empresa','sv_pode_retirar_colaborador','sv_retirar_colaborador']as$f)co_func($obra,$f);
 garantir_rh_pessoas();
 bd()->exec("CREATE TABLE sesmt_colaboradores (id INTEGER PRIMARY KEY,obra_id INT,empresa TEXT,nome TEXT,cpf TEXT,status TEXT,funcao TEXT,admissao TEXT,desligamento TEXT,tipo_salario TEXT,salario REAL,adicional TEXT,vale_transporte REAL,alimentacao REAL,outros_beneficios REAL)");
-function co_legado($id,$nome,$empresa,$salario,$status='Contratado',$cpf=''){q_global('INSERT INTO sesmt_colaboradores VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',[$id,1,$empresa,$nome,$cpf,$status,'Montador','2026-01-01',null,'Mensal',$salario,'Nenhum',0,0,0]);}
+function co_legado($id,$nome,$empresa,$salario,$status='Contratado',$cpf=''){q_global('INSERT INTO sesmt_colaboradores VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',[$id,1,$empresa,$nome,$cpf,$status,'Montador','2026-01-01',null,'Mensal',$salario,'Nenhum',0,0,0]);}
 function co_rh($id,$nome,$org,$oid,$salario,$cpf=''){q_global('INSERT INTO rh_pessoas (id,organizacao_id,obra_id,nome,empresa,status,salario,tipo_salario,admissao,cpf) VALUES (?,?,?,?,?,?,?,?,?,?)',[$id,$org,$oid,$nome,$org===2?'EJ MONTAGENS':'CMM','Contratado',$salario,'Mensal','2026-01-01',$cpf]);}
 $u=['id'=>1,'perfil'=>'admin','financeiro'=>true,'login'=>'teste'];$GLOBALS['co_user']=$u;
 co_legado(1,'Ana Teste','EJ',2000);co_legado(2,'Bruno Teste','CMM',3000);co_legado(3,'Carla Teste','EJ',1500,'Demitido');
