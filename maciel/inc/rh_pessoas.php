@@ -322,7 +322,9 @@ function rhp_custo(array $p, $ym)
     $k=rh_custo_colaborador($p, rhp_params_da_obra((int)($p['obra_id'] ?? 0)), $ym);
     if($ym!==null && !empty($p['id'])){
         garantir_rh_pessoas();
-        $inicio=q_global('SELECT MIN(centralizado_em) FROM rh_origens_sesmt WHERE pessoa_id=? AND pessoa_nova=1',[(int)$p['id']])->fetchColumn();
+        static $inicios=null;
+        if($inicios===null){$inicios=[];foreach(q_global('SELECT pessoa_id,MIN(centralizado_em) AS inicio FROM rh_origens_sesmt WHERE pessoa_nova=1 GROUP BY pessoa_id')->fetchAll() as $origem)$inicios[(int)$origem['pessoa_id']]=$origem['inicio'];}
+        $inicio=$inicios[(int)$p['id']]??null;
         if($inicio && $ym<substr($inicio,0,7)){$k['ativo']=false;foreach(['fracao','base','adicional','bruto','remuneracao','encargos','provisoes','beneficios','total','fator','fator_enc'] as $campo)$k[$campo]=0;}
     }
     return $k;
