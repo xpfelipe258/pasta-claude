@@ -110,7 +110,7 @@ function render(){
  const tipos={equipe:round(ms.reduce((s,m)=>s+m.b.equipe,0)),equipamentos:round(ms.reduce((s,m)=>s+m.b.equipamentos,0))},draft=rows.filter(r=>!r.aprovado&&r.situacao!=='arquivado').length;
  const empresas=[...new Set((PC.data.catalogo||[]).map(a=>a.empresa))].sort((a,b)=>empName(a).localeCompare(empName(b),'pt-BR'));
  const card=(label,val,nota,ico,cls='')=>'<div class="pca-card '+cls+'"><span class="pca-card-icon" aria-hidden="true">'+icon(ico)+'</span><div class="pca-k-label">'+label+'</div><strong>'+val+'</strong><small>'+nota+'</small></div>';
- root.innerHTML='<header class="pca-head"><div><div class="pca-eyebrow">FINANCEIRO · GESTÃO DE CUSTOS</div><h2>Planejamento de custos por atividade</h2><p>Equipe e equipamentos por período, com avanço vinculado aos lançamentos.</p></div><div class="pca-head-actions"><button class="btn" data-pca="report">Relatório (PDF)</button><button class="btn" data-pca="refresh" title="Atualizar catálogo, RH, usos e planejamentos">↻ Atualizar fontes</button>'+(PC.data.editar?'<button class="btn primario" data-pca="new">＋ Novo planejamento</button>':'<span class="pca-pill">Somente leitura</span>')+'</div></header>'+
+ root.innerHTML='<header class="pca-head"><div><div class="pca-eyebrow">FINANCEIRO · GESTÃO DE CUSTOS</div><h2>Planejamento de custos por atividade</h2><p>Equipe e equipamentos por período, com avanço vinculado aos lançamentos.</p></div><div class="pca-head-actions"><button class="btn" data-pca="compare" title="Comparar planejamentos aprovados">Comparar planos</button><button class="btn" data-pca="report">Relatório (PDF)</button><button class="btn" data-pca="refresh" title="Atualizar catálogo, RH, usos e planejamentos">↻ Atualizar fontes</button>'+(PC.data.editar?'<button class="btn primario" data-pca="new">＋ Novo planejamento</button>':'<span class="pca-pill">Somente leitura</span>')+'</div></header>'+
  '<div class="pca-filters"><label>Empresa<select id="pcaEmpresa"><option value="">Todas as empresas</option>'+empresas.map(e=>'<option value="'+esc(e)+'"'+(PC.empresa===e?' selected':'')+'>'+esc(empName(e))+'</option>').join('')+'</select></label><label>Referência<input type="date" id="pcaRef" value="'+esc(PC.dataRef)+'" max="'+esc(PC.data.hoje)+'"></label><label>Situação<select id="pcaSituacao">'+[['ativos','Todos os ativos'],['aprovado','Aprovados'],['rascunho','Rascunhos'],['em_revisao','Em revisão'],['arquivado','Arquivados'],['todos','Todos']].map(([k,v])=>'<option value="'+k+'"'+(PC.situacao===k?' selected':'')+'>'+v+'</option>').join('')+'</select></label><label class="pca-filter-search">Buscar atividade<input type="search" id="pcaBusca" value="'+esc(PC.busca)+'" placeholder="Atividade, local ou código"></label><span class="pca-filter-count">'+rows.length+' planejamento(s)</span></div>'+
  (PC.erro?'<div class="pca-alert pca-alert-red">'+esc(PC.erro)+'</div>':'')+
  '<div class="pca-cards pca-cards-finance">'+card('Receita prevista da meta',money(gains.receita),gains.total?gains.conhecidos+' de '+gains.total+' aprovado(s) com valor no catálogo':'Aguardando orçamento aprovado','trend')+card('Orçamento aprovado',money(orc),ms.length+' aprovado(s) · '+draft+' rascunho(s) fora do total','budget')+card('Resultado previsto',money(gains.resultado),'Receita prevista − equipe − equipamentos','budget',gains.resultado<0?'pca-k-danger':'pca-k-positive')+card('Custo apontado',money(ap),'Recursos registrados até '+fmt(PC.dataRef),'people')+card('Previsão final indicativa',money(proj),estim.length?'Produtividade · '+estim.length+' de '+ms.length+' · '+estim.filter(m=>m.pendentes).length+' parcial(is)':'Aguardando avanço e apontamentos','trend')+card('Desvio projetado',des===null?'—':(des>0?'+ ':'')+money(des),des===null?'Sem base para projetar':des>0?'Acima do orçamento nas projeções disponíveis':'Dentro do orçamento nas projeções disponíveis','clock',des>0?'pca-k-danger':'')+'</div>'+
@@ -205,6 +205,7 @@ function bind(root){
  root.onclick=async ev=>{const b=ev.target.closest('[data-pca]');if(!b)return;try{
   if(b.dataset.pca==='new')openEditor();
   if(b.dataset.pca==='report')openReport();
+  if(b.dataset.pca==='compare')openCompare();
   if(b.dataset.pca==='detail')openDetail(Number(b.dataset.id));
   if(b.dataset.pca==='refresh'){b.disabled=true;await load(true);if(typeof API==='string'&&typeof M!=='undefined'){const raw=await fetch(API+'dados',{credentials:'same-origin',cache:'no-store'});const dados=await raw.json();if(!raw.ok||!dados.modelo)throw Error(dados.erro||'Não foi possível atualizar os lançamentos.');M=dados.modelo;T=M.tabelas||{};}render();}
  }catch(e){notify(e.message,true);b.disabled=false;}};
@@ -374,9 +375,215 @@ function openPoint(id,date=null){
  f.onsubmit=async e=>{e.preventDefault();if(!f.reportValidity())return;calc();const b=d.querySelector('#pcaPointSave');b.disabled=true;try{await action('apontar',row,{apontamento:{data:f.elements.data.value,sem_uso:f.elements.sem_uso.checked,observacoes:f.elements.observacoes.value,recursos:rs.map(r=>({id:r.id,quantidade:r.quantidade,horas:r.horas,dedicacao:r.dedicacao,uso_id:r.uso_id}))}});PC.dirty=false;closeDialog(true);openDetail(id);notify('Recursos apontados e custos atualizados.');}catch(err){dialogError(err);b.disabled=false;}};
  calc();
 }
+// ===== Comparação de planos aprovados (custo, serviço, pessoas, produção, custo e ganho por tempo) =====
+const CMP_CORES=['#2563eb','#e09a16','#16a34a','#9333ea','#dc2626','#0891b2'];
+const CMP_MAX=6;
+const CMP_TEMPO={dia:{nome:'dia de trabalho',curto:'dia'},semana:{nome:'semana (7 dias corridos)',curto:'semana'},mes:{nome:'mês (30 dias corridos)',curto:'mês'}};
+function cmpAprovados(){return (PC.data?.planos||[]).filter(r=>r.aprovado&&r.situacao!=='arquivado');}
+function cmpPorTempo(v,trab,corr,tempo){
+ if(v===null||v===undefined||!Number.isFinite(Number(v)))return null;
+ if(tempo==='dia')return trab>0?Number(v)/trab:null;
+ return corr>0?Number(v)/corr*(tempo==='semana'?7:30):null;
+}
+const cmpDiv=(a,b)=>a===null||a===undefined||b===null||b===undefined||!(Number(b)>0)?null:Number(a)/Number(b);
+function cmpPlano(row,tempo,i){
+ const m=metrics(row),p=m.p,b=m.b,f=m.finance,ref=PC.dataRef||PC.data.hoje,iniciou=ref>=p.inicio,cut=ref<p.fim?ref:p.fim;
+ const dT=b.dias_trabalho,dC=b.dias_corridos,eT=iniciou?days(p.inicio,cut,p.calendario):0,eC=iniciou?days(p.inicio,cut,'corridos'):0;
+ const t=(v,a,c)=>cmpPorTempo(v,a,c,tempo);
+ let hd=0,hh=0,eqUn=0;
+ for(const r of p.equipe||[]){const d=days(r.inicio,r.fim,r.calendario);hd+=r.quantidade*d*r.dedicacao/100;hh+=r.quantidade*d*(Number(r.horas_dia)||0)*r.dedicacao/100;}
+ for(const r of p.equipamentos||[])eqUn+=Number(r.quantidade)||0;
+ let hdR=0;for(const a of m.aps)for(const r of a.recursos||[])if(r.tipo==='equipe')hdR+=Number(r.quantidade||0)*Number(r.dedicacao||100)/100;
+ const unit=f.base?Number(f.base.valor_unitario):null,temAp=m.aps.length>0,real=m.real;
+ const recReal=real!==null&&unit!==null?round(real*unit):null,ganhoReal=recReal!==null&&temAp?round(recReal-m.ap):null;
+ const metaPct=p.quantidade>0?100:null,realPct=real!==null&&p.quantidade>0?real/p.quantidade*100:null;
+ return {i,cor:CMP_CORES[i%CMP_CORES.length],row,m,p,b,f,unidade:p.unidade,dT,dC,eT,eC,iniciou,cut,temAp,
+  pessoas:b.pessoas,hd,hh,eqUn,hdR,
+  custo:b.total,equipe:b.equipe,equipamentos:b.equipamentos,pctEquipe:b.total>0?b.equipe/b.total*100:null,
+  custoT:t(b.total,dT,dC),custoUn:cmpDiv(b.total,p.quantidade),custoHd:cmpDiv(b.equipe,hd),
+  ap:temAp?m.ap:null,apT:temAp?t(m.ap,eT,eC):null,apUn:temAp?cmpDiv(m.ap,real):null,desvio:m.desvio,
+  meta:p.quantidade,prodT:t(p.quantidade,dT,dC),prodHd:cmpDiv(p.quantidade,hd),metaPctT:t(metaPct,dT,dC),
+  real,prodRT:t(real,eT,eC),prodRHd:temAp?cmpDiv(real,hdR):null,realPctT:t(realPct,eT,eC),pct:m.pct===null?null:m.pct*100,
+  ritmo:cmpDiv(t(real,eT,eC),t(p.quantidade,dT,dC)),
+  receita:f.receita,ganho:f.resultado,margem:f.margem,receitaT:t(f.receita,dT,dC),ganhoT:t(f.resultado,dT,dC),
+  ganhoUn:cmpDiv(f.resultado,p.quantidade),ganhoHd:cmpDiv(f.resultado,hd),
+  recReal,ganhoReal,ganhoRT:t(ganhoReal,eT,eC),pendentes:m.pendentes};
+}
+function cmpModelo(ids,tempo){
+ const rows=ids.map(id=>cmpAprovados().find(r=>r.id===id)).filter(Boolean);
+ if(rows.length<2)throw Error('Selecione pelo menos dois planejamentos aprovados para comparar.');
+ if(rows.length>CMP_MAX)throw Error('Compare no máximo '+CMP_MAX+' planejamentos por vez.');
+ const xs=rows.map((r,i)=>cmpPlano(r,tempo,i)),unidades=[...new Set(xs.map(x=>norm(x.unidade)))],mesmaUn=unidades.length===1;
+ const T=CMP_TEMPO[tempo].curto,un=mesmaUn?' '+xs[0].unidade:'',porT=' por '+T;
+ const R=[
+  {g:'Serviço',l:'Empresa',tx:x=>empName(x.row.empresa)},
+  {g:'Serviço',l:'Atividade do catálogo',tx:x=>x.p.codigo_atividade+' · '+x.p.atividade},
+  {g:'Serviço',l:'Local',tx:x=>x.p.local||'—'},
+  {g:'Serviço',l:'Período planejado',tx:x=>fmt(x.p.inicio)+' a '+fmt(x.p.fim)+' · '+calendarName(x.p.calendario)},
+  {g:'Serviço',l:'Duração',v:x=>x.dT,k:'dias',nota:x=>x.dC+' dia(s) corridos'},
+  {g:'Serviço',l:'Meta do período',v:x=>x.meta,k:'qtd',u:1},
+  {g:'Serviço',l:'Avanço até a referência',v:x=>x.pct,k:'pct',best:'max'},
+  {g:'Pessoas e recursos',l:'Pessoas na equipe',v:x=>x.pessoas,k:'int'},
+  {g:'Pessoas e recursos',l:'Homem-dia planejado',v:x=>x.hd,k:'num'},
+  {g:'Pessoas e recursos',l:'Homem-hora planejado',v:x=>x.hh,k:'num'},
+  {g:'Pessoas e recursos',l:'Equipamentos previstos (unidades)',v:x=>x.eqUn,k:'int'},
+  {g:'Pessoas e recursos',l:'Homem-dia apontado até a referência',v:x=>x.temAp?x.hdR:null,k:'num'},
+  {g:'Custo',l:'Custo total previsto',v:x=>x.custo,k:'money'},
+  {g:'Custo',l:'Equipe',v:x=>x.equipe,k:'money',nota:x=>x.pctEquipe===null?'':num(x.pctEquipe,1)+'% do custo'},
+  {g:'Custo',l:'Equipamentos',v:x=>x.equipamentos,k:'money'},
+  {g:'Custo',l:'Custo previsto'+porT,v:x=>x.custoT,k:'money',best:'min',chave:'custoT'},
+  {g:'Custo',l:'Custo previsto por unidade',v:x=>x.custoUn,k:'money',u:1,best:'min',sufixo:x=>' / '+x.unidade,chave:'custoUn'},
+  {g:'Custo',l:'Custo da equipe por homem-dia',v:x=>x.custoHd,k:'money',best:'min'},
+  {g:'Custo',l:'Custo apontado até a referência',v:x=>x.ap,k:'money',vazio:'Sem apontamento'},
+  {g:'Custo',l:'Custo apontado'+porT+' decorrido',v:x=>x.apT,k:'money',best:'min',vazio:'Sem apontamento',chave:'apT'},
+  {g:'Custo',l:'Custo apontado por unidade produzida',v:x=>x.apUn,k:'money',u:1,best:'min',sufixo:x=>' / '+x.unidade,vazio:'Sem base'},
+  {g:'Custo',l:'Desvio projetado no fim',v:x=>x.desvio,k:'money',best:'min',vazio:'Sem base'},
+  {g:'Produção',l:'Produção planejada'+porT,v:x=>x.prodT,k:'qtd',u:1,best:'max',chave:'prodT'},
+  {g:'Produção',l:'Produção planejada por pessoa-dia',v:x=>x.prodHd,k:'qtd',u:1,best:'max',chave:'prodHd'},
+  {g:'Produção',l:'Meta (% do total)'+porT,v:x=>x.metaPctT,k:'pct',best:'max'},
+  {g:'Produção',l:'Produção realizada até a referência',v:x=>x.real,k:'qtd',u:1,vazio:'Fonte indisponível'},
+  {g:'Produção',l:'Produção realizada'+porT+' decorrido',v:x=>x.prodRT,k:'qtd',u:1,best:'max',vazio:'Sem produção',chave:'prodRT'},
+  {g:'Produção',l:'Realizado (% da meta)'+porT+' decorrido',v:x=>x.realPctT,k:'pct',best:'max',vazio:'Sem produção'},
+  {g:'Produção',l:'Produção realizada por pessoa-dia apontado',v:x=>x.prodRHd,k:'qtd',u:1,best:'max',vazio:'Sem apontamento'},
+  {g:'Produção',l:'Ritmo realizado ÷ planejado',v:x=>x.ritmo===null?null:x.ritmo*100,k:'pct',best:'max',vazio:'Sem produção'},
+  {g:'Ganho',l:'Receita prevista da meta',v:x=>x.receita,k:'money',vazio:'Sem valor no catálogo'},
+  {g:'Ganho',l:'Ganho previsto (receita − custos)',v:x=>x.ganho,k:'money',best:'max',vazio:'Sem valor no catálogo'},
+  {g:'Ganho',l:'Margem prevista',v:x=>x.margem,k:'pct',best:'max',vazio:'Sem valor no catálogo',chave:'margem'},
+  {g:'Ganho',l:'Receita prevista'+porT,v:x=>x.receitaT,k:'money',best:'max'},
+  {g:'Ganho',l:'Ganho previsto'+porT,v:x=>x.ganhoT,k:'money',best:'max',chave:'ganhoT'},
+  {g:'Ganho',l:'Ganho previsto por unidade',v:x=>x.ganhoUn,k:'money',u:1,best:'max',sufixo:x=>' / '+x.unidade},
+  {g:'Ganho',l:'Ganho previsto por homem-dia',v:x=>x.ganhoHd,k:'money',best:'max',chave:'ganhoHd'},
+  {g:'Ganho',l:'Receita realizada (produção × valor unitário)',v:x=>x.recReal,k:'money',vazio:'Sem base'},
+  {g:'Ganho',l:'Ganho realizado até a referência',v:x=>x.ganhoReal,k:'money',best:'max',vazio:'Sem apontamento'},
+  {g:'Ganho',l:'Ganho realizado'+porT+' decorrido',v:x=>x.ganhoRT,k:'money',best:'max',vazio:'Sem apontamento',chave:'ganhoRT'}
+ ];
+ for(const r of R){
+  if(!r.v)continue;
+  r.vals=xs.map(x=>{const v=r.v(x);return v===null||v===undefined||!Number.isFinite(Number(v))?null:Number(v);});
+  r.comparavel=!r.u||mesmaUn;
+  const ok=r.vals.filter(v=>v!==null);
+  if(r.best&&r.comparavel&&ok.length>=2&&Math.max(...ok)!==Math.min(...ok)){
+   const melhor=r.best==='max'?Math.max(...ok):Math.min(...ok),pior=r.best==='max'?Math.min(...ok):Math.max(...ok);
+   r.melhor=melhor;r.pior=pior;r.dif=Math.abs(melhor-pior);r.difPct=pior>0&&melhor>0?r.dif/pior*100:null;
+  }
+ }
+ return {xs,R,tempo,T,mesmaUn,unidades:xs.map(x=>x.unidade),comuns:cmpRecursos(xs,tempo),ref:PC.dataRef||PC.data.hoje,insights:cmpLeitura(xs,R,T)};
+}
+function cmpFmt(r,v,x){
+ if(v===null)return r.vazio||'—';
+ if(r.k==='money')return money(round(v))+(r.sufixo?r.sufixo(x):'');
+ if(r.k==='pct')return num(v,1)+'%';
+ if(r.k==='int')return num(v,0);
+ if(r.k==='dias')return num(v,0)+' dia(s)';
+ if(r.k==='qtd')return num(v,2)+' '+x.unidade;
+ return num(v,2);
+}
+function cmpRecursos(xs,tempo){
+ const map=new Map();
+ xs.forEach((x,i)=>{for(const tipo of ['equipe','equipamentos'])for(const r of x.p[tipo]||[]){
+  const key=tipo+'|'+(tipo==='equipamentos'&&Number(r.equipamento_id)?'#'+r.equipamento_id:norm(r.nome));
+  if(!map.has(key))map.set(key,{tipo,nome:r.nome,por:xs.map(()=>null)});
+  const e=map.get(key),c=e.por[i]||{qtd:0,custo:0,tarifas:new Set(),cobranca:r.cobranca};
+  const tot=x.b.recursos[r.id]?.total||0;c.qtd+=Number(r.quantidade)||0;c.custo=round(c.custo+tot);c.tarifas.add(Number(r.valor));c.cobranca=r.cobranca;
+  c.custoT=cmpPorTempo(c.custo,x.dT,x.dC,tempo);e.por[i]=c;
+ }});
+ const todos=[...map.values()].map(e=>{const ts=e.por.map(c=>c?Math.min(...c.tarifas):null),ok=ts.filter(v=>v!==null);e.qtdPlanos=ok.length;e.menorTarifa=ok.length>1&&Math.max(...ok)!==Math.min(...ok)?Math.min(...ok):null;e.tarifas=ts;return e;});
+ const ord=(a,b)=>a.tipo.localeCompare(b.tipo)||a.nome.localeCompare(b.nome,'pt-BR');
+ return {comuns:todos.filter(e=>e.qtdPlanos>=2).sort(ord),exclusivos:todos.filter(e=>e.qtdPlanos<2).sort(ord)};
+}
+function cmpLeitura(xs,R,T){
+ const out=[],por=k=>R.find(r=>r.chave===k),cod=x=>x.row.codigo+' · '+x.p.titulo;
+ const item=(k,titulo,texto)=>{const r=por(k);if(!r||r.melhor===undefined)return;const i=r.vals.indexOf(r.melhor),x=xs[i],j=r.vals.indexOf(r.pior),y=xs[j];
+  out.push({titulo,cor:x.cor,plano:cod(x),valor:cmpFmt(r,r.melhor,x),texto:texto(cmpFmt(r,r.pior,y),y,r)});};
+ item('ganhoT','Maior ganho previsto por '+T,(p,y,r)=>'Contra '+p+' em '+y.row.codigo+' · diferença de '+money(round(r.dif))+(r.difPct!==null?' ('+num(r.difPct,1)+'%)':'')+' por '+T+'.');
+ item('ganhoRT','Maior ganho realizado por '+T,(p,y,r)=>'Contra '+p+' em '+y.row.codigo+' até a referência · diferença de '+money(round(r.dif))+' por '+T+'.');
+ item('custoUn','Menor custo por unidade',(p,y,r)=>'Contra '+p+' em '+y.row.codigo+' · '+(r.difPct!==null?num(r.difPct,1)+'% mais barato.':''));
+ item('custoT','Menor custo previsto por '+T,(p,y,r)=>'Contra '+p+' em '+y.row.codigo+' · diferença de '+money(round(r.dif))+' por '+T+'.');
+ item('prodHd','Maior produção por pessoa-dia',(p,y,r)=>'Contra '+p+' em '+y.row.codigo+(r.difPct!==null?' · '+num(r.difPct,1)+'% mais produtivo.':'.'));
+ item('prodRT','Maior produção realizada por '+T,(p,y)=>'Contra '+p+' em '+y.row.codigo+' até a referência.');
+ item('margem','Maior margem prevista',(p,y)=>'Contra '+p+' em '+y.row.codigo+'.');
+ item('ganhoHd','Maior ganho por homem-dia',(p,y)=>'Contra '+p+' em '+y.row.codigo+'.');
+ return out;
+}
+function cmpAvisos(md){
+ const a=[];
+ if(!md.mesmaUn)a.push('Unidades diferentes ('+[...new Set(md.unidades)].join(', ')+'): linhas em quantidade física não são comparadas entre si. Use os valores em R$ e o % da meta.');
+ const semRec=md.xs.filter(x=>x.receita===null);if(semRec.length)a.push(semRec.map(x=>x.row.codigo).join(', ')+' sem valor no catálogo: receita e ganho não calculados.');
+ const pend=md.xs.filter(x=>x.pendentes);if(pend.length)a.push(pend.map(x=>x.row.codigo+' ('+x.pendentes+' dia(s))').join(', ')+' com dias sem apontamento: o realizado é parcial.');
+ const sem=md.xs.filter(x=>!x.iniciou);if(sem.length)a.push(sem.map(x=>x.row.codigo).join(', ')+' ainda não começou na data de referência: só há números previstos.');
+ return a;
+}
+function cmpBarras(md,titulo,kP,kR,fmtV,unidadeTexto){
+ const vals=md.xs.flatMap(x=>[x[kP],kR?x[kR]:null]).filter(v=>v!==null&&Number.isFinite(v)),max=Math.max(1e-9,...vals.map(Math.abs));
+ const bar=(v,x,real)=>'<div class="pca-cmp-bar'+(real?' pca-cmp-bar-real':'')+'"><span class="pca-cmp-bar-track"><i style="width:'+(v===null?0:Math.max(1,Math.abs(v)/max*100))+'%;background:'+(v!==null&&v<0?'#dc2626':x.cor)+'"></i></span><b>'+(v===null?'—':fmtV(v,x))+'</b></div>';
+ return '<div class="pca-cmp-chart"><h4>'+esc(titulo)+'</h4>'+(unidadeTexto?'<small class="pca-cmp-chart-note">'+esc(unidadeTexto)+'</small>':'')+md.xs.map(x=>'<div class="pca-cmp-chart-row"><span class="pca-cmp-tag" style="--c:'+x.cor+'">'+esc(x.row.codigo)+'</span><div>'+bar(x[kP],x,false)+(kR?bar(x[kR],x,true):'')+'</div></div>').join('')+'</div>';
+}
+function cmpHtml(md,doc=false){
+ const xs=md.xs,T=md.T;
+ const head='<tr><th>Indicador</th>'+xs.map(x=>'<th class="n"><span class="pca-cmp-tag" style="--c:'+x.cor+'">'+esc(x.row.codigo)+'</span><small>'+esc(x.p.titulo)+'</small><small>'+esc(empName(x.row.empresa))+'</small></th>').join('')+'<th class="n">Diferença melhor × pior</th></tr>';
+ let g='';const linhas=md.R.map(r=>{
+  const grupo=r.g!==g?'<tr class="pca-cmp-grupo"><td colspan="'+(xs.length+2)+'">'+esc(r.g)+'</td></tr>':'';g=r.g;
+  const cel=xs.map((x,i)=>{
+   if(r.tx)return '<td>'+esc(r.tx(x))+'</td>';
+   const v=r.vals[i],cls=r.melhor!==undefined&&v!==null?(v===r.melhor?' pca-cmp-best':v===r.pior?' pca-cmp-worst':''):'';
+   return '<td class="n'+cls+'">'+esc(cmpFmt(r,v,x))+(r.nota&&v!==null&&r.nota(x)?'<small>'+esc(r.nota(x))+'</small>':'')+'</td>';
+  }).join('');
+  const dif=r.tx?'<td></td>':r.melhor!==undefined?'<td class="n"><b>'+esc(r.k==='pct'?num(r.dif,1)+' p.p.':r.k==='money'?money(round(r.dif)):num(r.dif,2)+(md.mesmaUn?' '+xs[0].unidade:''))+'</b>'+(r.difPct!==null&&r.k!=='pct'?'<small>'+num(r.difPct,1)+'% sobre o pior</small>':'')+'</td>':'<td class="n"><small>'+(r.u&&!r.comparavel?'Unidades diferentes':r.best?'Sem diferença ou sem base':'Informativo')+'</small></td>';
+  return grupo+'<tr><td>'+esc(r.l)+'</td>'+cel+dif+'</tr>';
+ }).join('');
+ const avisos=cmpAvisos(md);
+ const leitura=md.insights.length?'<div class="pca-cmp-insights">'+md.insights.map(n=>'<div style="--c:'+n.cor+'"><small>'+esc(n.titulo)+'</small><strong>'+esc(n.valor)+'</strong><span>'+esc(n.plano)+'</span><p>'+esc(n.texto)+'</p></div>').join('')+'</div>':'<p class="pca-help">Sem diferenças suficientes para indicar o melhor plano. Confira valores do catálogo e apontamentos.</p>';
+ const fm=v=>money(round(v)),fq=(v,x)=>num(v,2)+' '+x.unidade,fp=v=>num(v,1)+'%';
+ const graficos='<div class="pca-cmp-charts">'+cmpBarras(md,'Custo por '+T,'custoT','apT',fm,'Barra cheia = previsto · barra clara = apontado no período decorrido')+
+  (md.mesmaUn?cmpBarras(md,'Produção por '+T+' ('+xs[0].unidade+')','prodT','prodRT',fq,'Barra cheia = planejado · barra clara = realizado'):cmpBarras(md,'Produção por '+T+' (% da meta)','metaPctT','realPctT',fp,'Unidades diferentes: produção em % da meta de cada plano'))+
+  cmpBarras(md,'Ganho por '+T,'ganhoT','ganhoRT',fm,'Barra cheia = previsto · barra clara = realizado (vermelho = prejuízo)')+'</div>';
+ const rc=md.comuns,cTipo=t=>t==='equipe'?'Equipe':'Equipamento',cob=c=>({hora:'/h',diaria:'/dia',mensal:'/mês'})[c.cobranca]||'';
+ const comuns=rc.comuns.length?'<div class="tabela-rolagem"><table class="pca-table pca-cmp-table"><thead><tr><th>Recurso em comum</th>'+xs.map(x=>'<th class="n"><span class="pca-cmp-tag" style="--c:'+x.cor+'">'+esc(x.row.codigo)+'</span></th>').join('')+'</tr></thead><tbody>'+rc.comuns.map(e=>'<tr><td><b>'+esc(e.nome)+'</b><small>'+cTipo(e.tipo)+'</small></td>'+e.por.map((c,i)=>!c?'<td class="n"><small>Não usa</small></td>':'<td class="n'+(e.menorTarifa!==null&&e.tarifas[i]===e.menorTarifa?' pca-cmp-best':'')+'">'+num(c.qtd,0)+' × '+[...c.tarifas].map(v=>money(v)).join(' / ')+cob(c)+'<small>Total '+money(c.custo)+'</small><small>'+money(round(c.custoT||0))+' por '+T+'</small></td>').join('')+'</tr>').join('')+'</tbody></table></div>':'<p class="pca-help">Os planos selecionados não têm função nem equipamento em comum.</p>';
+ const excl=rc.exclusivos.length?'<p class="pca-cmp-excl"><b>Só em um plano:</b> '+rc.exclusivos.map(e=>{const i=e.por.findIndex(Boolean);return esc(e.nome)+' ('+esc(xs[i].row.codigo)+')';}).join(' · ')+'</p>':'';
+ return (avisos.length?'<div class="pca-alert">'+avisos.map(esc).join('<br>')+'</div>':'')+
+  '<h3 class="pca-section-title">Leitura para decisão</h3>'+leitura+
+  '<h3 class="pca-section-title">Custo, produção e ganho por '+esc(T)+'</h3>'+graficos+
+  '<h3 class="pca-section-title">Comparação completa</h3><div class="tabela-rolagem"><table class="pca-table pca-cmp-table"><thead>'+head+'</thead><tbody>'+linhas+'</tbody></table></div>'+
+  '<h3 class="pca-section-title">Recursos em comum</h3>'+comuns+excl+
+  '<p class="pca-table-note">Tempo do período = '+esc(CMP_TEMPO[md.tempo].nome)+'. Por dia de trabalho usa o calendário de cada plano; semana e mês usam dias corridos. Previsto = orçamento aprovado no período inteiro. Realizado = lançamentos de produção e recursos apontados do início do plano até '+fmt(md.ref)+'. Ganho = receita da meta (valor unitário do contrato da executora) − equipe − equipamentos; não é lucro líquido. Verde = melhor, vermelho = pior em cada linha.</p>';
+}
+function openCompare(){
+ const ap=cmpAprovados();
+ if(ap.length<2)throw Error('São necessários pelo menos dois planejamentos aprovados para comparar.');
+ const visiveis=new Set(planRows().map(r=>r.id));
+ let sel=ap.filter(r=>visiveis.has(r.id)).slice(0,CMP_MAX).map(r=>r.id);if(sel.length<2)sel=ap.slice(0,2).map(r=>r.id);
+ let tempo='dia';
+ const lista=ap.map(r=>{const p=r.aprovado;return '<label class="pca-cmp-op"><input type="checkbox" name="plano" value="'+r.id+'"'+(sel.includes(r.id)?' checked':'')+'><span><b>'+esc(r.codigo)+' · '+esc(p.titulo)+'</b><small>'+esc(empName(r.empresa))+' · '+fmt(p.inicio)+' a '+fmt(p.fim)+' · '+num(p.quantidade,2)+' '+esc(p.unidade)+'</small></span></label>';}).join('');
+ const body='<form id="pcaCmpForm"><div class="pca-cmp-top"><fieldset class="pca-cmp-planos"><legend>Planejamentos aprovados (2 a '+CMP_MAX+')</legend>'+lista+'</fieldset><label>Tempo do período<select name="tempo">'+Object.entries(CMP_TEMPO).map(([k,v])=>'<option value="'+k+'">Por '+v.nome+'</option>').join('')+'</select><small class="pca-help">Referência do realizado: '+fmt(PC.dataRef)+'</small></label></div></form><div id="pcaCmpOut"></div>';
+ const d=dialog('Comparar planejamentos aprovados','Custo, serviço, pessoas, produção, custo e ganho por tempo do período.',body,'<button class="btn" data-pca-cancel>Fechar</button><button class="btn primario" data-pca-cmp-pdf>Relatório da comparação (PDF)</button>','pca-dialog-wide pca-dialog-compare');if(!d)return;
+ const f=d.querySelector('#pcaCmpForm'),out=d.querySelector('#pcaCmpOut');
+ const draw=()=>{
+  sel=[...f.querySelectorAll('[name=plano]:checked')].map(x=>Number(x.value));tempo=f.elements.tempo.value;
+  f.querySelectorAll('[name=plano]').forEach(x=>{x.disabled=!x.checked&&sel.length>=CMP_MAX;});
+  const err=d.querySelector('#pcaDialogError');if(err)err.hidden=true;
+  try{out.innerHTML=cmpHtml(cmpModelo(sel,tempo));}catch(e){out.innerHTML='<div class="pca-empty">'+esc(e.message)+'</div>';}
+ };
+ f.addEventListener('change',draw);draw();
+ d.querySelector('[data-pca-cmp-pdf]').onclick=()=>{try{
+  if(typeof reAbrirPrevia!=='function'||typeof tplDocumento!=='function')throw Error('Atualize o sistema para carregar a visualização padrão dos relatórios.');
+  const md=cmpModelo(sel,tempo),html=cmpRelatorio(md),file='comparacao_custos_'+md.xs.map(x=>x.row.codigo).join('_')+'_'+md.ref+'.html';
+  closeDialog(true);reAbrirPrevia(html,file,'Comparação de planejamentos de custos');
+ }catch(e){dialogError(e);}};
+}
+function cmpRelatorio(md){
+ const css='<style>@page{size:A4 landscape}.tpl-pagina{max-width:1400px}'+
+ '.pca-cmp-table{width:100%;border-collapse:collapse;font-size:9.5px}.pca-cmp-table th,.pca-cmp-table td{border-bottom:1px solid #dfe4ea;padding:4px 6px;vertical-align:top;text-align:left}.pca-cmp-table .n{text-align:right}.pca-cmp-table small{display:block;color:#5b6b80;font-size:8.5px}.pca-cmp-table thead th{background:#0a2c57;color:#fff}.pca-cmp-table thead small{color:#dbe5f3}'+
+ '.pca-cmp-grupo td{background:#eef2f7;font-weight:700;color:#0a2c57;text-transform:uppercase;letter-spacing:.04em}.pca-cmp-best{background:#e7f6ec;color:#166534;font-weight:700}.pca-cmp-worst{background:#fdecec;color:#b91c1c}'+
+ '.pca-cmp-tag{display:inline-block;border-left:4px solid var(--c);padding-left:5px;font-weight:700}'+
+ '.pca-cmp-insights{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:6px 0 12px}.pca-cmp-insights>div{border-left:4px solid var(--c);background:#f3f6fa;padding:8px}.pca-cmp-insights small{display:block;font-size:8.5px;color:#52647d;text-transform:uppercase}.pca-cmp-insights strong{display:block;font-size:15px;color:#0a2c57}.pca-cmp-insights span{display:block;font-size:9px;font-weight:700}.pca-cmp-insights p{margin:3px 0 0;font-size:8.5px;color:#52647d}'+
+ '.pca-cmp-charts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.pca-cmp-chart{border:1px solid #dfe4ea;padding:8px}.pca-cmp-chart h4{margin:0 0 2px;font-size:11px;color:#0a2c57}.pca-cmp-chart-note{display:block;font-size:8px;color:#5b6b80;margin-bottom:5px}.pca-cmp-chart-row{display:grid;grid-template-columns:70px 1fr;gap:6px;align-items:center;margin:4px 0}.pca-cmp-bar{display:grid;grid-template-columns:1fr 92px;gap:5px;align-items:center;font-size:8.5px}.pca-cmp-bar b{text-align:right}.pca-cmp-bar-track{height:8px;background:#eef1f5;display:block}.pca-cmp-bar-track i{display:block;height:100%}.pca-cmp-bar-real .pca-cmp-bar-track i{opacity:.45}'+
+ '.pca-alert{border-left:4px solid #e09a16;background:#fff7e6;padding:7px 9px;font-size:9.5px;margin:0 0 10px}.pca-help,.pca-table-note,.pca-cmp-excl{font-size:9px;color:#52647d}.pca-section-title{font-size:13px;color:#0a2c57;margin:14px 0 6px}.tabela-rolagem{overflow:visible}tr{break-inside:avoid}</style>';
+ const empresa=md.xs.every(x=>sameEmp(x.row.empresa,md.xs[0].row.empresa))?md.xs[0].row.empresa:'';
+ return tplDocumento({titulo:'Comparação de planejamentos de custos',subtitulo:md.xs.length+' planejamentos aprovados · por '+CMP_TEMPO[md.tempo].nome+' · realizado até '+fmt(md.ref),meta:md.xs.map(x=>x.row.codigo+' · '+x.p.titulo).join(' | '),corpo:cmpHtml(md,true),css,empresa});
+}
 // O atalho de salvar desta subaba nunca deve disparar um lançamento de produção.
 if (typeof document!=='undefined') document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'&&typeof abaAtual!=='undefined'&&abaAtual==='custosativ'){e.preventDefault();e.stopImmediatePropagation();const f=document.querySelector('#pcaEditorForm,#pcaPointForm');if(f)f.requestSubmit();}},true);
 if(typeof window!=='undefined')window.addEventListener('beforeunload',e=>{if(PC.dirty){e.preventDefault();e.returnValue='';}});
 global.renderCustosAtividades=renderCustosAtividades;
-if(typeof module==='object'&&module.exports)module.exports={days,quote,metrics,norm,round,dailyRate,finance};
+if(typeof module==='object'&&module.exports)module.exports={days,quote,metrics,norm,round,dailyRate,finance,cmpModelo,cmpPorTempo,_pc:PC};
 })(typeof window!=='undefined'?window:globalThis);
