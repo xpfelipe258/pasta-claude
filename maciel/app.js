@@ -2300,14 +2300,17 @@ function ganEscopoAtual() {
   return pedido;
 }
 function ganNomeCronograma(escopo = ganEscopoAtual()) {
-  return escopo === 'estrutura' ? 'Estrutura — EJ + CMM' : escopo === 'cobertura' ? 'Cobertura — GLOBO AÇOS' : 'Geral — todas as empresas';
+  return escopo === 'estrutura' ? 'Estrutura — CMM' : escopo === 'cobertura' ? 'Cobertura — GLOBO AÇOS' : 'Geral — todas as empresas';
 }
 function ganRenderEscopos() {
   const zoom = $('#segGanZoom'); if (!zoom) return;
   let seg = $('#segGanEscopo');
   if (!seg) { seg = document.createElement('div'); seg.id = 'segGanEscopo'; seg.className = zoom.className || 'segmentos'; seg.setAttribute('role', 'tablist'); seg.setAttribute('aria-label', 'Cronograma por catálogo de empresas'); zoom.insertAdjacentElement('beforebegin', seg); }
+  let pdfBtn = $('#btnGanPdf');
+  if (!pdfBtn) { pdfBtn = document.createElement('button'); pdfBtn.type = 'button'; pdfBtn.id = 'btnGanPdf'; pdfBtn.className = 'btn'; pdfBtn.textContent = 'Baixar cronograma (PDF)'; seg.insertAdjacentElement('afterend', pdfBtn); pdfBtn.onclick = ganCronogramaPdfAbrir; }
+  pdfBtn.disabled = !bmTab('bm_atividades').some(a => Number(a.qtd) > 0 && (ganEmpresaNoCronograma(a.empresa, 'estrutura') || ganEmpresaNoCronograma(a.empresa, 'cobertura')));
   const atual = ganEscopoAtual(); ganEst.escopo = atual;
-  const opcoes = [['geral', 'Geral'], ['estrutura', 'Estrutura · EJ + CMM'], ['cobertura', 'Cobertura · GLOBO AÇOS']].filter(([k]) => k === 'geral' || bmTab('bm_atividades').some(a => ganEmpresaNoCronograma(a.empresa, k)));
+  const opcoes = [['geral', 'Geral'], ['estrutura', 'Estrutura · CMM'], ['cobertura', 'Cobertura · GLOBO AÇOS']].filter(([k]) => k === 'geral' || bmTab('bm_atividades').some(a => ganEmpresaNoCronograma(a.empresa, k)));
   seg.innerHTML = opcoes.map(([k, nome]) => `<button type="button" role="tab" aria-selected="${k === atual}" class="${k === atual ? 'ativa' : ''}" data-gan-escopo="${k}">${nome}</button>`).join('');
   seg.onclick = ev => { const b = ev.target.closest('[data-gan-escopo]'); if (!b || !seg.contains(b) || b.dataset.ganEscopo === ganEst.escopo) return;
     ganEst.escopo = b.dataset.ganEscopo; ganEst.frente = ''; ganEst.rolou = false;
@@ -2316,8 +2319,7 @@ function ganRenderEscopos() {
   };
 }
 
-function ganCatalogoLinhas(ate) {
-  const escopo = ganEscopoAtual();
+function ganCatalogoLinhas(ate, escopo = ganEscopoAtual()) {
   const catalogo = bmTab('bm_atividades').filter(a => a.codigo && Number(a.qtd) >= 0 && ganEmpresaNoCronograma(a.empresa, escopo));
   const referencia = a => /^(CMM(?: |$)|GLOBO ACOS(?: |$))/.test(ganNorm(a.empresa));
   if (!catalogo.length) return escopo === 'geral' ? null : [];
@@ -2359,6 +2361,102 @@ function ganCatalogoLinhas(ate) {
       porEmp: [...empresas].map(([nome, ds]) => ({ nome, ds: ds.sort((x, y) => x[0].localeCompare(y[0])) })), dsReal: ds });
   });
   return linhas.sort((a, b) => a.it._ganCodigo.localeCompare(b.it._ganCodigo, 'pt-BR', { numeric: true }));
+}
+
+function ganCronogramaPdfDados(escopo, ate) {
+  if (!['estrutura', 'cobertura'].includes(escopo)) throw new Error('Escolha Estrutura ou Cobertura.');
+  if (!ehISO(ate) || Number.isNaN(+dU(ate)) || dU(ate).toISOString().slice(0, 10) !== ate) throw new Error('Informe uma data de referência válida.');
+  if (!bmTab('bm_atividades').some(a => ganEmpresaNoCronograma(a.empresa, escopo))) throw new Error('Este cronograma não está disponível na sua visão da obra.');
+  const fase = faseFiltro; let linhas;
+  try { faseFiltro = ''; linhas = ganCatalogoLinhas(ate, escopo) || []; } finally { faseFiltro = fase; }
+  if (!linhas.length) throw new Error('O catálogo deste cronograma não tem atividades com quantidade.');
+  const emissor = escopo === 'estrutura' ? 'CMM' : 'GLOBO AÇOS';
+  return { escopo, emissor, titulo: 'Cronograma de ' + (escopo === 'estrutura' ? 'estrutura - CMM' : 'cobertura - GLOBO AÇOS'),
+    obra: D?.obra?.nome || window.OBRA_ATUAL?.nome || 'Obra', ate, linhas,
+    nome: 'cronograma_' + escopo + '_' + (escopo === 'estrutura' ? 'CMM' : 'GLOBO_ACOS') + '_' + ate + '.pdf' };
+}
+function ganCronogramaMontarPdf(dados, jsPDF) {
+  const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4', compress: true });
+  const { linhas, ate, titulo, emissor, obra } = dados;
+  const margem = 13, largura = 271, fundo = 196, fontes = { corpo: 7.2, pequena: 6.4 }, azul = [10, 44, 87];
+  const colunas = [23, 65, 9, 18, 18, 19, 19, 16, 16, 68], xs = [margem]; colunas.forEach(w => xs.push(xs[xs.length - 1] + w));
+  const datas = [ate]; linhas.forEach(l => [l.ini, l.fimPrev, l.ri, l.rf].forEach(d => { if (ehISO(d)) datas.push(d); }));
+  const ini = add(datas.reduce(minD), -2), fim = add(datas.reduce(maxD), 2), nd = diasEntre(ini, fim) + 1;
+  const tx = d => xs[9] + 2 + Math.max(0, Math.min(1, diasEntre(ini, d) / nd)) * (colunas[9] - 4);
+  const meses = []; for (let d = ini; d <= fim; d = add(d, 1)) if (!meses.length || meses[meses.length - 1].k !== d.slice(0, 7)) meses.push({ k: d.slice(0, 7), d });
+  const texto = (v, x, y, tam = fontes.corpo, bold = false, align = 'left') => { pdf.setFont('helvetica', bold ? 'bold' : 'normal'); pdf.setFontSize(tam); pdf.setTextColor(...azul); pdf.text(Array.isArray(v) ? v.map(relPdfTxt) : relPdfTxt(v), x, y, { align, lineHeightFactor: 1.1 }); };
+  const partir = (v, w, tam = fontes.corpo, bold = false) => { pdf.setFont('helvetica', bold ? 'bold' : 'normal'); pdf.setFontSize(tam); return pdf.splitTextToSize(relPdfTxt(v), w); };
+  let y = 0, pagina = 0, linhaN = 0;
+  const ident = typeof tplIdentidade === 'function' ? tplIdentidade(emissor) : null;
+  const logo = ident && ganNorm(ident.nome).startsWith(ganNorm(emissor)) && /^data:image\//i.test(ident.logo || '') ? ident.logo : '';
+  const cabTabela = () => {
+    pdf.setFillColor(...azul); pdf.rect(margem, y, largura, 9, 'F');
+    const labels = ['Código', 'Atividade', 'Un.', 'Quantidade\ncatálogo', 'Quantidade\nexecutada', 'Início\nplanejado', 'Fim\nplanejado', 'Planejado\n(%)', 'Avanço\n(%)'];
+    labels.forEach((s, i) => { pdf.setFont('helvetica', 'bold'); pdf.setFontSize(6.6); pdf.setTextColor(255, 255, 255); pdf.text(s, i < 2 ? xs[i] + 1.5 : xs[i] + colunas[i] / 2, y + 3.1, { align: i < 2 ? 'left' : 'center', lineHeightFactor: 1.05 }); });
+    const stride = Math.max(1, Math.ceil(meses.length / 6));
+    meses.forEach((m, i) => { if (i % stride) return; const [a, mm] = m.k.split('-'), rot = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'][+mm - 1] + '/' + a.slice(2); pdf.setFontSize(5.4); pdf.setTextColor(255, 255, 255); pdf.text(rot, Math.min(xs[10] - 8, tx(m.d) + .3), y + 5.2); });
+    y += 9;
+  };
+  const novaPagina = () => {
+    if (pagina) pdf.addPage(); pagina++;
+    relPdfCabecalhoTabela(pdf, { titulo, codigo: fdA(ate), emissor, logo, cores: ident || {}, continuacao: pagina > 1 });
+    if (pagina === 1) {
+      texto('Obra: ' + obra + ' | Data de referência: ' + fdA(ate), margem, 39, 8.5, true);
+      const media = soma0(linhas, l => l.pctReal) / linhas.length * 100, semDatas = linhas.filter(l => !l.ini || !l.fimPrev).length;
+      const cards = [['ATIVIDADES', String(linhas.length)], ['AVANÇO MÉDIO', nf(media, 2) + '%'], ['CONCLUÍDAS', String(linhas.filter(l => l.status === 'CONCLUÍDO').length)], ['SEM INÍCIO / FIM', String(semDatas)]];
+      cards.forEach(([nome, valor], i) => { const x = margem + i * (largura / 4); pdf.setFillColor(239, 244, 250); pdf.rect(x, 43, largura / 4 - 2, 12, 'F'); texto(nome, x + 2, 47, 6.2, true); texto(valor, x + 2, 52, 10, true); });
+      texto('Quantidade = catálogo. Avanço = executado / catálogo. Planejado (%) = previsão até a data de referência.', margem, 59, 6.7);
+      texto('Linha do tempo: cinza = planejado; azul = período com avanço; vermelho = referência. * Lançado acima do catálogo: conferir.', margem, 63, 6.5);
+      y = 66;
+    } else { texto(obra + ' | Posição: ' + fdA(ate), margem, 21, 7); y = 24; }
+    cabTabela();
+  };
+  const grupo = l => l.it._ganBaseFrente + ' - ' + l.it._ganAtividades[0].item + ' - ' + l.it._ganAtividades[0].item_desc;
+  const grupoAltura = rot => Math.max(5.5, partir(rot, largura - 4, 6.8, true).length * 2.8 + 2);
+  const cabGrupo = rot => { const h = grupoAltura(rot); pdf.setFillColor(223, 233, 247); pdf.rect(margem, y, largura, h, 'F'); texto(partir(rot, largura - 4, 6.8, true), margem + 2, y + 3.2, 6.8, true); y += h; };
+  let ultimo = '';
+  novaPagina();
+  linhas.forEach(l => {
+    const nome = partir(l.it.servico, colunas[1] - 3), cod = partir(l.it._ganCodigo, colunas[0] - 3, 6.5);
+    const h = Math.max(6, Math.max(nome.length * 2.85, cod.length * 2.65) + 2), rot = grupo(l), novoGrupo = rot !== ultimo;
+    if (y + h + (novoGrupo ? grupoAltura(rot) : 0) > fundo) { novaPagina(); ultimo = ''; }
+    if (rot !== ultimo) { cabGrupo(rot); ultimo = rot; }
+    if (y + h > fundo) { novaPagina(); cabGrupo(rot); }
+    pdf.setFillColor(...(linhaN++ % 2 ? [245, 248, 252] : [255, 255, 255])); pdf.rect(margem, y, largura, h, 'F');
+    const excedeu = l.realAc > l.it.qtd + 1e-6, planejado = l.ini && l.fimPrev ? nf(l.pctPrev * 100, 2) + '%' : '-';
+    const valores = [cod, nome, l.it.unidade || '', nf(l.it.qtd, 2), nf(l.realAc, 2) + (excedeu ? '*' : ''), l.ini ? fdA(l.ini) : '-', l.fimPrev ? fdA(l.fimPrev) : '-', planejado, nf(l.pctReal * 100, 2) + '%'];
+    valores.forEach((v, i) => { const tam = i === 0 ? 6.5 : i === 2 ? 5.5 : fontes.corpo, x = i < 2 ? xs[i] + 1.5 : xs[i] + colunas[i] - 1.5; texto(v, x, y + 3.5, tam, i === 8, i < 2 ? 'left' : 'right'); });
+    meses.forEach(m => { pdf.setDrawColor(225, 230, 238); pdf.setLineWidth(.15); pdf.line(tx(m.d), y, tx(m.d), y + h); });
+    if (l.ini && l.fimPrev) { pdf.setFillColor(184, 193, 207); pdf.rect(tx(l.ini), y + 1.1, Math.max(.6, tx(add(l.fimPrev, 1)) - tx(l.ini)), 1.1, 'F'); }
+    if (l.ri && l.rf) { pdf.setFillColor(22, 98, 159); pdf.rect(tx(l.ri), y + 3.4, Math.max(.6, tx(add(l.rf, 1)) - tx(l.ri)), 1.5, 'F'); }
+    if (!l.ini || !l.fimPrev) texto('Sem datas planejadas', xs[9] + 2, y + 2.7, 5.4);
+    pdf.setDrawColor(201, 30, 40); pdf.setLineWidth(.25); pdf.line(tx(ate), y, tx(ate), y + h);
+    pdf.setDrawColor(220, 226, 234); pdf.setLineWidth(.15); pdf.line(margem, y + h, margem + largura, y + h); y += h;
+  });
+  for (let n = 1; n <= pagina; n++) { pdf.setPage(n); relPdfRodape(pdf, 297, 210, titulo, n, pagina, obra + ' | ' + emissor); }
+  return { pdf, paginas: pagina, nome: dados.nome };
+}
+async function ganCronogramaPdfBaixar(escopo, ate, opcoes = {}) {
+  const dados = ganCronogramaPdfDados(escopo, ate);
+  if (typeof relPdfLibs !== 'function' || typeof relPdfCabecalhoTabela !== 'function') throw new Error('Atualize o sistema para carregar a biblioteca de PDF.');
+  await relPdfLibs();
+  const r = ganCronogramaMontarPdf(dados, window.jspdf.jsPDF);
+  if (opcoes.blob) return { ...r, blob: r.pdf.output('blob'), dados };
+  r.pdf.save(r.nome); return r;
+}
+function ganCronogramaPdfAbrir() {
+  const disponiveis = ['estrutura', 'cobertura'].filter(k => bmTab('bm_atividades').some(a => Number(a.qtd) > 0 && ganEmpresaNoCronograma(a.empresa, k)));
+  if (!disponiveis.length) return toast('Não há catálogo disponível para gerar o cronograma.', true);
+  const atual = ganEscopoAtual(), padrao = disponiveis.includes(atual) ? atual : disponiveis[0];
+  const dlg = document.createElement('dialog'); dlg.className = 'bm-copiar'; dlg.id = 'ganPdfDialog';
+  dlg.innerHTML = `<form><h2>Baixar cronograma em PDF</h2><p class="nota">Documento separado, em paisagem, com todas as atividades do catálogo escolhido, quantidades, datas, avanço e linha do tempo.</p><label>Cronograma<select data-gan-pdf-tipo>${disponiveis.map(k => `<option value="${k}"${k === padrao ? ' selected' : ''}>${k === 'estrutura' ? 'Estrutura - CMM' : 'Cobertura - GLOBO AÇOS'}</option>`).join('')}</select></label><label>Data de referência<input type="date" data-gan-pdf-data required value="${esc(corte())}"></label><p class="nota">As atividades sem prazo são identificadas no documento. A exportação inclui todas as frentes deste cronograma.</p><p data-gan-pdf-erro role="status"></p><div class="acoes"><button type="button" class="btn" data-gan-pdf-cancelar>Cancelar</button><button type="submit" class="btn primario" data-gan-pdf-baixar>Baixar PDF</button></div></form>`;
+  document.body.appendChild(dlg); dlg.addEventListener('close', () => dlg.remove()); dlg.showModal();
+  dlg.querySelector('[data-gan-pdf-cancelar]').onclick = () => dlg.close(); let ocupado = false;
+  dlg.querySelector('form').onsubmit = async ev => { ev.preventDefault(); if (ocupado) return; ocupado = true;
+    const b = dlg.querySelector('[data-gan-pdf-baixar]'), erro = dlg.querySelector('[data-gan-pdf-erro]'); b.disabled = true; b.textContent = 'Gerando PDF...'; erro.textContent = '';
+    try { await ganCronogramaPdfBaixar(dlg.querySelector('[data-gan-pdf-tipo]').value, dlg.querySelector('[data-gan-pdf-data]').value); dlg.close(); }
+    catch (e) { ocupado = false; b.disabled = false; b.textContent = 'Baixar PDF'; erro.textContent = e.message || String(e); }
+  };
 }
 
 function ganLinhas(c) {
