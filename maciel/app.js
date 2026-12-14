@@ -2319,6 +2319,20 @@ function ganRenderEscopos() {
   };
 }
 
+// Peso global = valor do item × peso normalizado da atividade, como no catálogo do BM.
+function ganCatalogoPesos() {
+  const ats = bmTab('bm_atividades'), totais = new Map(), valores = new Map();
+  const chave = a => JSON.stringify([a.empresa, a.item]);
+  ats.forEach(a => { const k = chave(a), p = Math.max(0, Number(a.peso) || 0); totais.set(k, (totais.get(k) || 0) + p);
+    if (!valores.has(k)) valores.set(k, Math.max(0, Number(a.valor_rotula) || Number(a.valor_qpc) || 0)); });
+  const financeiro = [...valores.values()].some(v => v > 0);
+  return a => { const k = chave(a), sp = totais.get(k) || 0; return sp > 0 ? (Math.max(0, Number(a.peso) || 0) / sp) * (financeiro ? valores.get(k) || 0 : 1) : 0; };
+}
+function ganAvancoCatalogo(linhas, campo) {
+  const total = soma0(linhas, l => Math.max(0, Number(l.it.peso) || 0));
+  if (!total) return 0;
+  return soma0(linhas, l => Math.max(0, Number(l.it.peso) || 0) * (campo === 'pctReal' && l.avancoCatalogo != null ? l.avancoCatalogo : Math.max(0, Math.min(1, l[campo] || 0)))) / total * 100;
+}
 function ganCatalogoLinhas(ate, escopo = ganEscopoAtual()) {
   const catalogo = bmTab('bm_atividades').filter(a => a.codigo && Number(a.qtd) >= 0 && ganEmpresaNoCronograma(a.empresa, escopo));
   const referencia = a => /^(CMM(?: |$)|GLOBO ACOS(?: |$))/.test(ganNorm(a.empresa));
@@ -2330,13 +2344,13 @@ function ganCatalogoLinhas(ate, escopo = ganEscopoAtual()) {
     if (!grupos.has(k)) grupos.set(k, { ref: a, atividades: [] });
     grupos.get(k).atividades.push(a);
   });
-  const templates = ganItensCliente();
+  const templates = ganItensCliente(), pesoCatalogo = ganCatalogoPesos();
   const linhas = [];
   grupos.forEach(g => {
     const qtd = soma0(g.atividades, a => Math.max(0, Number(a.qtd) || 0));
     if (!(qtd > 0)) return;
     const a = g.ref, frente = ganCatFrente(a), datas = ganCatDatas(a, templates);
-    const it = { servico: a.atividade, frente: frente + ' · ' + a.item + ' · ' + a.item_desc, fase: '1', qtd, unidade: a.unidade, peso: 1, inicio_plan: datas.inicio_plan, prazo: datas.prazo,
+    const it = { servico: a.atividade, frente: frente + ' · ' + a.item + ' · ' + a.item_desc, fase: '1', qtd, unidade: a.unidade, peso: soma0(g.atividades, pesoCatalogo), inicio_plan: datas.inicio_plan, prazo: datas.prazo,
       _ganCatalogo: true, _ganEscopo: escopo, _ganBaseFrente: frente, _ganCodigo: ganCatCodigo(a), _ganAtividades: g.atividades, _ganDatasOrigem: datas.origem, _impNomes: datas.nomes.length ? datas.nomes : null };
     ganAplicarDatas(it);
     if (faseFiltro && ganFaseNumero(it) !== faseFiltro) return;
@@ -2344,8 +2358,10 @@ function ganCatalogoLinhas(ate, escopo = ganEscopoAtual()) {
     const du = it.inicio_plan && it.prazo ? contarDiasUteis(add(it.inicio_plan, -1), it.prazo) : 0;
     const fracaoPrev = !it.inicio_plan || !it.prazo || ate < it.inicio_plan ? 0 : ate >= it.prazo ? 1 : du > 0 ? contarDiasUteis(add(it.inicio_plan, -1), ate) / du : 0;
     const prevAc = qtd * Math.min(1, Math.max(0, fracaoPrev)), empresas = new Map(), porDia = new Map();
+    let avancoCatalogo = 0;
     g.atividades.forEach(x => {
       const ds = ganCatSerie(x, ate);
+      avancoCatalogo += pesoCatalogo(x) * (Number(x.qtd) > 0 ? Math.min(1, Math.max(0, soma0(ds, ([, v]) => v) / Number(x.qtd))) : 0);
       if (ds.length) empresas.set(x.empresa, [...(empresas.get(x.empresa) || []), ...ds]);
       ds.forEach(([d, v]) => porDia.set(d, (porDia.get(d) || 0) + v));
     });
@@ -2357,7 +2373,7 @@ function ganCatalogoLinhas(ate, escopo = ganEscopoAtual()) {
     const janela = somarDiasUteis(ate, 0), inicioRitmo = (() => { let d = janela, n = 0; while (n < 4) { d = add(d, -1); if (diaUtil(d)) n++; } return d; })();
     const ritmo = soma0(ds.filter(([d]) => d >= inicioRitmo && d <= ate), ([, v]) => v) / 5;
     linhas.push({ it, ini: it.inicio_plan, fimPrev: it.prazo, prazo: it.prazo, ri: ds[0]?.[0] || null, rf: concluida ? concluiu : ds.length ? ate : null, ultimo: ds[ds.length - 1]?.[0] || null,
-      realAc, prevAc, pctReal, pctPrev: Math.min(1, fracaoPrev), projecao: !concluida && ritmo > 0 ? somarDiasUteis(ate, Math.ceil((qtd - realAc) / ritmo)) : null, status,
+      realAc, prevAc, pctReal, avancoCatalogo: it.peso > 0 ? avancoCatalogo / it.peso : 0, pctPrev: Math.min(1, fracaoPrev), projecao: !concluida && ritmo > 0 ? somarDiasUteis(ate, Math.ceil((qtd - realAc) / ritmo)) : null, status,
       porEmp: [...empresas].map(([nome, ds]) => ({ nome, ds: ds.sort((x, y) => x[0].localeCompare(y[0])) })), dsReal: ds });
   });
   return linhas.sort((a, b) => a.it._ganCodigo.localeCompare(b.it._ganCodigo, 'pt-BR', { numeric: true }));
@@ -2381,9 +2397,9 @@ function ganCronogramaHtml(dados) {
     const cab = rot !== grupo ? `<tr class="grupo"><td colspan="10"><b>${esc(rot)}</b></td></tr>` : ''; grupo = rot;
     return cab + `<tr><td>${esc(l.it._ganCodigo)}</td><td>${esc(l.it.servico)}</td><td>${esc(l.it.unidade || '')}</td><td class="n">${nf(l.it.qtd, 2)}</td><td class="n">${nf(l.realAc, 2)}${l.realAc > l.it.qtd + 1e-6 ? '*' : ''}</td><td>${l.ini ? fdA(l.ini) : '-'}</td><td>${l.fimPrev ? fdA(l.fimPrev) : '-'}</td><td class="n">${l.ini && l.fimPrev ? nf(l.pctPrev * 100, 2) + '%' : '-'}</td><td class="n"><b>${nf(l.pctReal * 100, 2)}%</b></td><td class="gan-doc-tempo">${grafico(l)}</td></tr>`;
   }).join('');
-  const media = soma0(linhas, l => l.pctReal) / linhas.length * 100;
-  const cards = [['Atividades', linhas.length], ['Avanço médio', nf(media, 2) + '%'], ['Concluídas', linhas.filter(l => l.status === 'CONCLUÍDO').length], ['Sem início / fim', linhas.filter(l => !l.ini || !l.fimPrev).length]];
-  const corpo = `<div class="cards gan-doc-cards">${cards.map(([rot, val]) => `<div class="card az"><div class="rot">${esc(rot)}</div><div class="val">${esc(val)}</div></div>`).join('')}</div><p class="nota">Quantidade = catálogo. Avanço = executado / catálogo. Planejado (%) = previsão até a data de referência. Cinza = planejado; azul = período com avanço; vermelho = referência. * Quantidade acima do catálogo: conferir.</p><table class="gan-doc-tabela"><colgroup>${[8.5, 23.5, 3.5, 7, 7, 7, 7, 6, 6, 24.5].map(w => `<col style="width:${w}%">`).join('')}</colgroup><thead><tr>${['Código', 'Atividade', 'Un.', 'Quantidade<br>catálogo', 'Quantidade<br>executada', 'Início<br>planejado', 'Fim<br>planejado', 'Planejado<br>(%)', 'Avanço<br>(%)'].map(s => `<th>${s}</th>`).join('')}<th>${legenda}</th></tr></thead><tbody>${rows}</tbody></table>`;
+  const media = ganAvancoCatalogo(linhas, 'pctReal');
+  const cards = [['Atividades', linhas.length], ['Avanço ponderado', nf(media, 2) + '%'], ['Concluídas', linhas.filter(l => l.status === 'CONCLUÍDO').length], ['Sem início / fim', linhas.filter(l => !l.ini || !l.fimPrev).length]];
+  const corpo = `<div class="cards gan-doc-cards">${cards.map(([rot, val]) => `<div class="card az"><div class="rot">${esc(rot)}</div><div class="val">${esc(val)}</div></div>`).join('')}</div><p class="nota">Quantidade = catálogo. Avanço da atividade = executado / catálogo. Consolidado ponderado pelos pesos e valores dos itens do catálogo. Planejado (%) = previsão até a data de referência. Cinza = planejado; azul = período com avanço; vermelho = referência. * Quantidade acima do catálogo: conferir.</p><table class="gan-doc-tabela"><colgroup>${[8.5, 23.5, 3.5, 7, 7, 7, 7, 6, 6, 24.5].map(w => `<col style="width:${w}%">`).join('')}</colgroup><thead><tr>${['Código', 'Atividade', 'Un.', 'Quantidade<br>catálogo', 'Quantidade<br>executada', 'Início<br>planejado', 'Fim<br>planejado', 'Planejado<br>(%)', 'Avanço<br>(%)'].map(s => `<th>${s}</th>`).join('')}<th>${legenda}</th></tr></thead><tbody>${rows}</tbody></table>`;
   const subtitulo = 'Obra: ' + obra + ' | Referência: ' + fdA(ate) + ' | Início planejado: ' + (inicioPlanejado ? fdA(inicioPlanejado) : 'Não definido') + ' | Fim planejado: ' + (fimPlanejado ? fdA(fimPlanejado) : 'Não definido');
   const css = `<style>@page{size:A4 landscape}.tpl-pagina{max-width:1400px}.gan-doc-cards{grid-template-columns:repeat(4,minmax(0,1fr))}.gan-doc-tabela{table-layout:fixed!important;font-size:11.5px}.gan-doc-tabela th{font-size:10px;background:#0a2c57;color:#fff}.gan-doc-tabela td,.gan-doc-tabela th{padding:5px 4px;overflow-wrap:anywhere;vertical-align:middle}.gan-doc-tabela td:nth-child(3){white-space:nowrap;font-size:9px}.gan-doc-tempo{padding:0!important}.gan-doc-tempo svg,.gan-doc-tabela th svg{display:block;width:100%;height:27px}.gan-doc-tabela th svg{height:22px}.gan-doc-tabela tr{break-inside:avoid}.gan-doc-tabela thead{display:table-header-group}</style>`;
   if (typeof tplDocumento === 'function') return tplDocumento({ titulo, subtitulo, meta: GAN_CRONOGRAMA_AVISO, corpo, css, empresa: emissor });
@@ -2395,18 +2411,18 @@ function ganCronogramaVisualizar(escopo, ate) {
   return reAbrirPrevia(html, dados.nome.replace(/\.pdf$/i, '.html'), dados.titulo);
 }
 function ganCronogramaPdfDados(escopo, ate) {
-  if (!['estrutura', 'cobertura'].includes(escopo)) throw new Error('Escolha Estrutura ou Cobertura.');
+  if (!['geral', 'estrutura', 'cobertura'].includes(escopo)) throw new Error('Escolha Geral, Estrutura ou Cobertura.');
   if (!ehISO(ate) || Number.isNaN(+dU(ate)) || dU(ate).toISOString().slice(0, 10) !== ate) throw new Error('Informe uma data de referência válida.');
   if (!bmTab('bm_atividades').some(a => ganEmpresaNoCronograma(a.empresa, escopo))) throw new Error('Este cronograma não está disponível na sua visão da obra.');
   const fase = faseFiltro; let linhas;
   try { faseFiltro = ''; linhas = ganCatalogoLinhas(ate, escopo) || []; } finally { faseFiltro = fase; }
   if (!linhas.length) throw new Error('O catálogo deste cronograma não tem atividades com quantidade.');
-  const emissor = escopo === 'estrutura' ? 'CMM' : 'GLOBO AÇOS';
-  return { escopo, emissor, titulo: 'Cronograma de ' + (escopo === 'estrutura' ? 'estrutura - CMM' : 'cobertura - GLOBO AÇOS'),
+  const emissor = escopo === 'geral' ? undefined : escopo === 'estrutura' ? 'CMM' : 'GLOBO AÇOS';
+  return { escopo, emissor, titulo: escopo === 'geral' ? 'Cronograma geral' : 'Cronograma de ' + (escopo === 'estrutura' ? 'estrutura - CMM' : 'cobertura - GLOBO AÇOS'),
     obra: D?.obra?.nome || window.OBRA_ATUAL?.nome || 'Obra', ate, linhas,
     inicioPlanejado: linhas.map(l => l.ini).filter(ehISO).sort()[0] || null,
     fimPlanejado: linhas.map(l => l.fimPrev).filter(ehISO).sort().pop() || null,
-    nome: 'cronograma_' + escopo + '_' + (escopo === 'estrutura' ? 'CMM' : 'GLOBO_ACOS') + '_' + ate + '.pdf' };
+    nome: 'cronograma_' + escopo + (escopo === 'geral' ? '' : '_' + (escopo === 'estrutura' ? 'CMM' : 'GLOBO_ACOS')) + '_' + ate + '.pdf' };
 }
 async function ganCronogramaPdfBaixar(escopo, ate, opcoes = {}) {
   return ganCronogramaPdfSalvarDados(ganCronogramaPdfDados(escopo, ate), opcoes);
@@ -2418,12 +2434,12 @@ async function ganCronogramaPdfSalvarDados(dados, opcoes = {}) {
   return { ...(r && typeof r === 'object' ? r : {}), paginas: typeof r === 'number' ? r : r.total, nome: dados.nome, dados };
 }
 function ganCronogramaPdfAbrir() {
-  const disponiveis = ['estrutura', 'cobertura'].filter(k => bmTab('bm_atividades').some(a => Number(a.qtd) > 0 && ganEmpresaNoCronograma(a.empresa, k)));
+  const disponiveis = ['geral', 'estrutura', 'cobertura'].filter(k => bmTab('bm_atividades').some(a => Number(a.qtd) > 0 && ganEmpresaNoCronograma(a.empresa, k)));
   if (!disponiveis.length) return toast('Não há catálogo disponível para gerar o cronograma.', true);
   const atual = ganEscopoAtual(), padrao = disponiveis.includes(atual) ? atual : disponiveis[0];
-  if (disponiveis.includes(atual)) { try { return ganCronogramaVisualizar(atual, corte()); } catch (e) { return toast(e.message || String(e), true); } }
+  if (atual !== 'geral' && disponiveis.includes(atual)) { try { return ganCronogramaVisualizar(atual, corte()); } catch (e) { return toast(e.message || String(e), true); } }
   const dlg = document.createElement('dialog'); dlg.className = 'bm-copiar'; dlg.id = 'ganPdfDialog';
-  dlg.innerHTML = `<form><h2>Visualizar cronograma</h2><p class="nota">Documento separado, em paisagem, com todas as atividades do catálogo escolhido, quantidades, datas, avanço e linha do tempo.</p><label>Cronograma<select data-gan-pdf-tipo>${disponiveis.map(k => `<option value="${k}"${k === padrao ? ' selected' : ''}>${k === 'estrutura' ? 'Estrutura - CMM' : 'Cobertura - GLOBO AÇOS'}</option>`).join('')}</select></label><label>Data de referência<input type="date" data-gan-pdf-data required value="${esc(corte())}"></label><p class="nota">As atividades sem prazo são identificadas no documento. A exportação inclui todas as frentes deste cronograma.</p><p data-gan-pdf-erro role="status"></p><div class="acoes"><button type="button" class="btn" data-gan-pdf-cancelar>Cancelar</button><button type="submit" class="btn primario" data-gan-pdf-baixar>Abrir prévia</button></div></form>`;
+  dlg.innerHTML = `<form><h2>Visualizar cronograma</h2><p class="nota">Documento separado, em paisagem, com todas as atividades do catálogo escolhido, quantidades, datas, avanço e linha do tempo.</p><label>Cronograma<select data-gan-pdf-tipo>${disponiveis.map(k => `<option value="${k}"${k === padrao ? ' selected' : ''}>${k === 'geral' ? 'Geral - todas as empresas visíveis' : k === 'estrutura' ? 'Estrutura - CMM' : 'Cobertura - GLOBO AÇOS'}</option>`).join('')}</select></label><label>Data de referência<input type="date" data-gan-pdf-data required value="${esc(corte())}"></label><p class="nota">As atividades sem prazo são identificadas no documento. A exportação inclui todas as frentes deste cronograma.</p><p data-gan-pdf-erro role="status"></p><div class="acoes"><button type="button" class="btn" data-gan-pdf-cancelar>Cancelar</button><button type="submit" class="btn primario" data-gan-pdf-baixar>Abrir prévia</button></div></form>`;
   document.body.appendChild(dlg); dlg.addEventListener('close', () => dlg.remove()); dlg.showModal();
   dlg.querySelector('[data-gan-pdf-cancelar]').onclick = () => dlg.close(); let ocupado = false;
   dlg.querySelector('form').onsubmit = async ev => { ev.preventDefault(); if (ocupado) return; ocupado = true;
@@ -2526,7 +2542,7 @@ function renderGantt() {
 
   const ls = ls0.filter(l => !ganEst.frente || (l.it.frente || 'SEM FRENTE') === ganEst.frente);
   ganEst.linhasEdit = ls.filter(l => !l.it._impId);   // linhas criadas pelo cronograma importado mudam de data na conciliação
-  const fisicas = ls.filter(l => l.it._ganCatalogo), media = campo => fisicas.length ? soma0(fisicas, l => l[campo]) / fisicas.length * 100 : 0;
+  const fisicas = ls.filter(l => l.it._ganCatalogo), media = campo => ganAvancoCatalogo(fisicas, campo);
   const avPrev = fisico ? media('pctPrev') : avancoPonderado(c, true), avReal = fisico ? media('pctReal') : avancoPonderado(c, false), gap = avReal - avPrev;
   const atras = ls.filter(l => ganStatusAtrasado(l.status)).length, ok = ls.filter(l => ['ADIANTADO', 'CONCLUÍDO', 'NO PRAZO'].includes(l.status)).length;
   const atrasSemInicio = ls.filter(l => ganStatusAtrasado(l.status) && !l.ri).length;
@@ -2534,7 +2550,7 @@ function renderGantt() {
   const projFinal = ls.every(l => l.projecao || l.status === 'CONCLUÍDO') ? ls.map(l => l.projecao).filter(Boolean).sort().pop() : null;
   const tile = (rot, val, sub, st, cc = 'var(--acento)') => `<div class="tile" style="--c:${cc}"><div class="rot"><span>${rot}</span>${st || ''}</div><div class="val">${val}</div><div class="sub">${sub}</div></div>`;
   $('#ganTiles').innerHTML =
-    tile(fisico ? 'Avanço médio das atividades' : 'Avanço físico realizado', nf(avReal, 1) + '%', `Previsto: ${nf(avPrev, 1)}% · desvio ${gap >= 0 ? '+' : ''}${nf(gap, 1)} p.p. em ${fdA(c)}`, `<span class="farol f-${gap >= 0 ? 'verde' : gap > -5 ? 'amarelo' : 'vermelho'}">${gap >= 0 ? 'ADIANTADO' : 'ATRASADO'}</span>`, 'var(--fg)') +
+    tile(fisico ? 'Avanço ponderado do catálogo' : 'Avanço físico realizado', nf(avReal, 1) + '%', `Previsto: ${nf(avPrev, 1)}% · desvio ${gap >= 0 ? '+' : ''}${nf(gap, 1)} p.p. em ${fdA(c)}`, `<span class="farol f-${gap >= 0 ? 'verde' : gap > -5 ? 'amarelo' : 'vermelho'}">${gap >= 0 ? 'ADIANTADO' : 'ATRASADO'}</span>`, 'var(--fg)') +
     tile('Serviços atrasados', String(atras), `${ok} no prazo/adiantados de ${ls.length} serviços${atrasSemInicio ? ` · ${atrasSemInicio} sem início` : ''}`, atrasSemInicio ? '<span class="farol f-vermelho">INÍCIO ATRASADO</span>' : '', atras ? 'var(--vermelho)' : 'var(--verde)') +
     tile('Término projetado', projFinal ? fdA(projFinal) : 'Indefinido', prazoFinal ? `Prazo contratual: ${fdA(prazoFinal)}` : '', projFinal && prazoFinal ? `<span class="farol f-${projFinal <= prazoFinal ? 'verde' : 'vermelho'}">${projFinal <= prazoFinal ? 'NO PRAZO' : 'ATRASO'}</span>` : '');
 
@@ -2547,7 +2563,7 @@ function renderGantt() {
   const ini = segunda(add(datas.reduce(minD), -7)), fim = add(datas.reduce(maxD), 14), px = GAN_PX[ganEst.zoom];
   const nd = diasEntre(ini, fim) + 1, W = Math.round(nd * px);
   const X = d => Math.round(diasEntre(ini, d) * px);
-  $('#ganNota').textContent = `${ganNomeCronograma()} · ${fdA(ini)} a ${fdA(fim)} · hoje = ${fdA(c)} (data de referência) · ${fisico ? 'quantidade = catálogo · % = executado ÷ contratado · ' + fisicas.filter(l => !l.ini || !l.prazo).length + ' atividade(s) sem datas vinculadas' : 'previsto = datas cadastradas'} · linha pontilhada = projeção pelo ritmo atual`;
+  $('#ganNota').textContent = `${ganNomeCronograma()} · ${fdA(ini)} a ${fdA(fim)} · hoje = ${fdA(c)} (data de referência) · ${fisico ? 'quantidade = catálogo · % da atividade = executado ÷ contratado · consolidado = pesos do catálogo · ' + fisicas.filter(l => !l.ini || !l.prazo).length + ' atividade(s) sem datas vinculadas' : 'previsto = datas cadastradas'} · linha pontilhada = projeção pelo ritmo atual`;
 
   // cabeçalho: meses e semanas
   const meses = [];
@@ -2571,10 +2587,11 @@ function renderGantt() {
   const porFrente = {};
   ls.forEach(l => (porFrente[l.it.frente || 'SEM FRENTE'] ||= []).push(l));
   Object.entries(porFrente).forEach(([fr, xs]) => {
-    // frentes com avanço em % do BM (Eclusa): quantidades de unidades diferentes, então cada linha pesa igual
-    const pesoL = xs.some(l => l.it.bm_percentual || l.it._ganCatalogo) ? () => 1 : l => l.it.peso;
+    // As frentes físicas usam a mesma ponderação do indicador e do relatório.
+    const catalogoFrente = xs.every(l => l.it._ganCatalogo);
+    const pesoL = xs.some(l => l.it.bm_percentual) ? () => 1 : l => l.it.peso;
     const pesoT = soma0(xs, pesoL) || 1;
-    const fp = soma0(xs, l => pesoL(l) * l.pctPrev) / pesoT * 100, fr_ = soma0(xs, l => pesoL(l) * l.pctReal) / pesoT * 100;
+    const fp = catalogoFrente ? ganAvancoCatalogo(xs, 'pctPrev') : soma0(xs, l => pesoL(l) * l.pctPrev) / pesoT * 100, fr_ = catalogoFrente ? ganAvancoCatalogo(xs, 'pctReal') : soma0(xs, l => pesoL(l) * l.pctReal) / pesoT * 100;
     corpo += `<div class="g-linha g-frente"><div class="g-rot" style="width:${GAN_ESQ}px"><b>${esc(fr)}</b> <span class="nota">real ${nf(fr_, 0)}% · prev. ${nf(fp, 0)}%</span></div><div class="g-trilha" style="width:${W}px"></div></div>`;
     xs.forEach(l => {
       const iniciouAtrasado = !!(l.ri && l.ini && l.ri > l.ini);
