@@ -82,3 +82,7 @@ table.qc-pend tbody tr:nth-child(even){background:transparent}
 .qc-checks,.qc-task-edit section{border-color:var(--linha)}
 .qc-task-edit th{color:var(--fg2)}.qc-task-edit td{border-bottom-color:var(--linha)}
 .qc-dialog #qcError{color:var(--vermelho)}
+button.qc-nc{cursor:pointer;font:inherit;font-size:12px;font-weight:700}
+button.qc-nc:hover{filter:brightness(.95);text-decoration:underline}
+.qc-resp{border-left-color:var(--verde)}
+.qc-dialog input[readonly]{background:var(--pend-bg);color:var(--fg2);cursor:not-allowed}

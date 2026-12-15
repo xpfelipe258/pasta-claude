@@ -19,7 +19,7 @@ function qc_fontes(){
 function qc_rows(){return q_global('SELECT * FROM qualidade_checklist_locais WHERE obra_id=? ORDER BY local,grupo',[obra_atual_id()])->fetchAll();}
 function qc_records(array $rows){return array_map(static function($r){$d=json_decode($r['documento'],true,512,JSON_THROW_ON_ERROR);$d['versao']=(int)$r['versao'];return $d;},$rows);}
 function qc_data(array $u){qc_access($u);qc_schema();$recs=qc_consolidar_ruas(qc_records(qc_rows()));$novas=qc_nc_sincronizar($u,$recs);
-return ['ok'=>true,'obra_id'=>obra_atual_id(),'editar'=>!usuario_so_leitura($u,'qualidade'),'validar'=>usuario_admin_da_obra($u),'catalogo'=>qc_catalogo(),'fontes'=>qc_fontes(),'registros'=>qc_nc_anexar($recs),'ncs_abertas'=>$novas,'hoje'=>qc_hoje()];}
+return ['ok'=>true,'obra_id'=>obra_atual_id(),'editar'=>!usuario_so_leitura($u,'qualidade'),'validar'=>usuario_admin_da_obra($u),'catalogo'=>qc_catalogo(),'fontes'=>qc_fontes(),'registros'=>qc_nc_anexar($recs),'ncs_abertas'=>$novas,'hoje'=>qc_hoje(),'empresa'=>usuario_empresa_restrita($u)];}
 
 function qc_text($v,$max){if(!is_string($v))throw new InvalidArgumentException('Texto inválido.');$v=trim($v);if(mb_strlen($v)>$max)throw new InvalidArgumentException('Texto excede o limite.');return $v;}
 function qc_date($v,$required=false){$v=qc_text($v,10);if($v===''){if($required)throw new InvalidArgumentException('Informe as datas planejadas.');return '';}$p=explode('-',$v);if(!preg_match('/^\d{4}-\d{2}-\d{2}$/D',$v)||!checkdate((int)$p[1],(int)$p[2],(int)$p[0]))throw new InvalidArgumentException('Data inválida.');return $v;}
@@ -60,14 +60,21 @@ function qc_save(array $in,array $u){
   $rows=qc_rows();$old=null;foreach($rows as$r)if($r['grupo']===($in['grupo']??'')&&$r['local']===($in['local']??''))$old=$r;
   if((int)($in['versao']??-1)!==(int)($old['versao']??0))throw new UnexpectedValueException('Este local foi atualizado por outra pessoa. Recarregue antes de salvar.');
   if($old&&!empty(json_decode($old['documento'],true)['auto_limites']))throw new InvalidArgumentException('Esta rua é consolidada automaticamente pelos quatro limites. Registre a execução nos mapas horizontal e vertical.');
-  $now=(new DateTimeImmutable('now',new DateTimeZone('America/Bahia')))->format('Y-m-d H:i:s');$doc=qc_validate($in,qc_catalogo(),substr($now,0,10));$prior=$old?json_decode($old['documento'],true):null;
+  $emp=usuario_empresa_restrita($u);
+  if($emp!==''&&$old){$pv=json_decode($old['documento'],true);if(!empty($pv['inicio_previsto'])){
+   // resposta da empresa (CMM): o planejado e o escopo são da gestão; valem os já gravados
+   $in['inicio_previsto']=$pv['inicio_previsto'];$in['fim_previsto']=$pv['fim_previsto'];$in['codigos']=$pv['codigos'];
+   foreach($in['itens']??[] as $k=>$t){foreach($pv['itens']??[] as $pt)if(is_array($t)&&($pt['id']??'')===($t['id']??null)){$in['itens'][$k]['inicio_previsto']=$pt['inicio_previsto'];$in['itens'][$k]['fim_previsto']=$pt['fim_previsto'];}}
+  }}
+$now=(new DateTimeImmutable('now',new DateTimeZone('America/Bahia')))->format('Y-m-d H:i:s');$doc=qc_validate($in,qc_catalogo(),substr($now,0,10));$prior=$old?json_decode($old['documento'],true):null;
   if($prior&&$prior['situacao']==='liberado'&&$doc['situacao']!=='liberado'&&$doc['observacao']==='')throw new InvalidArgumentException('Informe o motivo para reabrir um local liberado.');
   if($prior){$oldScope=$prior['codigos'];sort($oldScope);if($oldScope!==$doc['codigos']&&$doc['situacao']!=='pendente')throw new InvalidArgumentException('Ao mudar as atividades do escopo, reinicie os três itens para nova conferência.');}
   if($prior&&isset($prior['cronograma'])){
    $doc['cronograma']=$prior['cronograma'];$doc['responsavel']=$prior['responsavel']??'CMM';if(isset($prior['equipe']))$doc['equipe']=$prior['equipe'];
    foreach($rows as$other){if($other['grupo']!==$doc['grupo']||$other['local']===$doc['local'])continue;$o=json_decode($other['documento'],true);if(($o['cronograma']['id']??'')!==$doc['cronograma']['id']||($o['mapa']??'')!==$doc['mapa']||!empty($o['auto_limites']))continue;if($doc['inicio_previsto']<=$o['fim_previsto']&&$doc['fim_previsto']>=$o['inicio_previsto'])throw new InvalidArgumentException('A equipe já está programada no local '.$o['local'].' nesse período. Ajuste as datas para evitar sobreposição.');}
   }
-  $doc['por']=$u['nome'];$doc['em']=$now;$doc['historico']=$prior['historico']??[];$h=$doc;unset($h['historico']);$doc['historico'][]=$h;$json=json_encode($doc,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
+  $doc['por']=$u['nome'];
+if($emp!=='')$doc['resposta_empresa']=$emp;$doc['em']=$now;$doc['historico']=$prior['historico']??[];$h=$doc;unset($h['historico']);$doc['historico'][]=$h;$json=json_encode($doc,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
   if($old){$st=q_global('UPDATE qualidade_checklist_locais SET documento=?,versao=versao+1 WHERE id=? AND obra_id=? AND versao=?',[$json,$old['id'],obra_atual_id(),$old['versao']]);if($st->rowCount()!==1)throw new UnexpectedValueException('Atualização concorrente. Recarregue o local.');}
   else q_global('INSERT INTO qualidade_checklist_locais (obra_id,grupo,local,documento,versao) VALUES (?,?,?,?,1)',[obra_atual_id(),$doc['grupo'],$doc['local'],$json]);
   registrar_global('qualidade_checklist_local',['obra'=>obra_atual_id(),'grupo'=>$doc['grupo'],'local'=>$doc['local'],'situacao'=>$doc['situacao'],'por'=>$doc['por']]);if(function_exists('qualidade_versao_subir'))qualidade_versao_subir();$db->commit();return ['ok'=>true];
