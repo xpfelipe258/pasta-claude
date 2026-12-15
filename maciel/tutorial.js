@@ -56,6 +56,7 @@ const TUT_TOPICOS = [
       ['PDF de custos por atividade', 'Relatório com equipe, equipamentos, custo previsto total, previsto até a referência e custo realizado pelos apontamentos. Sem apontamento não significa custo zero.'],
       ['Marcos por local', 'Datas de referência de uma frente. Não dividem quantidades consolidadas nem representam produção executada.'],
       ['PDF do cronograma', 'Documento separado de Estrutura (cabeçalho CMM, base EJ + CMM) ou Cobertura (Globo Aços), em paisagem, com quantidades físicas, datas, avanço e linha do tempo na data de referência escolhida.'],
+      ['Mapas do checklist', 'Três controles independentes de qualidade da CMM: eixos verticais, trechos horizontais A/F e ruas. Cada local mantém seus três itens, executor, datas, histórico e Gantt.'],
       ['Itens para solicitar (canteiro)', 'Cadastro de itens avulsos reutilizáveis, salvo no servidor por obra. Nome, unidade e local podem ser usados em pedidos futuros. Excluir uma solicitação não apaga o item.'],
       ['Unidade da solicitação', 'Tipo da quantidade solicitada, como litros (L), quilogramas (kg), unidades (UND/un), pacotes (PCT/pct) ou caixas. Unidades diferentes não são somadas nem convertidas automaticamente.'],
       ['Plano de ação para o cliente', 'Versão do planejamento com as atividades programadas, ações, premissas executivas e impactos condicionais no sequenciamento. Use a prévia para conferir e baixar o PDF destinado ao cliente.'],
@@ -220,6 +221,7 @@ const TUT_TOPICOS = [
   { id: 'qualidade', mod: 'qua', aba: 'qualidade', titulo: 'Não conformidades (Qualidade)', novo: '2026-12-07',
     resumo: 'A gestão registra a não conformidade da empresa; a empresa responde no prazo; a linha fica amarela com o status RESPONDIDA; a gerenciadora aprova ou reprova, com ressalva.',
     passos: [
+      { t: 'Em Checklist, escolha um dos três mapas independentes: Eixos verticais (1–20, de A a F), Eixos horizontais (A e F, entre eixos consecutivos) ou Ruas (19 espaços entre eixos). Clique no local e informe executor, programação e datas reais de fixação, torque e pintura. Nenhum iniciado = vermelho; execução parcial = azul; os três OK = verde. Cada mapa tem Gantt próprio com uma linha por local: as barras F (fixação), T (torque) e P (pintura) ficam vermelhas quando pendentes, azuis em andamento e verdes quando concluídas. Responsável, período e filtro de status aparecem na mesma tabela. O Relatório PDF mantém esse formato. Um mapa não libera os outros.', alvo: '[data-qual-sub=checklist]', novo: '2026-12-15' },
       { t: 'No topo da tela ficam, à esquerda, as sub-abas (Dashboard e Não conformidades) e, à direita, os botões "Relatório" e "+ Nova não conformidade".', alvo: '#qualRel', novo: '2026-12-07' },
       { t: 'Gestão: clique em "+ Nova não conformidade", escolha a empresa responsável, descreva, informe o local, anexe as fotos do "antes" e defina o PRAZO PARA RESPONDER.', alvo: '#qualNova' },
       { t: 'A empresa recebe a não conformidade como alerta: o sistema abre direto na aba Qualidade dela, com o contador vermelho no menu e um aviso por e-mail.', alvo: '#qualCorpo' },

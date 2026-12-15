@@ -218,6 +218,7 @@ function qualSelBarra() {
 function qualSubAbasHtml() {
   return `<div class="seg qual-subabas" role="group" aria-label="Sub-abas de Qualidade">
     <button type="button" data-qual-sub="dashboard" class="${QUAL.sub === 'dashboard' ? 'ativa' : ''}" aria-pressed="${QUAL.sub === 'dashboard'}">Dashboard</button>
+    <button type="button" data-qual-sub="checklist" class="${QUAL.sub === 'checklist' ? 'ativa' : ''}" aria-pressed="${QUAL.sub === 'checklist'}">Checklist</button>
     <button type="button" data-qual-sub="nc" class="${QUAL.sub === 'nc' ? 'ativa' : ''}" aria-pressed="${QUAL.sub === 'nc'}">Não conformidades</button>
   </div>`;
 }
@@ -301,6 +302,7 @@ function qualDashboardHtml(r, porEmp) {
 function renderQualidade() {
   const corpo = $('#qualCorpo');
   if (!corpo) return;
+  if (QUAL.sub === 'checklist') { renderChecklistCMM(); return; }
   const ae = document.activeElement;
   if (ae && ae.id === 'qualBusca') return;   // quem está digitando na busca não é interrompido
   qualAtualizarContador();
@@ -700,7 +702,7 @@ document.addEventListener('click', ev => {
   else if (t.id === 'qualReabrir') { if (confirm('Reabrir esta não conformidade? Ela volta para a empresa responder de novo.')) qualAcao({ acao: 'reabrir', id: d._id }, j => `${j.codigo} reaberta.`); }
   else if (t.id === 'qualRelFechar' || t.dataset.qualRelCancelar !== undefined) document.getElementById('dlgNCRel').close();
   else if (t.dataset.qualSub !== undefined) {
-    QUAL.sub = t.dataset.qualSub === 'nc' ? 'nc' : 'dashboard';
+    QUAL.sub = ['nc','checklist'].includes(t.dataset.qualSub) ? t.dataset.qualSub : 'dashboard';
     renderQualidade();
     document.querySelector(`[data-qual-sub="${QUAL.sub}"]`)?.focus({ preventScroll: true });
   }
