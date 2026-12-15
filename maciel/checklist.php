@@ -10,7 +10,7 @@ try{
  if($_SERVER['REQUEST_METHOD']!=='POST')responder_json(405,['erro'=>'Método não permitido.']);
  conferir_csrf();if(usuario_so_leitura($u,'qualidade'))responder_json(403,['erro'=>'Seu acesso à Qualidade é somente leitura.']);
  $in=json_decode(file_get_contents('php://input'),true,64,JSON_THROW_ON_ERROR);if(!is_array($in))throw new InvalidArgumentException('Dados inválidos.');
- $r=qualidade_na_obra(function()use($in,$u){return qc_save($in,$u);});responder_json(200,$r);
+ $r=qualidade_na_obra(function()use($in,$u){return ($in['acao']??'')==='programar'?qc_programar_cronograma(is_array($in['config']??null)?$in['config']:[],$u):qc_save($in,$u);});responder_json(200,$r);
 }catch(DomainException $e){responder_json(403,['erro'=>$e->getMessage()]);}
 catch(UnexpectedValueException $e){responder_json(409,['erro'=>$e->getMessage()]);}
 catch(InvalidArgumentException|JsonException $e){responder_json(422,['erro'=>$e->getMessage()]);}
