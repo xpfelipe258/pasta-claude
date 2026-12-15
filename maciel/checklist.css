@@ -23,3 +23,62 @@ table.qc-pend tbody tr:nth-child(even){background:#f7f9fc}
 .qual-chk-acoes{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}
 .qual-chk-cards .tile{display:flex;flex-direction:column;gap:2px}
 .qual-chk-cards .tile .rot,.qual-chk-cards .tile .val,.qual-chk-cards .tile .sub{display:block}
+
+/* ===== Tema: o Checklist segue o mesmo tema e layout das outras sub-abas da Qualidade (cores do tema, sem cores fixas) ===== */
+.qc-cab{margin-top:18px}
+.qc-kpis{margin-bottom:14px}
+.qc-kpis .tile{display:flex;flex-direction:column}
+.qc-kpis .tile .rot,.qc-kpis .tile .val,.qc-kpis .tile .sub{display:block}
+:root{--qc-and:var(--azul,var(--cmm,#2563eb))}
+.qc-eyebrow{color:var(--fg2)}
+.qc-plan-banner{background:var(--acento-suave);border:1px solid var(--linha);border-radius:var(--r)}
+.qc-plan-banner b{color:var(--fg)}.qc-plan-banner span{color:var(--fg2)}
+.qc-map-tabs{display:inline-flex;margin:4px 0 10px}
+.qc-map-tabs button{white-space:nowrap}
+.qc-legend .qc-pendente{color:var(--vermelho)}.qc-legend .qc-andamento{color:var(--qc-and)}.qc-legend .qc-liberado{color:var(--verde)}
+.qc-grid,.qcv-grid{border-color:var(--linha-forte)}
+.qc-cell{border-right-color:var(--card)}
+.qc-cell.qc-pendente{background:var(--vermelho-bg);color:var(--vermelho)}
+.qc-cell.qc-andamento{background:color-mix(in srgb,var(--qc-and) 16%,transparent);color:var(--qc-and)}
+.qc-cell.qc-liberado{background:var(--verde-bg);color:var(--verde)}
+.qcv-column,.qch-segment{background:var(--card);border-right-color:var(--linha);color:var(--fg)}
+.qcv-column small{color:var(--fg2)}
+.qcv-selected,.qch-selected,.qcv-column:hover,.qch-segment:hover{background:var(--acento-suave)}
+.qcv-stroke,.qch-stroke{background:var(--vermelho)}
+.qcv-column.qc-andamento .qcv-stroke,.qch-segment.qc-andamento .qch-stroke{background:var(--qc-and)}
+.qcv-column.qc-liberado .qcv-stroke,.qch-segment.qc-liberado .qch-stroke{background:var(--verde)}
+.qc-dot{border-color:var(--linha-forte)}
+.qc-dot.qc-task-pendente{background:var(--card);color:var(--vermelho);border-color:var(--vermelho)}
+.qc-dot.qc-task-andamento{background:var(--qc-and);color:var(--card);border-color:var(--qc-and)}
+.qc-dot.qc-task-ok{background:var(--verde);color:var(--card);border-color:var(--verde)}
+.qc-badge.qc-pendente{background:var(--vermelho-bg);color:var(--vermelho)}
+.qc-badge.qc-andamento{background:color-mix(in srgb,var(--qc-and) 16%,transparent);color:var(--qc-and)}
+.qc-badge.qc-liberado{background:var(--verde-bg);color:var(--verde)}
+.qc-badge.qc-na{background:var(--pend-bg);color:var(--pend)}
+.qc-note{background:var(--acento-suave);color:var(--fg);border-left-color:var(--acento)}
+.qc-late-note{border-left-color:var(--vermelho)}
+.qc-local-meta small,.qc-task-num,.qc-task-card dt,.qc-map-context,.qc-glegend,.qc-table small{color:var(--fg2)}
+.qc-task-card{background:var(--card);border-color:var(--linha);border-top-color:var(--vermelho)}
+.qc-task-card.qc-task-andamento{border-top-color:var(--qc-and)}
+.qc-task-card.qc-task-ok{border-top-color:var(--verde)}
+.qc-map-gantt th{background:var(--card);color:var(--fg2)}
+.qc-map-gantt td{border-bottom-color:var(--linha)}
+.qc-gtrack-single{background-image:linear-gradient(to right,var(--linha) 1px,transparent 1px)!important}
+.qc-gitem{border-color:var(--card);color:var(--card)}
+.qc-gitem-pendente{background:var(--vermelho)}.qc-gitem-andamento{background:var(--qc-and)}.qc-gitem-ok{background:var(--verde)}
+.qc-nc{background:var(--vermelho-bg);color:var(--vermelho);border-color:transparent}
+.qc-nc-respondida{background:var(--amarelo-bg);color:var(--amarelo)}
+.qc-nc-concluida{background:var(--verde-bg);color:var(--verde)}
+.qc-nc-andamento{background:color-mix(in srgb,var(--qc-and) 16%,transparent);color:var(--qc-and)}
+table.qc-pend th{background:var(--card);color:var(--fg2);border-bottom:1px solid var(--linha-forte);font-size:.7rem;text-transform:uppercase;letter-spacing:.05em}
+table.qc-pend td{border-bottom-color:var(--linha)}
+table.qc-pend tbody tr:nth-child(even){background:transparent}
+.qc-pt small{color:var(--fg2)}
+.qc-pt-pendente{color:var(--vermelho)}.qc-pt-andamento{color:var(--qc-and)}.qc-pt-ok{color:var(--verde)}
+.qc-pt-atraso{background:var(--vermelho-bg)!important;color:var(--vermelho)}
+.qc-dialog{background:var(--card);color:var(--fg);border-color:var(--linha)}
+.qc-dialog header,.qc-dialog footer{border-color:var(--linha);background:var(--card)}
+.qc-dialog header small{color:var(--fg2)}
+.qc-checks,.qc-task-edit section{border-color:var(--linha)}
+.qc-task-edit th{color:var(--fg2)}.qc-task-edit td{border-bottom-color:var(--linha)}
+.qc-dialog #qcError{color:var(--vermelho)}

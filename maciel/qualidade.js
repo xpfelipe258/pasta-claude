@@ -348,7 +348,7 @@ async function qualGeralHtml() {
     const todos = C.pendRows(true), cont = s => todos.filter(x => C.status(x) === s).length;
     const atr = todos.filter(x => !x.auto_limites).reduce((a, x) => a + C.lateTasks(x).length, 0);
     chkCards = card('Locais liberados', nf(cont('liberado'), 0), `de ${todos.length} locais`, 'vd') + card('Locais em andamento', nf(cont('andamento'), 0), 'checklist', 'az') + card('Locais não iniciados', nf(cont('pendente'), 0), 'checklist', 'vm') + card('Itens atrasados', nf(atr, 0), 'abrem NC automática', atr ? 'vm' : 'vd');
-    chkCorpo = C.reportBody({ gantt: false, exec: false, obs: false, quebra: false, resumo: false }) + '<h3>Serviços pendentes por local × serviço</h3>' + C.pendTable(false, 0);
+    chkCorpo = C.reportBody({ gantt: false, exec: false, obs: false, quebra: false, resumo: false }) + '<h3>Serviços pendentes por local × serviço</h3>' + C.pendTable(false, 0, true);
   }
   const empresas = qualEmpresas(), porEmp = empresas.map(e => ({ emp: e, ...qualResumo(lista.filter(n => qualDaEmpresa(n, e))) })).filter(p => p.total);
   const corpo = `${QUAL_CSS}<style>.qg-quebra{break-before:page}</style><section class="emp-sec"><div class="pag">
@@ -383,7 +383,7 @@ function renderQualidade() {
   qualAtualizarContador();
   const gestao = !qualMinhaEmpresa(), ro = qualSomenteLeitura();
   const todas = qualTodas(), lista = qualFiltradas(), r = qualResumo(todas.filter(n => !QUAL.emp || qualDaEmpresa(n, QUAL.emp)));
-  const empresas = qualEmpresas();
+  const empresas = qualEmpresas().filter(e => !(typeof empInativa === 'function' && empInativa(e)) || todas.some(n => qualDaEmpresa(n, e)));   // empresa inativa sem NC não aparece nos botões
   const porEmp = empresas.map(e => ({ emp: e, ...qualResumo(todas.filter(n => qualDaEmpresa(n, e))) }));
   const topo = qualAcoesHtml(gestao, ro) + qualEmpresaNavHtml(todas, porEmp);
   if (QUAL.sub === 'dashboard') {
