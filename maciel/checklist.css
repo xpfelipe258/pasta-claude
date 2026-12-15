@@ -86,3 +86,22 @@ button.qc-nc{cursor:pointer;font:inherit;font-size:12px;font-weight:700}
 button.qc-nc:hover{filter:brightness(.95);text-decoration:underline}
 .qc-resp{border-left-color:var(--verde)}
 .qc-dialog input[readonly]{background:var(--pend-bg);color:var(--fg2);cursor:not-allowed}
+/* Avanço ponderado por rua (fixação 30% · torque 30% · pintura 40%) */
+.qc-av{width:100%;border-collapse:collapse;font-size:12px}
+.qc-av th,.qc-av td{padding:7px 8px;border-bottom:1px solid var(--linha);text-align:left;vertical-align:middle}
+.qc-av th{font-size:10px;text-transform:uppercase;letter-spacing:.03em;color:var(--fg2)}
+.qc-av .qc-avc small{display:block;font-size:10px;color:var(--fg2);margin-top:2px}
+.qc-av .qc-avt{min-width:120px}
+.qc-av .qc-avt b{font-size:14px}
+.qc-av tr.qc-av-ok td{background:var(--verde-bg)}
+.qc-av tfoot td{border-top:2px solid var(--linha-forte, var(--linha));background:var(--acento-suave)}
+.qc-av-tit{margin:16px 0 6px;font-size:14px}
+.qc-av-local{border-left-color:var(--qc-and)}
+.qual-chk-av{margin:0 0 12px}
+.qual-chk-av summary{cursor:pointer;padding:6px 0}
+.qcr .qc-av .qc-avc small{display:block;font-size:8px;color:#51606f}
+.qcr .qc-av tfoot td{background:#eef3f9;border-top:2px solid #94a3b8}
+.qcr .qc-av tr.qc-av-ok td{background:#e8f7ee}
+.qc-kpis{grid-template-columns:repeat(5,minmax(0,1fr))}
+@media(max-width:1100px){.qc-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:700px){.qc-kpis{grid-template-columns:1fr 1fr}.qc-av{font-size:11px}}

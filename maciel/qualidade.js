@@ -322,8 +322,10 @@ function qualChkDashHtml() {
   const atr = todos.filter(r => !r.auto_limites).reduce((a, r) => a + C.lateTasks(r).length, 0);
   const ids = new Set(todos.flatMap(r => r.ncs || []).map(n => n.id)), ncs = (T.nao_conformidades || []).filter(n => ids.has(n.linha));
   const tile = (rot, val, sub, cor) => `<div class="tile" style="--c:${cor}"><span class="rot">${rot}</span><span class="val">${nf(val, 0)}</span><span class="sub">${sub}</span></div>`;
+  const av = C.avRuas ? C.avRuas() : null;
   return `<section class="bloco qual-chk">${cab}
-    <div class="qual-chk-cards">${tile('Locais liberados', cont('liberado'), `de ${todos.length} locais nos três mapas`, 'var(--verde)')}${tile('Em andamento', cont('andamento'), 'ao menos um item iniciado', 'var(--azul, #1e4fa8)')}${tile('Não iniciados', cont('pendente'), 'nenhum item iniciado', 'var(--vermelho)')}${tile('Itens atrasados', atr, 'término previsto vencido sem OK', atr ? 'var(--vermelho)' : 'var(--verde)')}${tile('NCs do checklist', ids.size, `${ncs.filter(qualAberta).length} aguardando a CMM · ${ncs.filter(n => n.situacao === 'concluida').length} concluídas`, ids.size ? 'var(--amarelo)' : 'var(--verde)')}</div>
+    <div class="qual-chk-cards">${tile('Locais liberados', cont('liberado'), `de ${todos.length} locais nos três mapas`, 'var(--verde)')}${tile('Em andamento', cont('andamento'), 'ao menos um item iniciado', 'var(--azul, #1e4fa8)')}${tile('Não iniciados', cont('pendente'), 'nenhum item iniciado', 'var(--vermelho)')}${tile('Itens atrasados', atr, 'término previsto vencido sem OK', atr ? 'var(--vermelho)' : 'var(--verde)')}${tile('NCs do checklist', ids.size, `${ncs.filter(qualAberta).length} aguardando a CMM · ${ncs.filter(n => n.situacao === 'concluida').length} concluídas`, ids.size ? 'var(--amarelo)' : 'var(--verde)')}${av ? `<div class="tile" style="--c:var(--qc-and, var(--azul, #1e4fa8))"><span class="rot">Avanço das ruas em aberto</span><span class="val">${av.abertas.length ? C.pc(av.mediaAbertas) : '100,0%'}</span><span class="sub">média de ${av.abertas.length} rua(s) em aberto · todas: ${C.pc(av.mediaTodas)}</span></div>` : ''}</div>
+    ${av ? `<details class="qual-chk-av" ${QUAL.chkAvAberto === false ? '' : 'open'}><summary><b>Avanço por rua</b> <span class="nota">fixação 30% · torque 30% · pintura 40% · média geral das ruas em aberto</span></summary><div class="tabela-rolagem">${C.avTable()}</div></details>` : ''}
     <div class="qual-chk-acoes"><b>Serviços pendentes por local</b><span class="nota">fixação, torque e pintura · item atrasado abre não conformidade automática (a rua mostra as NCs dos seus limites)</span>
       <label class="check"><input type="checkbox" id="qualChkTodos" ${QUAL.chkTodos ? 'checked' : ''}> mostrar todos os locais</label>
       <button type="button" class="btn" data-qual-sub="checklist">Abrir checklist</button></div>
@@ -347,7 +349,9 @@ async function qualGeralHtml() {
   if (chk) {
     const todos = C.pendRows(true), cont = s => todos.filter(x => C.status(x) === s).length;
     const atr = todos.filter(x => !x.auto_limites).reduce((a, x) => a + C.lateTasks(x).length, 0);
-    chkCards = card('Locais liberados', nf(cont('liberado'), 0), `de ${todos.length} locais`, 'vd') + card('Locais em andamento', nf(cont('andamento'), 0), 'checklist', 'az') + card('Locais não iniciados', nf(cont('pendente'), 0), 'checklist', 'vm') + card('Itens atrasados', nf(atr, 0), 'abrem NC automática', atr ? 'vm' : 'vd');
+    chkCards = card('Locais liberados', nf(cont('liberado'), 0), `de ${todos.length} locais`, 'vd') + card('Locais em andamento', nf(cont('andamento'), 0), 'checklist', 'az') + card('Locais não iniciados', nf(cont('pendente'), 0), 'checklist', 'vm') + card('Itens atrasados', nf(atr, 0), 'abrem NC automática', atr ? 'vm' : 'vd')
+    const av = C.avRuas ? C.avRuas() : null;
+    if (av) chkCards += card('Avanço das ruas em aberto', av.abertas.length ? C.pc(av.mediaAbertas) : '100,0%', `média de ${av.abertas.length} rua(s) · todas ${C.pc(av.mediaTodas)}`, 'az');
     chkCorpo = C.reportBody({ gantt: false, exec: false, obs: false, quebra: false, resumo: false }) + '<h3>Serviços pendentes por local × serviço</h3>' + C.pendTable(false, 0, true);
   }
   const empresas = qualEmpresas(), porEmp = empresas.map(e => ({ emp: e, ...qualResumo(lista.filter(n => qualDaEmpresa(n, e))) })).filter(p => p.total);
