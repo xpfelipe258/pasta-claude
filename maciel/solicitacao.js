@@ -862,7 +862,7 @@ function solCatalogoHtml() {
       ${lista.some(c => c.falta > 0) ? `<button type="button" class="btn" data-sol="addtodos" title="Adiciona cada item da lista com a quantidade que falta chegar">Adicionar todos da lista (o que falta)</button>` : ''}
     </div>
     <div class="tabela-rolagem"><table id="solCat" data-sem-ferramentas><thead><tr><th>TAG</th><th>Nome</th><th>Local</th><th>Tipo</th><th>Origem</th>
-      <th class="num">Peso unit. (kg)</th><th class="num">Planejado</th><th class="num">Chegou</th><th class="num">Falta</th><th class="num">Na solicitação</th><th>Quantidade</th></tr></thead><tbody>
+      <th class="num">Peso unit. (kg)</th><th class="num">Planejado</th><th class="num">RECEBIDO</th><th class="num">SALDO</th><th class="num">Na solicitação</th><th>Quantidade</th></tr></thead><tbody>
       ${lista.map(c => { const q = naSol.get(solChave(c)) || 0; return `<tr data-cat="${esc(c.tag || c.nome)}"><td><b>${esc(c.tag || '(sem TAG)')}</b></td><td>${esc(c.nome)}</td><td class="sol-area">${esc(c.local || '—')}</td>
         <td>${solTipoItemRot(c)}</td><td>${esc(c.origem)}</td><td class="num">${solKg(c.peso_unit)}</td>
         <td class="num">${nf(c.planejado, 2)}</td><td class="num">${nf(c.chegou, 2)}</td><td class="num ${c.falta > 0 ? 'sol-falta' : ''}">${nf(c.falta, 2)}</td>
