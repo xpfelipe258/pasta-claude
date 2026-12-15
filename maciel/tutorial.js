@@ -435,6 +435,7 @@ const TUT_TOPICOS = [
     quem: 'Suprimentos e planejamento (a conta conectada ao Redmine faz o envio)', quando: 'Sempre que for pedir material à fábrica',
     resumo: 'Monta o pedido de material com itens do cadastro e do IFC ou com o que falta numa área do 3D, e registra no Redmine.',
     passos: [
+      { t: 'Na lista de itens para adicionar, RECEBIDO mostra o que chegou à obra e PENDENTE mostra a quantidade planejada ainda não recebida.', novo: '2026-12-15' },
       { t: 'Para corrigir uma solicitação ENVIADA, use Editar na lista. O código e a tarefa do Redmine permanecem os mesmos. Altere os dados, finalize o novo PDF e clique em Reenviar na mesma tarefa. O Redmine recebe a revisão, com os itens e o PDF atualizado no histórico, sem mudar projeto, responsável, situação ou prazo da tarefa. Não cria outra tarefa.', alvo: '[data-sol="revisar"]', novo: '2026-12-07' },
       { t: 'Histórico mostra Original, RV-01, RV-02 e as revisões seguintes, quem enviou, quando e o PDF de cada uma. Repetir uma tentativa que falhou não avança a numeração. Se o Redmine aceitar o reenvio mas a conexão cair, use Conferir reenvio: ele consulta a mesma tarefa e confirma a revisão sem duplicá-la.', alvo: '[data-sol="historico"]', novo: '2026-12-07' },
       { t: 'Use “+ Item avulso” para cadastrar um item de uso recorrente no canteiro. Informe nome, unidade (L, kg, UND, PCT, caixa ou outra), quantidade e local. “Salvar e adicionar ao pedido” guarda o cadastro e inclui a linha na solicitação.', alvo: '[data-sol="manual"]', novo: '2026-12-07' },
