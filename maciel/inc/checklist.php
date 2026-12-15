@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__.'/checklist_cronograma.php';
+require_once __DIR__.'/checklist_nc.php';
 // Checklist de qualidade separado de BM/produção. Todas as consultas respeitam a obra da Qualidade.
 function qc_norm($s){$s=iconv('UTF-8','ASCII//TRANSLIT',(string)$s);return strtoupper(trim(preg_replace('/[^a-zA-Z0-9]+/',' ',$s)));}
 function qc_cmm($s){return preg_match('/^CMM(?: |$)/',qc_norm($s))===1;}
@@ -17,7 +18,8 @@ function qc_fontes(){
 }
 function qc_rows(){return q_global('SELECT * FROM qualidade_checklist_locais WHERE obra_id=? ORDER BY local,grupo',[obra_atual_id()])->fetchAll();}
 function qc_records(array $rows){return array_map(static function($r){$d=json_decode($r['documento'],true,512,JSON_THROW_ON_ERROR);$d['versao']=(int)$r['versao'];return $d;},$rows);}
-function qc_data(array $u){qc_access($u);qc_schema();return ['ok'=>true,'obra_id'=>obra_atual_id(),'editar'=>!usuario_so_leitura($u,'qualidade'),'validar'=>usuario_admin_da_obra($u),'catalogo'=>qc_catalogo(),'fontes'=>qc_fontes(),'registros'=>qc_consolidar_ruas(qc_records(qc_rows()))];}
+function qc_data(array $u){qc_access($u);qc_schema();$recs=qc_consolidar_ruas(qc_records(qc_rows()));$novas=qc_nc_sincronizar($u,$recs);
+return ['ok'=>true,'obra_id'=>obra_atual_id(),'editar'=>!usuario_so_leitura($u,'qualidade'),'validar'=>usuario_admin_da_obra($u),'catalogo'=>qc_catalogo(),'fontes'=>qc_fontes(),'registros'=>qc_nc_anexar($recs),'ncs_abertas'=>$novas,'hoje'=>qc_hoje()];}
 
 function qc_text($v,$max){if(!is_string($v))throw new InvalidArgumentException('Texto inválido.');$v=trim($v);if(mb_strlen($v)>$max)throw new InvalidArgumentException('Texto excede o limite.');return $v;}
 function qc_date($v,$required=false){$v=qc_text($v,10);if($v===''){if($required)throw new InvalidArgumentException('Informe as datas planejadas.');return '';}$p=explode('-',$v);if(!preg_match('/^\d{4}-\d{2}-\d{2}$/D',$v)||!checkdate((int)$p[1],(int)$p[2],(int)$p[0]))throw new InvalidArgumentException('Data inválida.');return $v;}

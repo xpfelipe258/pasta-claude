@@ -274,7 +274,7 @@ function resourcesHTML(p,tipo){
  return '<div class="pca-resource-block"><div class="pca-panel-head"><h3>'+icon(equipe?'people':'equipment')+' '+(equipe?'Equipe desejada':'Equipamentos previstos')+'</h3><button type="button" class="btn" data-add-resource="'+tipo+'">＋ '+(equipe?'Adicionar função':'Adicionar equipamento')+'</button></div><div class="tabela-rolagem"><table class="pca-table pca-resource-table"><thead><tr>'+head.map(x=>'<th>'+x+'</th>').join('')+'<th></th></tr></thead><tbody>'+(rows.length?rows.map(row).join(''):'<tr><td colspan="8" class="pca-empty">'+(equipe?'Adicione as funções e a quantidade de pessoas desejadas.':'Inclua os equipamentos que serão utilizados nesta atividade.')+'</td></tr>')+'</tbody></table></div></div>';
 }
 function editorHTML(p,locked){
- const opts=[...new Set(PC.data.catalogo.map(a=>a.empresa))],cats=PC.data.catalogo.filter(a=>a.empresa===p.empresa),cat=cats.find(a=>a.codigo===p.codigo_atividade);
+ const opts=[...new Set(PC.data.catalogo.map(a=>a.empresa))].filter(e=>e===p.empresa||!(typeof empInativa==='function'&&empInativa(e))),cats=PC.data.catalogo.filter(a=>a.empresa===p.empresa),cat=cats.find(a=>a.codigo===p.codigo_atividade);
  const fi=(k,label,type='text',extra='')=>'<label>'+label+'<input name="'+k+'" type="'+type+'" value="'+esc(p[k])+'" '+extra+'></label>';
  return '<form id="pcaEditorForm"><div class="pca-editor-intro"><span class="pca-step">1 · Atividade e período</span><span>2 · Equipe e equipamentos</span><span>3 · Conferir e salvar</span></div>'+
  '<div class="pca-form-grid">'+

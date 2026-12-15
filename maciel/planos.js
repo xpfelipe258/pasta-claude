@@ -312,7 +312,7 @@ const plAtividadesDe = emps => plAtividades().map(a => plAtivDaEmpresas(a, emps)
 const plWizEmps = () => (PL.wiz && Array.isArray(PL.wiz.empresas) ? PL.wiz.empresas : []);
 const plAtivWiz = chave => plAtivDaEmpresas(plAtivPorChave(chave), plWizEmps());
 // empresas executoras que podem ser escolhidas no plano: as que têm atividade no catálogo/cronograma
-const plEmpresasExecutoras = () => M.empresas.map(e => e.nome).filter(n => plAtividades().some(a => (a.empresas || []).some(e => normEmp(e) === normEmp(n))));
+const plEmpresasExecutoras = () => M.empresas.map(e => e.nome).filter(n => !empInativa(n) && plAtividades().some(a => (a.empresas || []).some(e => normEmp(e) === normEmp(n))));
 
 // Realizado por dia da atividade: vem do que foi lançado. Frentes anexas (Eclusa, Portaria...) usam só as colunas da própria
 // frente e, na Eclusa, o avanço do BM; as demais usam a série do Gantt (produção, BM e apontamentos, a fonte maior).
@@ -1100,7 +1100,8 @@ function plWizRender() {
 // Taxa por dia do item: escolher entre a taxa NECESSÁRIA para fechar a quantidade no período, o RITMO REAL (semana anterior) e a META do cronograma.
 // Who — empresa(s) que executam a atividade (seleção obrigatória): uma ou mais das empresas da obra + "outra" (texto livre).
 function plQuemLista(it) {
-  const todas = plWizEmps().length ? plWizEmps().slice() : M.empresas.map(e => e.nome), txt = ganNorm(it.empresa || '');
+  const todas0 = plWizEmps().length ? plWizEmps().slice() : M.empresas.map(e => e.nome), txt = ganNorm(it.empresa || '');
+  const todas = todas0.filter(n => !empInativa(n) || txt.includes(ganNorm(n)));   // empresa inativa só aparece no item que já é dela
   const marcadas = todas.filter(n => txt.includes(ganNorm(n)));
   let resto = String(it.empresa || '');
   marcadas.forEach(n => { resto = resto.replace(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'), ''); });

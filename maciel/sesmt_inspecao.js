@@ -206,7 +206,7 @@
     const A = ST.apoio;
     return `<datalist id="inspEquipLst">${A.equipamentos.map(e => `<option value="${esc(e.nome)}">${esc([e.tipo, e.locadora].filter(Boolean).join(' · '))}</option>`).join('')}</datalist>
       <datalist id="inspColabLst">${A.colaboradores.map(c => `<option value="${esc(c.nome)}">${esc([c.funcao, c.empresa].filter(Boolean).join(' · '))}</option>`).join('')}</datalist>
-      <datalist id="inspEmpLst">${A.empresas.map(e => `<option value="${esc(e)}"></option>`).join('')}</datalist>`;
+      <datalist id="inspEmpLst">${A.empresas.filter(e => { try { return !(P && P.eval('typeof empInativa === "function" ? empInativa : null')?.(e)); } catch { return true; } }).map(e => `<option value="${esc(e)}"></option>`).join('')}</datalist>`;
   }
   const ro = () => podeEditar() ? '' : ' disabled';
   function campo(rot, path, val, extra = '', cls = '') { return `<label class="cp ${cls}">${rot}<input data-p="${path}" value="${esc(val)}"${extra}${ro()}></label>`; }

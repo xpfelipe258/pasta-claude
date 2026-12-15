@@ -493,6 +493,9 @@ async function verificarVersao() {
 // empresas que aparecem nas listas: na G200 (obra antiga) as fixas EJ/CMM/GLOBO; em obra nova, só as cadastradas nela
 const obraLegada = () => !!M.cronograma_padrao;
 const empresasDaObra = () => (M.empresas || []).map(e => e.nome);
+// empresa inativa (obra 198: EJ): sai das opções para itens NOVOS; o que ela já executou, lançou e registrou (catálogo, lançamentos, BM, relatórios) continua
+const empInativa = n => { const ina = (M.empresas_inativas || []).map(normEmp); return !!ina.length && String(n || '').split('/').some(p => ina.includes(normEmp(p))); };
+const empresasAtivas = () => empresasDaObra().filter(n => !empInativa(n));
 function preencherListas() {
   const minhaE = window.USUARIO_RESTRITO ? normEmp(window.USUARIO_RESTRITO) : '';   // usuário de empresa só vê o nome da própria empresa nas listas
   const serv = new Set(), emps = new Set(minhaE ? [minhaE] : obraLegada() ? ['EJ', 'CMM', 'GLOBO AÇOS', 'EJ/CMM', 'CMM/GLOBO AÇOS'] : []);
@@ -501,7 +504,7 @@ function preencherListas() {
   if (!minhaE && obraLegada()) T.usos.forEach(u => u.empresa && emps.add(u.empresa));
   $('#listaServicos').innerHTML = [...serv].sort().map(n => `<option value="${esc(n)}">`).join('');
   $('#listaSetores').innerHTML = [...new Set([...SETORES_IMPACTO, ...M.impactos.map(i => String(i.setor || '').trim()).filter(Boolean)])].map(n => `<option value="${esc(n)}">`).join('');
-  $('#listaEmpresas').innerHTML = [...emps].sort().map(n => `<option value="${esc(n)}">`).join('');
+  $('#listaEmpresas').innerHTML = [...emps].filter(n => minhaE || !empInativa(n)).sort().map(n => `<option value="${esc(n)}">`).join('');
   $('#listaEquip').innerHTML = T.equipamentos.map(e => `<option value="${esc(e.equipamento)}">`).join('');
 }
 
@@ -4542,7 +4545,7 @@ const apEmpresas = ctx => {
     tfech: t => t.includes('FECHAMENTO') && t.includes('TELHA'), telha: t => t.includes('TELHA') && !t.includes('FECHAMENTO'), perfil: t => t.includes('PERFILA'),
     mapa: t => /JOIST|VIGA/.test(t) && !anexo.test(t), viga: t => /VIGA/.test(t) && !anexo.test(t) }[apEst.modo];
   const doCat = new Set(atvs.filter(a => (a.controle && sv.has(ganNorm(a.controle))) || sufs.has(suf(a.codigo)) || (pNome && pNome(ganNorm((a.item_desc || '') + ' ' + (a.atividade || ''))))).map(a => a.empresa));
-  return M.empresas.filter(e => base.includes(e) || doCat.has(e.nome));
+  return M.empresas.filter(e => (base.includes(e) || doCat.has(e.nome)) && !empInativa(e.nome));
 };
 const apEmpresasDe = servico => M.empresas.filter(e => e.servicos.some(s => s.nome === servico));
 
@@ -7130,7 +7133,7 @@ function bmTransfDialogo(html) {
   dlg.addEventListener('close', () => dlg.remove()); dlg.showModal(); return dlg;
 }
 function bmTransfAbrir(de) {
-  const outras = (M.empresas || []).map(e => e.nome).filter(n => n !== de);
+  const outras = (M.empresas || []).map(e => e.nome).filter(n => n !== de && !empInativa(n));
   const dlg = bmTransfDialogo(`<form method="dialog"><h2>Transferir saldo da ${esc(de)} para outra empresa</h2>
     <p class="nota">Escolha as atividades e a quantidade de cada uma (o padrão é todo o saldo: contratado − realizado no fechamento do último BM − o que já foi transferido antes). Na empresa escolhida, a <b>atividade igual</b> (mesmo código, ex.: 3.1.1-01, e mesma unidade) recebe a quantidade e o valor <b>somados</b>, no <b>preço unitário dela</b>; a atividade que ela não tem entra como <b>atividade nova</b> com o mesmo código (preço da ${esc(de)}). Na ${esc(de)}, a quantidade e o valor transferidos saem do catálogo; os BMs já fechados não mudam. Fica registrado em Descontos e aditivos das duas empresas.</p>
     <label class="rot-sel">Empresa que recebe <select data-bt-para>${outras.map(n => `<option>${esc(n)}</option>`).join('')}</select></label>
@@ -8599,7 +8602,7 @@ function abrirFormImp(linha) {
   $('#btnExcluirImp').dataset.confirmar = '';
   $('#btnExcluirImp').textContent = 'Excluir';
   const boxEmpImp = f.querySelector('#impEmpresas');
-  if (boxEmpImp) boxEmpImp.innerHTML = M.empresas.map(e => `<label class="imp-emp"><input type="checkbox" name="empresasSel" value="${esc(e.nome)}"><span>${esc(e.nome)}</span></label>`).join('');
+  if (boxEmpImp) boxEmpImp.innerHTML = M.empresas.map(e => `<label class="imp-emp"${empInativa(e.nome) ? ' hidden data-inativa' : ''}><input type="checkbox" name="empresasSel" value="${esc(e.nome)}"><span>${esc(e.nome)}</span></label>`).join('');
   f.elements.fornecedorSel.innerHTML = '<option value="">Selecione o fornecedor</option>' + fornecedoresImpacto().map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('') + '<option value="__outro">Outros…</option>';
   f.elements.fornecedorOutro.value = '';
   f.elements.servicoOutro.value = '';
@@ -8611,7 +8614,7 @@ function abrirFormImp(linha) {
       else f.elements[k].value = v ?? '';
     }
     const marcadas = impactoEmpresas(i);
-    f.querySelectorAll('input[name="empresasSel"]').forEach(c => { c.checked = marcadas.includes(c.value); });
+    f.querySelectorAll('input[name="empresasSel"]').forEach(c => { c.checked = marcadas.includes(c.value); if (c.checked) c.closest('label').hidden = false; });
     preencherServicosImpacto(f, i.servico);
     const fz = fornecedorDeSetor(i.setor);   // "Fornecedor — CMM" volta como setor + fornecedor escolhido
     if (fz.isForn) {

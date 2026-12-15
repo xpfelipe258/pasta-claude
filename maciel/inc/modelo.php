@@ -267,6 +267,11 @@ function montar_modelo()
             $oe = obra_empresa_info();
             return $oe && $oe['origem_id'] > 0 && q_global('SELECT valor FROM obra_config WHERE obra_id = ? AND chave = ?', [$oe['origem_id'], 'dados_legados'])->fetchColumn() === '1';
         })(),
+        'empresas_inativas' => (function () {   // empresas que não aparecem mais como opção para itens novos (o que já foi executado, lançado e registrado continua); obra 198: EJ
+            $v = json_decode((string)sistema_ler('empresas_inativas', ''), true);
+            if (is_array($v)) { return array_values(array_filter(array_map('strval', $v))); }
+            return sistema_ler('dados_legados', '0') === '1' ? ['EJ'] : [];
+        })(),
         'mapa_obra' => (bool)q_global('SELECT 1 FROM obra_config WHERE obra_id = ? AND chave = ?', [obra_atual_id(), 'frentes_montagem_obra'])->fetchColumn(),   // obra com mapa de peças da importação automática
         'fixadores_atividade' => (object)(json_decode((string)sistema_ler('fixadores_atividade', '{}'), true) ?: []),   // fixadores por unidade de cada atividade (baixa automática no lançamento)
         'cronograma_importado' => (function () { $d = json_decode((string)sistema_ler('cronograma_importado', ''), true); return is_array($d) && !empty($d['atividades']) ? $d : (is_array($d) ? ['rev' => (int)($d['rev'] ?? 0), 'atividades' => []] : null); })(),   // aba Cronograma (Gantt): cronograma importado e vínculos

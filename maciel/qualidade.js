@@ -227,7 +227,8 @@ function qualAcoesHtml(gestao, ro) {
   return `<div class="qual-topbar">
     ${qualSubAbasHtml()}
     <div class="qual-topbar-acoes">
-      <button class="btn" id="qualRel" title="Relatório de não conformidades (antes × depois, com fotos)">Relatório</button>
+      <button class="btn" id="qualRelGeral" title="Relatório completo: checklist (três mapas e pendências), não conformidades tratadas com antes × depois e pendentes">Relatório de qualidade geral</button>
+      <button class="btn" id="qualRel" title="Relatório de não conformidades (antes × depois, com fotos)">Relatório de não conformidades</button>
       ${gestao && !ro ? '<button class="btn primario" id="qualNova">+ Nova não conformidade</button>' : ''}
     </div>
   </div>
@@ -299,6 +300,80 @@ function qualDashboardHtml(r, porEmp) {
     </tbody></table></div><p class="nota qual-dash-nota">NCs compartilhadas aparecem em cada empresa envolvida. No total da obra, cada NC é contada uma única vez. Os status são os da NC, conforme a lista.</p></section>` : ''}
   </div>`;
 }
+// ---------------------------------------------------------------- checklist no dashboard: serviços pendentes por local × serviço
+function qualChkCarregar(forcar) {
+  const C = window.QC_CMM;
+  if (!C || QUAL.chkCarregando) return;
+  if (!forcar && C.state.data && Date.now() - (QUAL.chkEm || 0) < 60000) return;
+  if (!forcar && QUAL.chkTentou && !C.state.data) return;   // sem acesso ao checklist (empresa que não é a CMM): o bloco não aparece
+  QUAL.chkCarregando = true; QUAL.chkTentou = true;
+  Promise.resolve(C.load()).catch(() => {}).finally(() => {
+    QUAL.chkCarregando = false; QUAL.chkEm = Date.now();
+    if (C.state.data && C.state.data.ncs_abertas) { toast(`${C.state.data.ncs_abertas} não conformidade(s) aberta(s) automaticamente para itens de checklist atrasados.`); Promise.resolve(carregar()).catch(() => {}); }
+    if (abaAtual === 'qualidade' && QUAL.sub === 'dashboard') renderQualidade();
+  });
+}
+function qualChkDashHtml() {
+  const C = window.QC_CMM, d = C && C.state.data;
+  if (!C || (!d && QUAL.chkTentou && !QUAL.chkCarregando)) return '';
+  const cab = '<div class="bloco-cab"><h2>Checklist de qualidade · CMM</h2></div>';
+  if (!d) return `<section class="bloco">${cab}<p class="nota">Carregando o checklist…</p></section>`;
+  const todos = C.pendRows(true), cont = s => todos.filter(r => C.status(r) === s).length;
+  const atr = todos.filter(r => !r.auto_limites).reduce((a, r) => a + C.lateTasks(r).length, 0);
+  const ids = new Set(todos.flatMap(r => r.ncs || []).map(n => n.id)), ncs = (T.nao_conformidades || []).filter(n => ids.has(n.linha));
+  const tile = (rot, val, sub, cor) => `<div class="tile" style="--c:${cor}"><span class="rot">${rot}</span><span class="val">${nf(val, 0)}</span><span class="sub">${sub}</span></div>`;
+  return `<section class="bloco qual-chk">${cab}
+    <div class="qual-chk-cards">${tile('Locais liberados', cont('liberado'), `de ${todos.length} locais nos três mapas`, 'var(--verde)')}${tile('Em andamento', cont('andamento'), 'ao menos um item iniciado', 'var(--azul, #1e4fa8)')}${tile('Não iniciados', cont('pendente'), 'nenhum item iniciado', 'var(--vermelho)')}${tile('Itens atrasados', atr, 'término previsto vencido sem OK', atr ? 'var(--vermelho)' : 'var(--verde)')}${tile('NCs do checklist', ids.size, `${ncs.filter(qualAberta).length} aguardando a CMM · ${ncs.filter(n => n.situacao === 'concluida').length} concluídas`, ids.size ? 'var(--amarelo)' : 'var(--verde)')}</div>
+    <div class="qual-chk-acoes"><b>Serviços pendentes por local</b><span class="nota">fixação, torque e pintura · item atrasado abre não conformidade automática (a rua mostra as NCs dos seus limites)</span>
+      <label class="check"><input type="checkbox" id="qualChkTodos" ${QUAL.chkTodos ? 'checked' : ''}> mostrar todos os locais</label>
+      <button type="button" class="btn" data-qual-sub="checklist">Abrir checklist</button></div>
+    <div class="tabela-rolagem">${C.pendTable(!!QUAL.chkTodos, QUAL.chkTodos ? 0 : 40)}</div></section>`;
+}
+
+// ---------------------------------------------------------------- Relatório de qualidade geral (relatório completo)
+async function qualGeralHtml() {
+  const C = window.QC_CMM;
+  if (C) await C.ensure();
+  const chk = C && C.state.data;
+  const minha = qualMinhaEmpresa();
+  const lista = qualTodas().slice().sort((a, b) => (a.codigo || '').localeCompare(b.codigo || '', 'pt', { numeric: true }));
+  const tratadas = lista.filter(n => n.situacao === 'concluida' || qualSitTela(n) === 'respondida');
+  const pendentes = lista.filter(n => !tratadas.includes(n));
+  const r = qualResumo(lista);
+  const { ficha, tabela } = await qualBlocos(tratadas, minha, true);
+  const tabP = (await qualBlocos(pendentes, minha, false)).tabela;
+  const card = (rot, val, sub, cls) => `<div class="card ${cls}"><div class="rot">${rot}</div><div class="val">${val}</div><div class="sub">${sub}</div></div>`;
+  let chkCards = '', chkCorpo = '<p class="nota">Checklist indisponível para este usuário.</p>';
+  if (chk) {
+    const todos = C.pendRows(true), cont = s => todos.filter(x => C.status(x) === s).length;
+    const atr = todos.filter(x => !x.auto_limites).reduce((a, x) => a + C.lateTasks(x).length, 0);
+    chkCards = card('Locais liberados', nf(cont('liberado'), 0), `de ${todos.length} locais`, 'vd') + card('Locais em andamento', nf(cont('andamento'), 0), 'checklist', 'az') + card('Locais não iniciados', nf(cont('pendente'), 0), 'checklist', 'vm') + card('Itens atrasados', nf(atr, 0), 'abrem NC automática', atr ? 'vm' : 'vd');
+    chkCorpo = C.reportBody({ gantt: false, exec: false, obs: false, quebra: false, resumo: false }) + '<h3>Serviços pendentes por local × serviço</h3>' + C.pendTable(false, 0);
+  }
+  const empresas = qualEmpresas(), porEmp = empresas.map(e => ({ emp: e, ...qualResumo(lista.filter(n => qualDaEmpresa(n, e))) })).filter(p => p.total);
+  const corpo = `${QUAL_CSS}<style>.qg-quebra{break-before:page}</style><section class="emp-sec"><div class="pag">
+    <h1>Relatório de qualidade geral</h1>
+    <p class="sub-cab">${esc((D.obra && D.obra.nome) || '')} · ${minha ? 'Empresa: ' + esc(minha) : 'Todas as empresas'} · posição em ${fdA(hoje())}</p>
+    <h2>1. Resumo geral</h2>
+    <div class="cards">${card('Não conformidades', nf(r.total, 0), 'registradas', 'az')}${card('Tratadas', nf(tratadas.length, 0), `${nf(r.concl, 0)} concluídas · ${nf(r.aguardaVal, 0)} respondidas`, 'vd')}${card('Pendentes', nf(pendentes.length, 0), 'aguardando a empresa', pendentes.length ? 'vm' : 'vd')}${card('Resposta atrasada', nf(r.atras, 0), 'prazo vencido sem resposta', r.atras ? 'vm' : 'vd')}</div>
+    ${chkCards ? `<div class="cards">${chkCards}</div>` : ''}
+    ${porEmp.length > 1 ? `<h3>Não conformidades por empresa</h3><table><thead><tr><th>Empresa</th><th class="n">Total</th><th class="n">Aguardando resposta</th><th class="n">Em andamento</th><th class="n">Respondidas</th><th class="n">Concluídas</th><th class="n">Resposta atrasada</th></tr></thead><tbody>${porEmp.map(p => `<tr><td><b>${esc(p.emp)}</b></td><td class="n">${p.total}</td><td class="n">${p.aguardaResp}</td><td class="n">${p.andam}</td><td class="n">${p.aguardaVal}</td><td class="n">${p.concl}</td><td class="n">${p.atras}</td></tr>`).join('')}</tbody></table>` : ''}
+    <h2 class="qg-quebra">2. Checklist de qualidade · três mapas e serviços pendentes</h2>${chkCorpo}
+    <h2 class="qg-quebra">3. Não conformidades tratadas — ${tratadas.length}</h2>
+    ${tratadas.length ? tabela(tratadas) + '<h3>Fichas antes × depois</h3>' + tratadas.map(ficha).join('') : '<p class="nota">Nenhuma não conformidade tratada até agora.</p>'}
+    <h2 class="qg-quebra">4. Não conformidades pendentes — ${pendentes.length}</h2>
+    ${pendentes.length ? tabP(pendentes) : '<p class="nota">Nenhuma não conformidade pendente.</p>'}
+    <div class="nc-assinaturas"><div class="nc-assinatura">Responsável da empresa${minha ? ' — ' + esc(minha) : ''}<br><span class="nota">Nome, assinatura e data</span></div><div class="nc-assinatura">Qualidade / Administração da obra<br><span class="nota">Nome, assinatura e data</span></div></div>
+  </div></section>`;
+  return tplDocumento({ titulo: 'Relatório de qualidade geral', subtitulo: `${(D.obra && D.obra.nome) || ''} — ${minha || 'todas as empresas'}`, meta: 'Checklist (três mapas e pendências), não conformidades tratadas com antes × depois e pendentes', corpo, empresa: minha || '', publico: 'cliente' });
+}
+async function qualGeralGerar(btn) {
+  const rot = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = 'Montando…'; }
+  try { await Promise.resolve(carregar()).catch(() => {}); reAbrirPrevia(await qualGeralHtml(), `Qualidade-geral-${hoje()}.html`, 'Relatório de qualidade geral'); }
+  catch (e) { console.error(e); toast('Não foi possível gerar o relatório: ' + (e.message || e), true); }
+  finally { if (btn) { btn.disabled = false; btn.textContent = rot; } }
+}
 function renderQualidade() {
   const corpo = $('#qualCorpo');
   if (!corpo) return;
@@ -312,7 +387,8 @@ function renderQualidade() {
   const porEmp = empresas.map(e => ({ emp: e, ...qualResumo(todas.filter(n => qualDaEmpresa(n, e))) }));
   const topo = qualAcoesHtml(gestao, ro) + qualEmpresaNavHtml(todas, porEmp);
   if (QUAL.sub === 'dashboard') {
-    corpo.innerHTML = topo + qualDashboardHtml(r, porEmp) + qualAlertaHtml();
+    corpo.innerHTML = topo + qualDashboardHtml(r, porEmp) + qualChkDashHtml() + qualAlertaHtml();
+    qualChkCarregar();
     return;
   }
   corpo.innerHTML = `
@@ -454,7 +530,7 @@ function qualAbrir(id) {
     ${n && n.devolucao && qualAberta(n) ? `<div class="qual-devol grande">↩ ${esc(n.devolucao)}</div>` : ''}
     <fieldset class="qual-sec antes"><legend>ANTES — não conformidade encontrada</legend>
       <div class="qual-grade">
-        <fieldset class="qual-larga qual-emps"><legend>Empresa(s) responsável(is) <span class="nota">— marque uma ou mais; cada empresa responde a sua parte</span></legend>${empresas.map(e => `<label class="check"><input type="checkbox" name="empresas" value="${esc(e)}" ${empSel.includes(e) ? 'checked' : ''} ${perm.editar && (!n || qualAberta(n)) ? '' : 'disabled'}> ${esc(e)}</label>`).join(' ')}</fieldset>
+        <fieldset class="qual-larga qual-emps"><legend>Empresa(s) responsável(is) <span class="nota">— marque uma ou mais; cada empresa responde a sua parte</span></legend>${empresas.filter(e => !(typeof empInativa === 'function' && empInativa(e)) || empSel.includes(e)).map(e => `<label class="check"><input type="checkbox" name="empresas" value="${esc(e)}" ${empSel.includes(e) ? 'checked' : ''} ${perm.editar && (!n || qualAberta(n)) ? '' : 'disabled'}> ${esc(e)}</label>`).join(' ')}</fieldset>
         <label>Data do registro<input type="date" name="data" value="${v('data', hoje())}" ${ed} required></label>
         <label class="qual-larga">Não conformidade (resumo)<input name="titulo" maxlength="255" value="${v('titulo')}" placeholder="Ex.: Solda sem acabamento na viga VC-12" required ${ed}></label>
         <label class="qual-larga">Descrição detalhada<textarea name="descricao" rows="3" placeholder="O que foi encontrado, em que condição, requisito não atendido…" ${ed}>${v('descricao')}</textarea></label>
@@ -607,17 +683,8 @@ const QUAL_CSS = `<style>
 .nc-vazio{color:#667085;font-style:italic;font-size:11.5px}
 .nc-assinaturas{display:grid;grid-template-columns:1fr 1fr;gap:42px;margin-top:46px}.nc-assinatura{border-top:1px solid #111;text-align:center;padding-top:6px;font-size:11px}
 </style>`;
-async function qualHtml(f) {
-  const empresaUnica = f.emp || qualMinhaEmpresa();
-  const situacoes = Array.isArray(f.sit) ? f.sit : (f.sit ? [f.sit] : []);
-  let lista = qualTodas().filter(n => (!empresaUnica || qualDaEmpresa(n, empresaUnica)) && (!situacoes.length || situacoes.some(sit => qualPassaSit(n, sit))) && (!f.ini || (n.data || '') >= f.ini) && (!f.fim || (n.data || '') <= f.fim));
-  if (f.id) lista = qualTodas().filter(n => n.linha === f.id);
-  if (f.ids) lista = qualTodas().filter(n => f.ids.includes(n.linha));   // só as não conformidades marcadas na lista
-  lista.sort((a, b) => (a.codigo || '').localeCompare(b.codigo || '', 'pt', { numeric: true }));   // sempre na ordem dos códigos (o geral não separa por empresa: vai para o cliente)
-  const rotulo = n => empresaUnica || qualEmpTxt(n);   // relatório de uma empresa: só ela; geral: a NC com mais de uma empresa sai UMA vez, com a informação das duas
-  const r = qualResumo(lista), emps = [...new Set(lista.map(rotulo))];
-  const card = (rot, val, sub, cls) => `<div class="card ${cls}"><div class="rot">${rot}</div><div class="val">${val}</div><div class="sub">${sub}</div></div>`;
-  const comFotos = f.fotos !== false;
+// Fichas antes × depois e tabela resumo das NCs (Relatório de não conformidades e Relatório de qualidade geral)
+async function qualBlocos(lista, empresaUnica, comFotos) {
   let uris = new Map(), motivos = new Map();
   if (comFotos) {
     const ids = [...new Set(lista.flatMap(n => qualFotosDe(n.linha)).map(ft => ft.linha))];
@@ -651,6 +718,20 @@ async function qualHtml(f) {
       </div></div>`; };
   const tabela = l => `<table><thead><tr><th>Código</th><th>Registrada</th><th>Não conformidade</th><th>Local</th><th>Gravidade</th><th>Situação</th><th>Prazo p/ responder</th><th>Respondida</th><th>O que foi feito e corrigido</th></tr></thead><tbody>${l.map(n =>
     `<tr><td><b>${esc(n.codigo || '')}</b></td><td>${fdA(n.data)}</td><td>${esc(n.titulo || '')}</td><td>${esc(n.local || '')}</td><td>${selo(QUAL_GRAV[n.gravidade] || n.gravidade, QUAL_COR_GRAV[n.gravidade] || 'amarelo')}</td><td>${qualSeloSit(n)}</td><td>${n.prazo ? fdA(n.prazo) : '—'}${qualAtrasada(n) ? ' ' + selo('ATRASADA', 'vermelho') : ''}</td><td>${(empresaUnica ? [empresaUnica] : qualEmps(n)).map(e => { const r = qualRespDe(n, e), mu = !empresaUnica && qualMulti(n); return `<div>${mu ? `<b>${esc(e)}:</b> ` : ''}${r.respondida_em ? fdA(String(r.respondida_em).slice(0, 10)) + (qualRespAtraso(n, r) ? ' ' + selo('COM ATRASO', 'vermelho') : '') : '—'}</div>`; }).join('')}</td><td>${(empresaUnica ? [empresaUnica] : qualEmps(n)).map(e => { const r = qualRespDe(n, e), mu = !empresaUnica && qualMulti(n); return `<div>${mu ? `<b>${esc(e)}:</b> ` : ''}${r.acao ? `<span class="nc-txt">${esc(r.acao)}</span>${r.respondida_por ? ` <span class="nota">${esc(r.respondida_por)}</span>` : ''}` : '<span class="nota">sem resposta</span>'}</div>`; }).join('')}</td></tr>`).join('')}</tbody></table>`;
+  return { ficha, tabela, selo };
+}
+async function qualHtml(f) {
+  const empresaUnica = f.emp || qualMinhaEmpresa();
+  const situacoes = Array.isArray(f.sit) ? f.sit : (f.sit ? [f.sit] : []);
+  let lista = qualTodas().filter(n => (!empresaUnica || qualDaEmpresa(n, empresaUnica)) && (!situacoes.length || situacoes.some(sit => qualPassaSit(n, sit))) && (!f.ini || (n.data || '') >= f.ini) && (!f.fim || (n.data || '') <= f.fim));
+  if (f.id) lista = qualTodas().filter(n => n.linha === f.id);
+  if (f.ids) lista = qualTodas().filter(n => f.ids.includes(n.linha));   // só as não conformidades marcadas na lista
+  lista.sort((a, b) => (a.codigo || '').localeCompare(b.codigo || '', 'pt', { numeric: true }));   // sempre na ordem dos códigos (o geral não separa por empresa: vai para o cliente)
+  const rotulo = n => empresaUnica || qualEmpTxt(n);   // relatório de uma empresa: só ela; geral: a NC com mais de uma empresa sai UMA vez, com a informação das duas
+  const r = qualResumo(lista), emps = [...new Set(lista.map(rotulo))];
+  const card = (rot, val, sub, cls) => `<div class="card ${cls}"><div class="rot">${rot}</div><div class="val">${val}</div><div class="sub">${sub}</div></div>`;
+  const comFotos = f.fotos !== false;
+  const { ficha, tabela, selo } = await qualBlocos(lista, empresaUnica, comFotos);
   const sitNome = k => k === 'pendente' ? 'pendentes' : k === 'atrasada' ? 'resposta atrasada' : (QUAL_SIT[k] || k).toLowerCase();
   const filtroTxt = f.ids ? [empresaUnica ? `Empresa: ${empresaUnica}` : '', `${lista.length} não conformidade(s) selecionada(s)`].filter(Boolean).join(' · ') : [empresaUnica ? `Empresa: ${empresaUnica}` : 'Todas as empresas', situacoes.map(sitNome).join(', '), f.ini ? `de ${fdA(f.ini)}` : '', f.fim ? `até ${fdA(f.fim)}` : ''].filter(Boolean).join(' · ');
   const individual = !!f.id, n0 = individual ? lista[0] : null;
@@ -681,11 +762,12 @@ document.addEventListener('keydown', ev => {
   }
 });
 document.addEventListener('click', ev => {
-  const t = ev.target.closest && ev.target.closest('#qualNova, #qualRel, #qualRelSel, #qualSelLimpar, #qualFechar, #qualExcluir, #qualRelFechar, [data-qual-rel-cancelar], #qualResponder, #qualSalvarResp, [data-qual-resp-enviar], [data-qual-resp-salvar], #qualValidar, #qualDevolver, #qualReabrir, [data-qual-sub], [data-qual-status], [data-qual-emp], [data-qual-abrir], [data-qual-rnc], [data-qual-fdel], [data-qual-pdel]');
+  const t = ev.target.closest && ev.target.closest('#qualNova, #qualRel, #qualRelGeral, #qualRelSel, #qualSelLimpar, #qualFechar, #qualExcluir, #qualRelFechar, [data-qual-rel-cancelar], #qualResponder, #qualSalvarResp, [data-qual-resp-enviar], [data-qual-resp-salvar], #qualValidar, #qualDevolver, #qualReabrir, [data-qual-sub], [data-qual-status], [data-qual-emp], [data-qual-abrir], [data-qual-rnc], [data-qual-fdel], [data-qual-pdel]');
   if (!t) return;
   const d = document.getElementById('dlgNC');
   if (t.id === 'qualNova') qualAbrir(null);
   else if (t.id === 'qualRel') qualRelAbrir();
+  else if (t.id === 'qualRelGeral') qualGeralGerar(t);
   else if (t.id === 'qualRelSel') { if (QUAL.sel.size) qualGerar({ ids: [...QUAL.sel], emp: qualMinhaEmpresa(), fotos: !QUAL.selSemFotos }, t); }
   else if (t.id === 'qualSelLimpar') { QUAL.sel.clear(); document.querySelectorAll('#tabQual [data-qual-sel]').forEach(c => { c.checked = false; }); qualSelBarra(); }
   else if (t.id === 'qualFechar') { QUAL.fotosPend.forEach(p => URL.revokeObjectURL(p.url)); QUAL.fotosPend = []; d.close(); }
@@ -734,6 +816,7 @@ document.addEventListener('change', ev => {
   if (t.dataset && t.dataset.qualSel) { t.checked ? QUAL.sel.add(+t.dataset.qualSel) : QUAL.sel.delete(+t.dataset.qualSel); qualSelBarra(); }
   else if (t.id === 'qualSelTodos') { qualFiltradas().forEach(n => { t.checked ? QUAL.sel.add(n.linha) : QUAL.sel.delete(n.linha); }); document.querySelectorAll('#tabQual [data-qual-sel]').forEach(c => { c.checked = QUAL.sel.has(+c.dataset.qualSel); }); qualSelBarra(); }
   else if (t.id === 'qualSelFotos') QUAL.selSemFotos = !t.checked;
+  else if (t.id === 'qualChkTodos') { QUAL.chkTodos = t.checked; renderQualidade(); }
   else if (t.dataset && t.dataset.qualSit) qualMudarSituacao(+t.dataset.qualSit, t.value);
   else if (t.id === 'qualSit') { QUAL.sit = t.value; renderQualidade(); }
   else if (t.id === 'qualGrav') { QUAL.grav = t.value; renderQualidade(); }
