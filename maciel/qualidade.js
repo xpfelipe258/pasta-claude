@@ -3,7 +3,7 @@
 // QUALIDADE — não conformidades (NC) com resposta da empresa e validação do administrador.
 //   1. A GESTÃO registra: empresa responsável, local, descrição, gravidade, fotos "antes" e o PRAZO PARA RESPONDER.
 //   2. A EMPRESA responde na própria NC (texto e, quando disponíveis, fotos "depois") dentro do prazo; a NC chega como alerta na aba dela.
-//   3. A NC fica RESPONDIDA (linha amarela). A GERENCIADORA analisa: APROVA (CONCLUÍDA, com ressalva opcional) ou REPROVA (volta para a empresa, com a ressalva).
+//   3. A NC fica RESPONDIDA (linha azul, aguardando a aprovação). A GERENCIADORA analisa: APROVA (CONCLUÍDA, com ressalva opcional) ou REPROVA (volta para a empresa, com a ressalva).
 // Cada empresa só vê as próprias NCs. Relatórios mostram ANTES × DEPOIS. Gravação: rota `qualidade` (api.php) e fotos em nc_foto.php.
 // ------------------------------------------------------------------------------------------------
 
@@ -12,7 +12,7 @@ const QUAL_FOTO = 'nc_foto.php';
 const QUAL_SIT = { aberta: 'Aguardando resposta', andamento: 'Em andamento', respondida: 'RESPONDIDA', concluida: 'Concluída' };
 const QUAL_SIT_MANUAL = ['aberta', 'andamento', 'concluida'];   // o administrador escolhe qualquer uma destas na hora; "RESPONDIDA" só nasce quando a empresa responde e a gerenciadora aprova ou reprova
 const QUAL_GRAV = { baixa: 'Baixa', media: 'Média', alta: 'Alta', critica: 'Crítica' };
-const QUAL_COR_SIT = { aberta: 'vermelho', andamento: 'azul', respondida: 'amarelo', concluida: 'verde' };
+const QUAL_COR_SIT = { aberta: 'vermelho', andamento: 'azul', respondida: 'azul', concluida: 'verde' };
 const QUAL_COR_GRAV = { baixa: 'verde', media: 'amarelo', alta: 'vermelho', critica: 'vermelho' };
 
 const qualSomenteLeitura = () => document.body.classList.contains('somente-leitura');
@@ -269,7 +269,7 @@ function qualDashboardHtml(r, porEmp) {
   const estados = [
     { sit: 'aberta', nome: QUAL_SIT.aberta, n: r.aguardaResp, cor: 'var(--vermelho)' },
     { sit: 'andamento', nome: QUAL_SIT.andamento, n: r.andam, cor: 'var(--azul, #1e4fa8)' },
-    { sit: 'respondida', nome: QUAL_SIT.respondida, n: r.aguardaVal, cor: 'var(--amarelo)' },
+    { sit: 'respondida', nome: QUAL_SIT.respondida, n: r.aguardaVal, cor: 'var(--azul)' },
     { sit: 'concluida', nome: 'Concluídas', n: r.concl, cor: 'var(--verde)' },
     ...(outras ? [{ sit: 'outras', nome: 'Outras situações', n: outras, cor: 'var(--fg3)' }] : []),
   ];
@@ -678,10 +678,11 @@ const QUAL_CSS = `<style>
 .nc-ficha h3{margin:0 0 8px;font-size:15px}.nc-meta{display:grid;grid-template-columns:repeat(4,1fr);gap:6px 14px;margin:0 0 10px;font-size:11.5px}
 .nc-meta b{display:block;font-size:9.5px;color:#667085;text-transform:uppercase;letter-spacing:.04em;font-weight:700}
 .nc-ad{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
-.nc-lado{border:2px solid #98a2b3;border-radius:6px;padding:8px 10px;background:#fcfcfd}.nc-lado.antes{border-color:#b42318}.nc-lado.depois{border-color:#067647}
+.nc-lado{border:3px solid #98a2b3;border-radius:6px;padding:8px 10px;background:#fcfcfd}.nc-lado.antes{border-color:#b42318;background:#fffbfa}.nc-lado.depois{border-color:#067647;background:#f6fef9}
+.nc-resp-emp{border:2px dashed #98a2b3;border-radius:5px;padding:6px 8px;margin:6px 0;background:#fff}.nc-resp-emp.ok{border:2px solid #067647;background:#ecfdf3}
 .nc-lado h4{margin:0 0 6px;font-size:11px;letter-spacing:.06em;text-transform:uppercase}.nc-lado.antes h4{color:#b42318}.nc-lado.depois h4{color:#067647}
 .nc-txt{white-space:pre-wrap;margin:2px 0 8px;font-size:12px}.nc-rot{font-size:10px;color:#667085;text-transform:uppercase;font-weight:700;margin:6px 0 2px}
-.nc-fotos{display:grid;grid-template-columns:1fr;gap:8px;margin-top:6px}.nc-fotos figure{margin:0;border:1px solid #1f3a5f;border-radius:5px;padding:4px;background:#fff;break-inside:avoid}
+.nc-fotos{display:grid;grid-template-columns:1fr;gap:8px;margin-top:6px}.nc-fotos figure{margin:0;border:1px solid #1f3a5f;border-radius:5px;padding:4px;background:#fff;break-inside:avoid}.nc-fotos.antes figure{border:2px solid #b42318}.nc-fotos.depois figure{border:2px solid #067647}
 .nc-fotos .nc-quadro{border:1px solid #cbd5e1;background:#f1f5f9;display:flex;align-items:center;justify-content:center;min-height:90px;padding:2px}
 .nc-fotos img{max-width:100%;max-height:230px;width:auto;height:auto;display:block}.nc-fotos figcaption{font-size:10.5px;margin-top:4px}
 .nc-vazio{color:#667085;font-style:italic;font-size:11.5px}
@@ -701,7 +702,7 @@ async function qualBlocos(lista, empresaUnica, comFotos) {
   const fotosHtml = (n, tipo, emp) => {
     const fts = qualFotosDe(n.linha, tipo, emp);
     if (!fts.length) return `<div class="nc-vazio">${tipo === 'antes' ? 'Sem foto do registro.' : 'Sem foto da correção.'}</div>`;
-    return `<div class="nc-fotos">${fts.map((ft, i) => `<figure><div class="nc-quadro">${uris.get(ft.linha) ? `<img src="${uris.get(ft.linha)}" alt="Foto ${i + 1}">` : `<span class="nota">${/não encontrada/.test(motivos.get(ft.linha) || '') ? 'arquivo da foto não encontrado no servidor' : 'foto não carregou — gere o relatório de novo'}</span>`}</div><figcaption><b>Foto ${i + 1} de ${fts.length}</b>${ft.legenda ? ' — ' + esc(ft.legenda) : ''}</figcaption></figure>`).join('')}</div>`;
+    return `<div class="nc-fotos ${tipo}">${fts.map((ft, i) => `<figure><div class="nc-quadro">${uris.get(ft.linha) ? `<img src="${uris.get(ft.linha)}" alt="Foto ${i + 1}">` : `<span class="nota">${/não encontrada/.test(motivos.get(ft.linha) || '') ? 'arquivo da foto não encontrado no servidor' : 'foto não carregou — gere o relatório de novo'}</span>`}</div><figcaption><b>Foto ${i + 1} de ${fts.length}</b>${ft.legenda ? ' — ' + esc(ft.legenda) : ''}</figcaption></figure>`).join('')}</div>`;
   };
   const ficha = n => { const ec = empresaUnica ? [empresaUnica] : qualEmps(n); return `<div class="nc-ficha"><h3>${esc(n.codigo || '')} — ${esc(n.titulo || '')}</h3>
       <div class="nc-meta">${meta(ec.length > 1 ? 'Empresas responsáveis' : 'Empresa responsável', esc(ec.join(' + ')))}${meta('Registrada em', fdA(n.data))}${meta('Local', esc(n.local || '—'))}${meta('Contato', esc(n.responsavel || '—'))}
@@ -713,7 +714,7 @@ async function qualBlocos(lista, empresaUnica, comFotos) {
           ${comFotos ? fotosHtml(n, 'antes') : ''}</div>
         <div class="nc-lado depois"><h4>Depois — resposta${ec.length > 1 ? 's das empresas' : ' da empresa'}</h4>
           ${ec.map(e => { const r = qualRespDe(n, e), pend = qualPendenteEmp(n, e);
-            return `<div class="nc-resp-emp">${ec.length > 1 ? `<div class="nc-rot">Empresa</div><div class="nc-txt"><b>${esc(e)}</b></div>` : ''}
+            return `<div class="nc-resp-emp${r.acao ? ' ok' : ''}">${ec.length > 1 ? `<div class="nc-rot">Empresa</div><div class="nc-txt"><b>${esc(e)}</b></div>` : ''}
           ${r.acao ? `<div class="nc-rot">Descrição do que foi feito e corrigido</div><div class="nc-txt">${esc(r.acao)}</div>` : `<div class="nc-vazio">${pend ? 'Aguardando a resposta' + (ec.length > 1 ? ' de ' + esc(e) : ' da empresa') + (n.prazo ? ' até ' + fdA(n.prazo) : '') + '.' : 'Sem resposta registrada.'}</div>`}
           ${r.respondida_em ? `<div class="nc-rot">Respondida</div><div class="nc-txt">${esc(r.respondida_por || '—')} em ${fdA(String(r.respondida_em).slice(0, 10))}${qualRespAtraso(n, r) ? ' — <b>fora do prazo</b>' : ' — dentro do prazo'}</div>` : ''}
           ${comFotos ? fotosHtml(n, 'depois', e) : ''}

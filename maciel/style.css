@@ -1644,7 +1644,7 @@ tr.tf-limite { display: none !important; }
 
 .qual-alerta { border: 2px solid #b42318; background: #fef3f2; color: #7a271a; border-radius: 10px; padding: 12px 16px; margin: 0 0 14px; }
 .qual-alerta.ok { border-color: #067647; background: #ecfdf3; color: #05603a; }
-.qual-alerta.val { border-color: #b54708; background: #fffaeb; color: #7a2e0e; }
+.qual-alerta.val { border-color: #2563eb; background: #eff4ff; color: #1e3a8a; }   /* respostas aguardando aprovação = azul */
 .qual-alerta ul { margin: 8px 0 0; padding-left: 0; list-style: none; display: grid; gap: 6px; }
 .qual-alerta li { font-size: 13px; }
 .qual-resp { margin-right: 6px; }
@@ -2143,10 +2143,10 @@ dialog.bm-transf-dlg .tiles { margin: 10px 0; }
 .rdo-envios-ant { margin-top: 2px; font-size: .78rem; color: var(--muted, #667085); }
 .rdo-envios-ant summary { cursor: pointer; }
 .rdo-envios li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* Qualidade: NC respondida pela empresa = linha amarela até a gerenciadora aprovar ou reprovar */
-#tabQual tr.qual-linha-resp td { background: #fff7d6; }
-#tabQual tr.qual-linha-resp td:first-child { box-shadow: inset 4px 0 0 #d4a106; }
-:root[data-theme="dark"] #tabQual tr.qual-linha-resp td, :root[data-theme="space"] #tabQual tr.qual-linha-resp td, :root[data-theme="grafite"] #tabQual tr.qual-linha-resp td { background: rgba(234, 179, 8, .18); }
+/* Qualidade: NC respondida pela empresa = linha AZUL até a gerenciadora aprovar ou reprovar */
+#tabQual tr.qual-linha-resp td { background: #e8f0fe; }
+#tabQual tr.qual-linha-resp td:first-child { box-shadow: inset 4px 0 0 #2563eb; }
+:root[data-theme="dark"] #tabQual tr.qual-linha-resp td, :root[data-theme="space"] #tabQual tr.qual-linha-resp td, :root[data-theme="grafite"] #tabQual tr.qual-linha-resp td { background: rgba(59, 130, 246, .2); }
 .qual-ressalva { border: 1px solid #d4a106; background: #fff7d6; color: #6b4f00; border-radius: 6px; padding: 8px 10px; margin: 6px 0; font-size: 13px; }
 .qual-analise { border-color: #d4a106; }
 
