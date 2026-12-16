@@ -7,7 +7,8 @@
 // Cada empresa só vê as próprias NCs. Relatórios mostram ANTES × DEPOIS. Gravação: rota `qualidade` (api.php) e fotos em nc_foto.php.
 // ------------------------------------------------------------------------------------------------
 
-const QUAL = { sub: 'dashboard', emp: '', sit: '', grav: '', busca: '', fotosPend: [], sel: new Set() };   // sel = não conformidades marcadas para o relatório dos selecionados
+const QUAL_URL = new URLSearchParams(location.search);   // link do Meu Dashboard: ?aba=qualidade&sub=nc&sit=atrasada abre a sub-aba e o filtro
+const QUAL = { sub: ['dashboard', 'nc', 'checklist'].includes(QUAL_URL.get('sub')) ? QUAL_URL.get('sub') : 'dashboard', emp: '', sit: /^[a-z]{3,12}$/.test(QUAL_URL.get('sit') || '') ? QUAL_URL.get('sit') : '', grav: '', busca: '', fotosPend: [], sel: new Set() };   // sel = não conformidades marcadas para o relatório dos selecionados
 const QUAL_FOTO = 'nc_foto.php';
 const QUAL_SIT = { aberta: 'Aguardando resposta', andamento: 'Em andamento', respondida: 'RESPONDIDA', concluida: 'Concluída' };
 const QUAL_SIT_MANUAL = ['aberta', 'andamento', 'concluida'];   // o administrador escolhe qualquer uma destas na hora; "RESPONDIDA" só nasce quando a empresa responde e a gerenciadora aprova ou reprova
