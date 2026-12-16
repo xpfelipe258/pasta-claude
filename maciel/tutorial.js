@@ -48,6 +48,7 @@ const TUT_TOPICOS = [
   { id: 'glossario', mod: 'ini', aba: 'tutorial', titulo: 'Palavras usadas no sistema (glossário)', novo: '2026-11-17',
     resumo: 'O significado, em linguagem simples, das palavras que aparecem nas telas.',
     termos: [
+      ['Cadastro inicial pela inspeção', 'Nome e empresa salvos para reutilizar o colaborador nos próximos lançamentos, enquanto a ficha aguarda a complementação de dados e documentos.'],
       ['Responsável da ocorrência', 'Empresa e colaborador vinculados a cada desvio ou não conformidade da inspeção, independentemente da empresa do cabeçalho.'],
       ['Planejamento de custos por atividade', 'Orçamento da equipe e dos equipamentos de uma atividade do catálogo, por período e dedicação. Compara recursos apontados e avanço lançado, sem gerar pagamentos.'],
       ['Receita prevista da meta', 'Quantidade que será executada × valor unitário do contrato da executora, distribuído pelos pesos do item do catálogo. É uma previsão bruta.'],
@@ -252,6 +253,7 @@ const TUT_TOPICOS = [
     quem: 'Técnico de segurança (SESMT) e engenharia', quando: 'Todo dia, antes de liberar as frentes de içamento e montagem.',
     resumo: 'O técnico marca cada item da inspeção como OK, não conforme ou não se aplica, anexa as fotos e o relatório técnico de SST e liberação das frentes sai pronto.',
     passos: [
+      { t: 'Na lista Colaborador responsável da inspeção, escolha Adicionar novo colaborador. Informe somente o nome e a empresa e clique em Salvar e selecionar. O cadastro fica guardado em Colaboradores para os próximos lançamentos; documentos e demais dados são complementados depois. Se o mesmo nome já existir na empresa, o sistema seleciona o cadastro existente.', novo: '2026-12-16', alvo: '[data-p$=colaborador_id]' },
       { t: 'Ao adicionar Desvio ou Não conformidade, selecione a empresa responsável (Rótula, CMM Construtora ou Globo Aços) e depois o colaborador dessa empresa. Esses campos também aparecem nos itens não conformes do checklist. Cada ocorrência usa a sua atribuição, independentemente da empresa do cabeçalho. Para trocar a empresa, selecione novamente o colaborador. O relatório mostra os dois. Registros anteriores mantêm seu histórico.', novo: '2026-12-16', alvo: '[data-i=add-reg]' },
       { t: 'Na lista e na barra da inspeção há "Enviar ao Redmine": envia o relatório daquela inspeção. A engrenagem ⚙ configura o envio automático (destino salvo, um clique) ou define o envio só desta vez.', novo: '2026-12-04' },
       { t: 'Abra SESMT GERAL › Ocorrências e clique na sub-aba "Inspeção de frentes". Depois clique em "+ Nova inspeção".' },

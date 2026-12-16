@@ -62,3 +62,32 @@ function insp_validar_atribuicoes(array &$d, array $antes)
     foreach ($d['registros'] as &$r) $r = insp_atribuicao_validar($r, isset($legacy['r-'.$r['uid']]));
     unset($r);
 }
+
+/** Cadastro inicial persistente: somente nome e empresa, sem inventar dados/documentos. */
+function insp_colaborador_criar($nome, $empresa, array $u)
+{
+    if (!sesmt_pode_editar($u)) throw new InvalidArgumentException('Seu perfil é somente consulta.');
+    if (!is_string($nome) || !is_string($empresa)) throw new InvalidArgumentException('Informe o nome e a empresa do colaborador.');
+    $nome = trim(preg_replace('/\s+/u', ' ', $nome));
+    if (mb_strlen($nome, 'UTF-8') < 2 || mb_strlen($nome, 'UTF-8') > 255 || preg_match('/[\x00-\x1F\x7F]/u', $nome)) throw new InvalidArgumentException('Informe um nome válido de 2 a 255 caracteres.');
+    $grupo = insp_empresa_grupo($empresa);$op = null;
+    foreach (insp_empresas_responsaveis() as $e) if ($grupo !== '' && $e['grupo'] === $grupo) {$op=$e;break;}
+    if (!$op) throw new InvalidArgumentException('Selecione uma empresa disponível para o seu acesso.');
+    $key = 'inspcol:'.sesmt_obra_id().':'.substr(hash('sha256',$grupo.'|'.mb_strtolower($nome,'UTF-8')),0,42);
+    $mysql = sesmt_driver() === 'mysql';$locked=false;
+    try {
+        if ($mysql) {$locked=(int)q_global('SELECT GET_LOCK(?, 5)',[$key])->fetchColumn()===1;if(!$locked)throw new InvalidArgumentException('Cadastro em processamento. Tente novamente.');}
+        foreach(q_global('SELECT id,nome,empresa,status,funcao FROM sesmt_colaboradores WHERE obra_id = ?',[sesmt_obra_id()])->fetchAll() as $c){
+            $n=trim(preg_replace('/\s+/u',' ',(string)$c['nome']));
+            if(insp_empresa_grupo($c['empresa'])!==$grupo || mb_strtolower($n,'UTF-8')!==mb_strtolower($nome,'UTF-8'))continue;
+            if(($c['status']??'')==='Demitido')throw new InvalidArgumentException('Este colaborador já tem cadastro desligado nessa empresa. Revise a ficha em Colaboradores.');
+            return ['id'=>(int)$c['id'],'nome'=>(string)$c['nome'],'empresa'=>$op['valor'],'funcao'=>(string)($c['funcao']??''),'existente'=>true];
+        }
+        $agora=sesmt_agora();
+        q_global('INSERT INTO sesmt_colaboradores (obra_id,criado_em,atualizado_em,empresa,status,nome,obs) VALUES (?,?,?,?,?,?,?)',
+            [sesmt_obra_id(),$agora,$agora,$op['valor'],'Contratado',$nome,'Cadastro inicial pela inspeção de frentes: nome e empresa informados. Complementar os dados e os documentos na ficha do colaborador.']);
+        $id=(int)bd()->lastInsertId();
+        registrar_global('sesmt_criar',['cadastro'=>'colaboradores','id'=>$id,'obra'=>sesmt_obra_id(),'cadastro_inicial'=>true,'origem'=>'inspecao_frentes']);
+        return ['id'=>$id,'nome'=>$nome,'empresa'=>$op['valor'],'funcao'=>'','existente'=>false];
+    } finally {if($locked)q_global('SELECT RELEASE_LOCK(?)',[$key]);}
+}

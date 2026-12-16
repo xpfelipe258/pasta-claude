@@ -94,7 +94,7 @@ try {
             'ncs' => insp_ncs_info(json_decode((string)$r['dados'], true) ?: [])]);
     }
     if ($acao === 'apoio') {
-        insp_resp(200, ['ok' => true, 'catalogo' => insp_catalogo(), 'nrs' => insp_nrs(), 'escopo' => sesmt_escopo_empresa(), 'capa' => insp_capa(), 'obra_logo' => insp_obra_logo(), 'responsaveis' => insp_responsaveis(), 'padrao' => insp_padrao(),
+        insp_resp(200, ['ok' => true, 'catalogo' => insp_catalogo(), 'nrs' => insp_nrs(), 'escopo' => sesmt_escopo_empresa(), 'obra_id' => $obraId, 'capa' => insp_capa(), 'obra_logo' => insp_obra_logo(), 'responsaveis' => insp_responsaveis(), 'padrao' => insp_padrao(),
             'pode_editar' => $podeEditar, 'pode_catalogo' => $podeEditar && sesmt_escopo_empresa() === '', 'usuario' => (string)($u['nome'] ?? '')] + insp_apoio());
     }
 
@@ -108,6 +108,13 @@ try {
     $quem = (string)($u['nome'] ?? '');
     $agora = sesmt_agora();
 
+    if ($acao === 'colaborador_criar') {
+        $c = json_decode((string)file_get_contents('php://input'), true);
+        if (!is_array($c)) insp_resp(400, ['erro'=>'Dados inválidos.']);
+        if ((int)($c['obra_id'] ?? 0) !== $obraId) insp_resp(409, ['erro'=>'A obra da sessão mudou. Reabra a inspeção na obra correta.']);
+        $novo = insp_colaborador_criar($c['nome'] ?? null, $c['empresa'] ?? null, $u);
+        insp_resp(200, ['ok'=>true, 'colaborador'=>$novo]);
+    }
     if ($acao === 'salvar') {
         $c = json_decode((string)file_get_contents('php://input'), true);
         if (!is_array($c)) {

@@ -396,8 +396,32 @@
     const grupo = empresaGrupo(v.empresa), pessoas = (ST.apoio.colaboradores||[]).filter(c=>grupo && empresaGrupo(c.empresa)===grupo);
     const legado = !v.empresa && !v.colaborador_id && !!(ST.ncs[chave] || ST.desvios[chave]);
     return '<label>Empresa responsável *<select data-p="'+path+'.empresa"'+ro()+'><option value="">Selecione a empresa</option>'+empresas.map(e=>'<option value="'+esc(e.valor)+'"'+(e.grupo===grupo?' selected':'')+'>'+esc(e.nome)+'</option>').join('')+'</select></label>'+
-      '<label>Colaborador responsável *<select data-p="'+path+'.colaborador_id"'+ro()+(!grupo?' disabled':'')+'><option value="">'+(grupo?'Selecione o colaborador':'Selecione primeiro a empresa')+'</option>'+pessoas.map(c=>'<option value="'+c.id+'"'+(+v.colaborador_id===+c.id?' selected':'')+'>'+esc(c.nome)+(c.funcao?' · '+esc(c.funcao):'')+'</option>').join('')+'</select></label>'+
-      (legado?'<p class="nota full">Registro anterior: '+esc(v.responsavel||'responsável não informado')+'. Para alterar a atribuição, selecione empresa e colaborador.</p>':grupo&&!pessoas.length?'<p class="nota full">Nenhum colaborador ativo desta empresa. Inclua o nome e a empresa em SESMT › Colaboradores antes de vincular.</p>':'');
+      '<label>Colaborador responsável *<select data-p="'+path+'.colaborador_id"'+ro()+(!grupo?' disabled':'')+'><option value="">'+(grupo?'Selecione o colaborador':'Selecione primeiro a empresa')+'</option>'+pessoas.map(c=>'<option value="'+c.id+'"'+(+v.colaborador_id===+c.id?' selected':'')+'>'+esc(c.nome)+(c.funcao?' · '+esc(c.funcao):'')+'</option>').join('')+(podeEditar()?'<option value="__novo">＋ Adicionar novo colaborador…</option>':'')+'</select></label>'+
+      (legado?'<p class="nota full">Registro anterior: '+esc(v.responsavel||'responsável não informado')+'. Para alterar a atribuição, selecione empresa e colaborador.</p>':grupo&&!pessoas.length?'<p class="nota full">Nenhum colaborador ativo desta empresa. Escolha “Adicionar novo colaborador” na lista para cadastrar apenas o nome e a empresa.</p>':'');
+  }
+  function adicionarColaborador(path, v) {
+    if (!podeEditar()) return;
+    document.getElementById('inspNovoColaborador')?.remove();
+    const atual=ST.atual, dlg=document.createElement('dialog');dlg.id='inspNovoColaborador';
+    dlg.style.cssText='width:min(500px,92vw);padding:22px;border:1px solid var(--linha,#dbe1ea);border-radius:12px;background:var(--cartao,#fff);color:var(--texto,#172b45)';
+    const empresas=ST.apoio.empresas_responsaveis||[];
+    dlg.innerHTML='<form><h3 style="margin:0 0 16px">Adicionar colaborador responsável</h3><p class="nota">Informe apenas nome e empresa. Os demais dados e documentos podem ser incluídos depois na ficha.</p><label style="display:grid;gap:6px;margin:14px 0">Nome completo *<input name="nome" maxlength="255" minlength="2" required autocomplete="off" style="padding:9px"></label><label style="display:grid;gap:6px;margin:14px 0">Empresa *<select name="empresa" required style="padding:9px"><option value="">Selecione</option>'+empresas.map(e=>'<option value="'+esc(e.valor)+'"'+(empresaGrupo(e.valor)===empresaGrupo(v.empresa)?' selected':'')+'>'+esc(e.nome)+'</option>').join('')+'</select></label><p data-erro role="alert" style="color:#b91c1c"></p><footer style="display:flex;justify-content:flex-end;gap:8px"><button type="button" class="btn" data-cancelar>Cancelar</button><button type="submit" class="btn primario">Salvar e selecionar</button></footer></form>';
+    document.body.appendChild(dlg);
+    dlg.querySelector('[data-cancelar]').onclick=()=>dlg.close();
+    dlg.addEventListener('close',()=>{dlg.remove();if(ST.atual===atual)desenharEditor();});
+    dlg.querySelector('form').onsubmit=async ev=>{
+      ev.preventDefault();const form=ev.currentTarget,b=form.querySelector('[type=submit]');if(b.disabled||!form.reportValidity())return;
+      b.disabled=true;form.querySelector('[data-erro]').textContent='';
+      try{
+        const j=await api('colaborador_criar',{}, {nome:form.elements.nome.value.trim(),empresa:form.elements.empresa.value,obra_id:ST.apoio.obra_id});
+        const c=j.colaborador;if(!c?.id)throw Error('O cadastro não foi confirmado.');
+        if(ST.atual!==atual)throw Error('Colaborador cadastrado. Reabra a inspeção para selecioná-lo.');
+        const pessoas=ST.apoio.colaboradores||[];ST.apoio.colaboradores=pessoas.filter(p=>+p.id!==+c.id).concat(c).sort((a,b)=>a.nome.localeCompare(b.nome,'pt'));
+        v.empresa=c.empresa;v.colaborador_id=+c.id;v.responsavel=c.nome;
+        agendar(300);dlg.close();aviso(c.existente?'Cadastro existente selecionado, sem duplicar.':'Colaborador salvo e selecionado. Complete os documentos depois na ficha.');
+      }catch(e){form.querySelector('[data-erro]').textContent=e.message;}finally{b.disabled=false;}
+    };
+    dlg.showModal();dlg.querySelector('[name=nome]').focus();
   }
   function atribuicaoPendente() {
     const d=ST.atual.dados, values=[];
@@ -547,6 +571,7 @@
     if (el.dataset.foto && el.files && el.files.length) { const fs = [...el.files]; el.value = ''; await enviarFotos(el.dataset.foto, fs); return; }
     if (el.dataset.p && /\.(empresa|colaborador_id)$/.test(el.dataset.p)) {
       const ps=el.dataset.p.split('.'), campo=ps.pop();let v=a.dados;for(const p of ps)v=v[p];
+      if(campo==='colaborador_id'&&el.value==='__novo'){adicionarColaborador(ps.join('.'),v);return;}
       if(campo==='empresa'){v.empresa=el.value;v.colaborador_id=0;v.responsavel='';}
       else {const c=(ST.apoio.colaboradores||[]).find(c=>+c.id===+el.value&&empresaGrupo(c.empresa)===empresaGrupo(v.empresa));v.colaborador_id=c?+c.id:0;v.responsavel=c?c.nome:'';}
       agendar(300);desenharEditor();return;
