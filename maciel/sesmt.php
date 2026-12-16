@@ -123,6 +123,8 @@ function sv_input($reg, $k, array $c, $valor)
     switch ($tipo) {
         case 'longo':
             return '<textarea' . $nome . ' rows="3"' . $req . '>' . h($valor) . '</textarea>';
+        case 'medidas':   // editor em sesmt_desvio.js; o valor vai em JSON no campo escondido
+            return '<textarea' . $nome . ' hidden data-sdv-medidas>' . h($valor) . '</textarea><div class="sdv-medidas" id="sdvMedidas"><span class="nota">Carregando…</span></div>';
         case 'data':
             return '<input type="date"' . $nome . ' value="' . h($valor) . '"' . $req . '>';
         case 'hora':
@@ -364,7 +366,7 @@ if ($g !== '' && $reg === '' && $formReg === null && $v === '') {
 if ($reg === '' && $v === '') { $v = 'dashboard'; }
 // a empresa não abre as telas administrativas (listas, configurações, acessos) nem o painel geral: só dashboard e cadastros dela
 if (sesmt_escopo_empresa() !== '' && $reg === '' && in_array($v, ['painel', 'listas', 'config', 'acessos'], true)) { $v = 'dashboard'; }
-if ($reg === '' && !in_array($v, ['listas', 'config', 'acessos', 'dashboard', 'inspecao'], true)) {
+if ($reg === '' && !in_array($v, ['listas', 'config', 'acessos', 'dashboard', 'inspecao', 'equip'], true)) {
     $v = 'painel';
 }
 // Aberta direto pelo endereço (favorito, link antigo): leva para a mesma tela DENTRO do sistema, sem trocar de "versão".
@@ -374,7 +376,7 @@ if ($embed === '' && $_SERVER['REQUEST_METHOD'] === 'GET' && !isset($_GET['expor
     if ($reg !== '' && isset($REG[$reg]) && $REG[$reg]['grupo'] === 'Pessoas') {
         header('Location: index.php?' . http_build_query(['aba' => 'dp', 'reg' => $reg] + $q));
     } else {
-        header('Location: index.php?' . http_build_query(['aba' => 'sesmtocorr'] + ($reg !== '' ? ['reg' => $reg] : ($v === 'inspecao' ? ['v' => 'inspecao'] : [])) + $q));
+        header('Location: index.php?' . http_build_query(['aba' => 'sesmtocorr'] + ($reg !== '' ? ['reg' => $reg] : (in_array($v, ['inspecao', 'equip'], true) ? ['v' => $v] : [])) + $q));
     }
     exit;
 }
@@ -408,7 +410,7 @@ if ($reg !== '' && $modo === 'lista' && ($_GET['export'] ?? '') === 'csv') {
 
 // ----------------------------------------------------------------- layout
 
-$titulo = $reg !== '' ? $REG[$reg]['titulo'] : ['dashboard' => 'Dashboard de ocorrências', 'inspecao' => 'Inspeção de frentes de serviço', 'painel' => 'Painel SESMT', 'listas' => 'Fontes de dados', 'config' => 'Configurações', 'acessos' => 'Acessos'][$v];
+$titulo = $reg !== '' ? $REG[$reg]['titulo'] : ['dashboard' => 'Dashboard de ocorrências', 'inspecao' => 'Inspeção de frentes de serviço', 'equip' => 'Equipamentos — documentos e checklist', 'painel' => 'Painel SESMT', 'listas' => 'Fontes de dados', 'config' => 'Configurações', 'acessos' => 'Acessos'][$v];
 pagina_inicio($titulo . ' · SESMT GERAL', true);
 // mesma aparência do sistema: cores da obra e faixa "← Todas as obras" no topo
 $corP = cor_segura($obra['cor_primaria'] ?? '', global_ler('cor_primaria', '#d97706'));
@@ -426,13 +428,14 @@ foreach ($REG as $k => $d) {
     $grupos[$d['grupo']][$k] = $d['titulo'];
 }
 $ehConfig = $reg === '' && in_array($v, ['listas', 'config', 'acessos'], true);
-$abaAtual = $ehConfig ? 'configurar' : ($reg !== '' ? $slugAba($REG[$reg]['grupo']) : (in_array($v, ['dashboard', 'inspecao'], true) ? 'ocorrencias' : 'painel'));
+$abaAtual = $ehConfig ? 'configurar' : ($reg !== '' ? $slugAba($REG[$reg]['grupo']) : (in_array($v, ['dashboard', 'inspecao', 'equip'], true) ? 'ocorrencias' : 'painel'));
 $subAbas = [];   // [rótulo, url, ativa]
-if ($reg !== '' || in_array($v, ['dashboard', 'inspecao'], true)) {
+if ($reg !== '' || in_array($v, ['dashboard', 'inspecao', 'equip'], true)) {
     $grupoAtual = $reg === '' ? 'Ocorrências' : $REG[$reg]['grupo'];
     if ($grupoAtual === 'Ocorrências') {
         $subAbas[] = ['Dashboard', sv_url(['v' => 'dashboard']), $v === 'dashboard'];
         $subAbas[] = ['Inspeção de frentes', sv_url(['v' => 'inspecao']), $v === 'inspecao'];
+        $subAbas[] = ['Equipamentos', sv_url(['v' => 'equip']), $v === 'equip'];
     }
     foreach ($grupos[$grupoAtual] as $k => $rot) {
         $subAbas[] = [$rot, sv_url(['reg' => $k]), $reg === $k];
@@ -483,6 +486,18 @@ a.btn.primario{color:#fff}
 .sv-presenca .emp{font-weight:700;margin-top:8px;color:var(--fg2);font-size:.78rem;letter-spacing:.03em}
 .sv-tabela-pequena td,.sv-tabela-pequena th{white-space:nowrap}
 .sv-subabas{margin:0 0 14px;display:flex;flex-wrap:wrap;gap:0;max-width:100%}
+.sdv-med{display:grid;grid-template-columns:150px 1fr auto;gap:6px 10px;align-items:end;padding:8px 10px;border:1px solid var(--linha);border-radius:8px;margin-bottom:8px;background:var(--card)}
+.sdv-med label{display:flex;flex-direction:column;gap:3px;font-size:.74rem;font-weight:700;color:var(--fg2)}.sdv-med label.d{grid-column:1/-1}
+.sdv-med input,.sdv-med textarea{padding:6px 8px;border:1px solid var(--linha-forte);border-radius:6px;background:var(--bg);color:var(--fg);font:inherit;font-size:.88rem;font-weight:400;width:100%;box-sizing:border-box}
+.sdv-med-x{min-width:34px;font-size:1.1rem;line-height:1}
+.sdv-fotos{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin:10px 0}
+.sdv-foto{border:1px solid var(--linha);border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:6px;background:var(--card);font-size:.84rem}
+.sdv-foto img{width:100%;height:150px;object-fit:cover;border-radius:5px;display:block;background:var(--bg)}
+.sdv-foto label{display:flex;flex-direction:column;gap:2px;font-size:.72rem;font-weight:700;color:var(--fg2)}
+.sdv-foto input{padding:5px 7px;border:1px solid var(--linha-forte);border-radius:5px;background:var(--bg);color:var(--fg);font:inherit;font-size:.84rem;font-weight:400;min-width:0}
+.sdv-foto-lin{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.sdv-insp-tit{margin:14px 0 2px;font-size:.92rem}
+@media(max-width:600px){.sdv-med{grid-template-columns:1fr auto}.sdv-med label.t{grid-column:1/-1;order:3}}
 .sv-subabas .seg{max-width:100%}
 </style>
 <header class="topo">
@@ -701,6 +716,40 @@ elseif ($reg === '' && $v === 'inspecao'):
   <script>window.INSP_CFG = { csrf: <?= json_encode($csrf) ?>, obra: <?= json_encode((string)$obra['nome']) ?>, cliente: <?= json_encode((string)($obra['cliente'] ?? '')) ?>, hoje: <?= json_encode(sesmt_hoje()) ?>, abrir: <?= (int)($_GET['id'] ?? 0) ?> };</script>
   <script src="sesmt_inspecao.js?v=<?= (int)@filemtime(__DIR__ . '/sesmt_inspecao.js') ?>"></script>
 <?php
+elseif ($reg === '' && $v === 'equip'):
+?>
+  <section class="bloco" id="seqApp"><div class="nota">Carregando os equipamentos…</div></section>
+  <style>
+  .seq-barra{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end;margin:6px 0 12px}.seq-barra label{display:flex;flex-direction:column;gap:3px;font-size:.76rem;font-weight:700;color:var(--fg2)}
+  .seq-barra input{padding:6px 9px;border:1px solid var(--linha-forte);border-radius:6px;background:var(--bg);color:var(--fg);font:inherit;font-size:.88rem}.seq-esp{flex:1}
+  .seq-tiles{margin-bottom:14px}
+  .seq-chips{display:flex;flex-wrap:wrap;gap:4px}.seq-chip{font-size:.72rem;font-weight:700;padding:2px 7px;border-radius:9px;border:1px solid transparent}
+  .seq-chip.vd,.seq-sel.vd{background:#dcfce7;color:#166534}.seq-chip.vm,.seq-sel.vm{background:#fee2e2;color:#991b1b}.seq-chip.am,.seq-sel.am{background:#fef3c7;color:#92400e}
+  .seq-chip.cz{background:transparent;color:var(--fg2);border-color:var(--linha-forte);text-decoration:line-through}.seq-sel.cz{background:var(--bg);color:var(--fg2);border:1px solid var(--linha-forte)}
+  .seq-sel{display:inline-block;font-size:.72rem;font-weight:800;padding:2px 8px;border-radius:9px;white-space:nowrap}
+  .seq-link{border:0;background:none;color:var(--acento,#2563eb);cursor:pointer;padding:2px 0;font:inherit;font-size:.78rem;text-decoration:underline}
+  .seq-acoes{display:flex;flex-wrap:wrap;gap:6px}.seq-tab td{white-space:normal!important;vertical-align:top}.seq-docs>td{background:var(--bg)}
+  .seq-ficha{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px 14px;margin:8px 0 14px}
+  .seq-ficha label{display:flex;flex-direction:column;gap:3px;font-size:.76rem;font-weight:700;color:var(--fg2)}
+  .seq-ficha input,.seq-ficha textarea,.seq-obs,.seq-foto input{padding:6px 9px;border:1px solid var(--linha-forte);border-radius:6px;background:var(--bg);color:var(--fg);font:inherit;font-size:.88rem;font-weight:400;min-width:0;box-sizing:border-box}
+  .seq-ficha.seq-txt{grid-template-columns:1fr 1fr}.seq-ficha-inf{display:flex;flex-direction:column;justify-content:flex-end}
+  .seq-itens-cab,.seq-fotos-cab{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:10px 0 8px}
+  .seq-item{display:grid;grid-template-columns:1fr auto;gap:6px 12px;padding:8px 10px;border:1px solid var(--linha);border-left:4px solid var(--linha-forte);border-radius:7px;margin-bottom:6px;background:var(--card)}
+  .seq-item.ok{border-left-color:#16a34a}.seq-item.nc{border-left-color:#dc2626}.seq-item.na{border-left-color:#98a2b3}
+  .seq-item-t{display:flex;gap:10px;align-items:flex-start}.seq-item-t .n{font-weight:800;color:var(--fg2);min-width:22px}.seq-item-t .nota{display:block}
+  .seq-item-r{display:flex;gap:5px;align-items:center;flex-wrap:wrap;justify-content:flex-end}.seq-obs{grid-column:1/-1;width:100%}
+  .seq-st{border:1px solid var(--linha-forte);background:var(--bg);color:var(--fg);border-radius:6px;padding:5px 10px;font:inherit;font-size:.8rem;font-weight:700;cursor:pointer}
+  .seq-st.ok.on{background:#16a34a;border-color:#16a34a;color:#fff}.seq-st.nc.on{background:#dc2626;border-color:#dc2626;color:#fff}.seq-st.na.on{background:#667085;border-color:#667085;color:#fff}
+  .seq-cam{margin:0;cursor:pointer;padding:4px 9px}
+  .seq-fotos{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;margin-bottom:10px}
+  .seq-foto{border:1px solid var(--linha);border-radius:8px;padding:7px;display:flex;flex-direction:column;gap:5px;background:var(--card)}
+  .seq-foto img{width:100%;height:140px;object-fit:cover;border-radius:5px;display:block}
+  .seq-rodape{position:sticky;bottom:0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px;margin-top:10px;background:var(--card,#fff);border-top:2px solid var(--linha-forte);box-shadow:0 -4px 14px rgba(0,0,0,.08)}
+  @media(max-width:600px){.seq-item{grid-template-columns:1fr}.seq-item-r{justify-content:flex-start}.seq-ficha.seq-txt{grid-template-columns:1fr}}
+  </style>
+  <script>window.SEQ_CFG = { csrf: <?= json_encode($csrf) ?>, comp: <?= json_encode(substr(sesmt_hoje(), 0, 7)) ?> };</script>
+  <script src="sesmt_equip.js?v=<?= (int)@filemtime(__DIR__ . '/sesmt_equip.js') ?>"></script>
+<?php
 elseif ($reg === '' && $v === 'listas'):
     $listas = sesmt_listas_iniciais();
 ?>
@@ -881,6 +930,14 @@ elseif ($reg !== '' && $modo === 'form'):
       <?php endif; ?>
       <div class="sv-acoes"><?php if ($podeEditar): ?><button class="btn primario">Salvar</button><?php endif; ?><a class="btn" href="<?= h(sv_url(['reg' => $reg])) ?>">Cancelar</a></div>
     </form>
+    <?php if ($reg === 'desvios'): ?>
+    <fieldset class="sv-grupo" id="<?= $id ? 'sdvFotos' : 'sdvFotosNovo' ?>" data-id="<?= (int)$id ?>"><legend>Fotos do desvio (registro fotográfico)</legend>
+      <?php if ($id): ?>
+      <div class="sv-acoes" style="margin:0 0 10px"><button type="button" class="btn primario" data-sdv-rel="<?= (int)$id ?>">Relatório do desvio (PDF)</button><span class="nota">Salve as alterações antes de gerar o relatório.</span></div>
+      <div class="sdv-fotos-corpo"><span class="nota">Carregando as fotos…</span></div>
+      <?php else: ?><p class="nota">Salve o desvio para anexar fotos. Desvio que vem da inspeção de frentes já traz as fotos dela.</p><?php endif; ?>
+    </fieldset>
+    <?php endif; ?>
     <?php if ($reg === 'colaboradores' && $id && rhp_documento_colaborador_obra($id, $eu)): ?>
     <fieldset class="sv-grupo" id="docs"><legend>Documentos do colaborador</legend>
       <p class="nota">PDF, imagens, Word, Excel ou ZIP, até 10 MB por arquivo.</p>
@@ -977,6 +1034,7 @@ elseif ($reg !== ''):
             <?php if ((($eu['perfil'] ?? '') === 'admin' || usuario_admin_organizacao($eu) || obras_que_administra($eu)) && rhp_obter((int)$r['id'], $eu)): ?><a class="btn" href="colaborador.php?id=<?= (int)$r['id'] ?>&amp;ficha=1" target="_blank" rel="noopener" data-ficha-popup>Abrir ficha</a><?php else: ?><span class="nota">Cadastro no RH</span><?php endif; ?>
           <?php elseif(!empty($r['_somente_consulta'])): ?><span class="nota">Cadastro da executora</span>
           <?php else: ?><a class="btn" href="<?= h(sv_url(['reg' => $reg, 'modo' => 'form', 'id' => $r['id']])) ?>"<?= $reg === 'colaboradores' ? ' target="_blank" rel="noopener" data-ficha-popup' : '' ?>><?= $reg === 'colaboradores' ? 'Abrir ficha' : ($podeEditar ? 'Editar' : 'Ver') ?></a><?php endif; ?>
+            <?php if ($reg === 'desvios'): ?><button type="button" class="btn" data-sdv-rel="<?= (int)$r['id'] ?>" title="Relatório de desvio de segurança (PDF), com as medidas adotadas e o anexo fotográfico">Relatório</button><?php endif; ?>
             <?php if ($reg === 'colaboradores' && sv_pode_retirar_colaborador($r,$eu)): ?>
             <form method="post" onsubmit="return confirm('Retirar este colaborador somente desta obra? A ficha e os documentos serão mantidos no RH, sem obra.')" class="sv-colab-retirar-form">
               <input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="acao" value="retirar_colaborador"><input type="hidden" name="reg" value="colaboradores"><input type="hidden" name="id" value="<?= (int)$r['id'] ?>"><input type="hidden" name="origem" value="<?= !empty($r['_origem_rh']) ? 'rh' : 'obra' ?>">
@@ -997,6 +1055,7 @@ elseif ($reg !== ''):
 var funcao=document.getElementById('f_funcao'),novaFuncao=document.getElementById('novaFuncaoBox');
 if(funcao&&novaFuncao){funcao.addEventListener('change',function(){var nova=funcao.value==='__nova',campo=document.getElementById('f_funcao_nova');novaFuncao.hidden=!nova;campo.disabled=!nova;campo.required=nova;if(nova)campo.focus();});}
 document.getElementById('sidebarToggle').onclick=function(){document.getElementById('sidebar').classList.toggle('aberta')};document.querySelectorAll('.sidebar-titulo').forEach(function(x){x.onclick=function(){x.classList.toggle('aberto');x.nextElementSibling&&x.nextElementSibling.classList.toggle('aberto')}});</script>
+<?php if ($reg === 'desvios'): ?><script>window.SDV_CFG = { csrf: <?= json_encode($csrf) ?>, pode_editar: <?= $podeEditar ? 'true' : 'false' ?>, hoje: <?= json_encode(sesmt_hoje()) ?> };</script><script src="sesmt_desvio.js?v=<?= (int)filemtime(__DIR__ . '/sesmt_desvio.js') ?>"></script><?php endif; ?>
 <?php if ($reg === 'desvios' && $podeEditar): ?><script src="sesmt_colaborador.js?v=<?= (int)filemtime(__DIR__ . '/sesmt_colaborador.js') ?>"></script><?php endif; ?>
 <?= menu_paginas_script() ?>
 <script>

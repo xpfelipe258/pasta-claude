@@ -4,7 +4,7 @@
 
 require_once __DIR__ . '/sesmt_registros.php';
 
-const SESMT_ESQUEMA_VERSAO = 3;   // 3: colaboradores com salário, adicional e benefícios (custo mensal da folha); 2: acidentes.empresa e desvios.colaborador_id/empresa (ocorrência com colaborador e empresa responsável)
+const SESMT_ESQUEMA_VERSAO = 4;   // 4: desvios com título, hora, atividade, referência, fiscalização, medidas adotadas, acompanhamento e assinaturas (relatório do desvio); 3: colaboradores com salário, adicional e benefícios (custo mensal da folha); 2: acidentes.empresa e desvios.colaborador_id/empresa (ocorrência com colaborador e empresa responsável)
 const SESMT_POR_PAGINA = 50;
 
 // ----------------------------------------------------------------- tempo (horário de Brasília)
@@ -148,6 +148,7 @@ function sesmt_tipo_sql($tipo)
     $base = explode(':', $tipo)[0];
     switch ($base) {
         case 'longo':
+        case 'medidas':
             return 'TEXT NULL';
         case 'num':
         case 'moeda':
@@ -932,6 +933,29 @@ function sesmt_normalizar_campo($reg, $k, array $c, $bruto, array &$erros, $idAt
                 $erros[] = "$rot aceita até 20.000 caracteres.";
             }
             return $v;
+        case 'medidas':   // lista [{data, titulo, descricao}] gravada em JSON (editor da tela)
+            $lista = json_decode((string)$v, true);
+            $out = [];
+            foreach (is_array($lista) ? $lista : [] as $m) {
+                if (!is_array($m)) {
+                    continue;
+                }
+                $t = mb_substr(trim((string)($m['titulo'] ?? '')), 0, 160);
+                $ds = mb_substr(trim((string)($m['descricao'] ?? '')), 0, 2000);
+                $dt = sesmt_data_iso($m['data'] ?? '');
+                if ($t === '' && $ds === '') {
+                    continue;
+                }
+                if ($dt === false) {
+                    $erros[] = "$rot: a medida \"" . ($t ?: $ds) . "\" tem uma data inválida.";
+                    $dt = null;
+                }
+                $out[] = ['data' => $dt ?: '', 'titulo' => $t, 'descricao' => $ds];
+            }
+            if (count($out) > 30) {
+                $erros[] = "$rot: no máximo 30 medidas.";
+            }
+            return $out ? json_encode($out, JSON_UNESCAPED_UNICODE) : null;
         case 'moeda':
         case 'num':
             $n = numero($v);
@@ -1221,6 +1245,10 @@ function sesmt_excluir($reg, $id)
     if ($dep) {
         return 'Não é possível excluir: há registros vinculados (' . implode(', ', $dep) . '). Remova-os antes'
             . ($reg === 'colaboradores' ? ' ou mude o status do colaborador para Demitido.' : '.');
+    }
+    if ($reg === 'desvios') {   // fotos do desvio (relatório)
+        require_once __DIR__ . '/sesmt_desvio.php';
+        sdv_apagar_fotos((int)$id);
     }
     q_global('DELETE FROM ' . sesmt_tabela($reg) . ' WHERE id = ? AND obra_id = ?', [(int)$id, sesmt_obra_id()]);
     registrar_global('sesmt_excluir', ['cadastro' => $reg, 'id' => (int)$id, 'obra' => sesmt_obra_id()]);

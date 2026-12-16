@@ -68,7 +68,7 @@ function renderSesmtOcorr() {
     ['reg', 'v', 'modo', 'id', 'empresa', 'q', 'sit', 'p'].forEach(k => { if (SESMT_QS[k]) extra[k] = SESMT_QS[k]; });
     SESMT_PARAMS_USADOS = true;
   }
-  if (extra.v !== 'inspecao') delete extra.v;
+  if (!['inspecao', 'equip'].includes(extra.v)) delete extra.v;
   if (!extra.reg && !extra.v) extra.g = 'ocorrencias';
   SESMT_PARAMS_USADOS = true;
   sesmtCarregar(box, sesmtUrl(extra, '1'), false);

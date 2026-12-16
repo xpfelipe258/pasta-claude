@@ -609,6 +609,7 @@ function insp_sincronizar_desvios($inspId, $data, $empresa, array $d, array $map
     };
     $novo = [];
     $agora = sesmt_agora();
+    $codigo = (string)q_global('SELECT codigo FROM sesmt_inspecoes WHERE id = ? AND obra_id = ?', [(int)$inspId, sesmt_obra_id()])->fetchColumn();
     foreach (insp_lancaveis($data, $d) as $x) {
         if (!$x['desvio']) {
             continue;
@@ -620,7 +621,10 @@ function insp_sincronizar_desvios($inspId, $data, $empresa, array $d, array $map
         $campos = ['empresa' => $empresaRegistro, 'ocorrencia' => 'Desvio', 'descricao' => mb_substr($desc, 0, 2000), 'data' => $data,
             'tipo' => $x['tipo_desvio'], 'gravidade' => in_array($x['gravidade'], ['alta', 'critica'], true) ? 'Alta' : ($x['gravidade'] === 'baixa' ? 'Baixa' : 'Média'),
             'acoes' => $x['acao'] !== '' ? $x['acao'] : null, 'prazo' => strpos($chave, 'r-') === 0 ? $x['prazo'] : $data,
-            'conclusao' => $x['corrigida'] ? $data : null, 'colaborador_id' => !empty($x['colaborador_id']) ? (int)$x['colaborador_id'] : $colab($x['responsavel'], $empresaRegistro)];
+            'conclusao' => $x['corrigida'] ? $data : null, 'colaborador_id' => !empty($x['colaborador_id']) ? (int)$x['colaborador_id'] : $colab($x['responsavel'], $empresaRegistro),
+            // relatório do desvio: título, hora, frente e a referência da inspeção (o resto do relatório é completado no próprio desvio)
+            'titulo' => mb_substr($x['titulo'], 0, 255), 'hora' => $x['hora'] !== '' ? $x['hora'] : null, 'atividade' => mb_substr($x['local'] ?: $x['onde'], 0, 255),
+            'referencia' => mb_substr(trim($codigo . ' | ' . $x['onde'] . ': ' . $x['titulo'], ' |'), 0, 255)];
         $existe = isset($mapaAntes[$chave]) ? q_global('SELECT id FROM sesmt_desvios WHERE id = ? AND obra_id = ?', [(int)$mapaAntes[$chave], sesmt_obra_id()])->fetchColumn() : false;
         if ($existe) {
             $sets = implode(', ', array_map(function ($c) { return "`$c` = ?"; }, array_keys($campos)));

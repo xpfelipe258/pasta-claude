@@ -51,6 +51,9 @@ const TUT_TOPICOS = [
   { id: 'glossario', mod: 'ini', aba: 'tutorial', titulo: 'Palavras usadas no sistema (glossário)', novo: '2026-11-17',
     resumo: 'O significado, em linguagem simples, das palavras que aparecem nas telas.',
     termos: [
+      ['Checklist mensal de equipamento', 'Inspeção de segurança feita uma vez por mês em cada equipamento da obra (SESMT › Ocorrências › Equipamentos). Cada item é OK, não conforme ou não se aplica, com observação e foto. Com algum item não conforme, o equipamento fica NÃO APTO.'],
+      ['Relatório de desvio de segurança', 'Documento de um desvio (SESMT › Desvios e incidentes › Relatório): ficha, registro da ocorrência, medidas adotadas, acompanhamento, assinaturas e anexo fotográfico.'],
+      ['Medidas adotadas', 'O que foi feito depois do desvio, com data: paralisação, reorientação, advertência, DDS… Cada medida é um passo no relatório do desvio.'],
       ['Pontos de atenção', 'No Meu dashboard, a lista do que pede ação agora em cada área (prazo vencido, conta sem baixa, resposta para aprovar). Clicar leva à aba certa.'],
       ['Competência', 'Mês usado nos valores e registros do Meu dashboard (custos, medição, registros do mês). Prazos e pendências são sempre os de hoje.'],
       ['Cadastro inicial pela inspeção', 'Nome e empresa salvos para reutilizar o colaborador nos próximos lançamentos, enquanto a ficha aguarda a complementação de dados e documentos.'],
@@ -279,6 +282,33 @@ const TUT_TOPICOS = [
       { t: 'Gestão: o botão "Itens do checklist" permite incluir itens, mudar o texto e as NRs ou desativar um item. Item desativado some das inspeções novas; as antigas continuam com ele.' },
     ],
     dica: 'A empresa terceirizada vê e preenche só as inspeções dela. Quem só consulta pode abrir e gerar o relatório, mas não altera.' },
+
+  { id: 'sesmtequip', mod: 'qua', aba: 'sesmtocorr', titulo: 'Equipamentos no SESMT: documentos e checklist mensal', novo: '2026-12-16',
+    quem: 'Técnico de segurança (SESMT)', quando: 'Uma vez por mês em cada equipamento, e sempre que precisar conferir um documento (ART, laudo, plano de rigging).',
+    resumo: 'Lista dos equipamentos da obra com os documentos (sem valores e sem uso) e um checklist de inspeção por mês, com fotos e relatório.',
+    passos: [
+      { t: 'Abra SESMT GERAL › Ocorrências e clique na sub-aba "Equipamentos". Aparecem os equipamentos ativos cadastrados em Consumo › Equipamentos, sem valores e sem uso.', novo: '2026-12-16' },
+      { t: 'Em Documentos, as etiquetas ART, Laudo, Manutenção e Rigging mostram a situação: verde em dia, amarelo vence em 30 dias, vermelho vencido, riscado não anexado. Clique em "Ver documentos" para abrir ou baixar cada arquivo. Os documentos são anexados no cadastro, em Consumo › Equipamentos › Editar.', novo: '2026-12-16' },
+      { t: 'Escolha o mês no topo e clique em "Preencher checklist" na linha do equipamento. Os itens mudam conforme o tipo: equipamento de guindar, plataforma (PTA) ou máquina.', novo: '2026-12-16' },
+      { t: 'Marque cada item como OK, Não conf. ou N/A ("Marcar restantes como OK" marca o que está em branco). No item não conforme, escreva o que foi encontrado. Use o 📷 do item ou "Foto geral do equipamento" para o registro fotográfico e clique em "Salvar checklist".', novo: '2026-12-16' },
+      { t: 'Resultado: APTO (sem item não conforme), NÃO APTO (algum item não conforme) ou EM PREENCHIMENTO (falta responder item). Um checklist por equipamento por mês.', novo: '2026-12-16' },
+      { t: '"Checklist em branco" gera a folha para imprimir e preencher no campo, com as caixas OK, NC e N/A. Depois lance as respostas e as fotos no sistema.', novo: '2026-12-16' },
+      { t: 'Relatórios: "Relatório" do checklist (um equipamento), "Relatório dos checklists do mês" (todos do mês, com resumo) e "Relatório de equipamentos e documentos" (situação dos documentos e do checklist). Todos abrem na visualização e baixam em PDF.', novo: '2026-12-16' },
+    ],
+    dica: 'O usuário de empresa vê só os equipamentos de que a empresa dele é responsável.' },
+
+  { id: 'sesmtdesvio', mod: 'qua', aba: 'sesmtocorr', titulo: 'Relatório de desvio de segurança e fotos do desvio', novo: '2026-12-16',
+    quem: 'Técnico de segurança (SESMT) e engenharia', quando: 'Depois de registrar e tratar um desvio, para enviar ao cliente ou arquivar.',
+    resumo: 'Cada desvio tem fotos e um relatório pronto no modelo da Rótula: ficha, registro da ocorrência, medidas adotadas, acompanhamento, assinaturas e anexo fotográfico.',
+    passos: [
+      { t: 'Abra SESMT GERAL › Ocorrências › Desvios e incidentes. Na linha de cada desvio, ao lado de Editar, há o botão "Relatório".', novo: '2026-12-16' },
+      { t: 'No desvio, preencha o resumo (título do relatório), a hora, a atividade, a fiscalização (em branco vale o cliente da obra) e quem assina pela engenharia e pelo SST (em branco valem os responsáveis padrão da inspeção de frentes).', novo: '2026-12-16' },
+      { t: 'Em "Medidas adotadas", clique em "+ Adicionar medida" e informe a data, o título (ex.: Paralisação imediata) e a descrição de cada passo. Escreva também o "Acompanhamento recomendado". Clique em Salvar.', novo: '2026-12-16' },
+      { t: 'Abra o desvio de novo e use "📷 Anexar fotos". Em cada foto ajuste a legenda, a data, a hora e a etapa (o título do grupo no anexo, ex.: Reorientação em campo). Sem etapa, vale o título da medida do mesmo dia.', novo: '2026-12-16' },
+      { t: 'Desvio que veio da inspeção de frentes já traz a referência (código ROT-INSP) e as fotos daquele item da inspeção: elas entram sozinhas no anexo fotográfico.', novo: '2026-12-16' },
+      { t: 'Clique em "Relatório" (ou "Relatório do desvio (PDF)" dentro do desvio): confira a visualização e clique em Baixar PDF.', novo: '2026-12-16' },
+    ],
+    dica: 'A empresa terceirizada vê e gera o relatório só dos desvios dela.' },
 
   { id: 'rdo', mod: 'prod', aba: 'rdo', titulo: 'Relatório diário de obra (RDO)', novo: '2026-12-07',
     resumo: 'Registro do dia: clima, observações e fotos com comentário. Gera um RDO para o cliente e outro, mais completo, para a gestão.',

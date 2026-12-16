@@ -124,7 +124,7 @@
         <span class="sidebar-icone">&#10010;</span>SESMT GERAL<span class="seta-grupo">&#8249;</span>
       </div>
       <div class="sidebar-itens aberto" id="grp-sesmt">
-        <button data-aba="sesmtocorr" title="Acidentes, desvios e incidentes, auditorias, planos 5W2H e DDS">Ocorrências</button>
+        <button data-aba="sesmtocorr" title="Acidentes, desvios e incidentes (com relatório), inspeção de frentes, equipamentos (documentos e checklist mensal), auditorias, planos 5W2H e DDS">Ocorrências</button>
       </div>
     </div>
     <script>(function(){var t=document.getElementById('sesmtTitulo');if(!t)return;var g=t.closest('.sidebar-grupo');g.style.display='none';fetch('sesmt.php?acesso=1',{credentials:'same-origin',cache:'no-store'}).then(function(r){return r.json()}).then(function(j){if(j&&j.ok){g.style.display='';window.SESMT_OK=true;document.querySelectorAll('.dp-sesmt-sub').forEach(function(b){b.hidden=false});if(typeof dpSubAplicar==='function')dpSubAplicar()}}).catch(function(){})})();</script>
