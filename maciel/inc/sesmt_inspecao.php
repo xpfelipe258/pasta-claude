@@ -4,6 +4,7 @@
 // Fica na obra principal (como os demais cadastros do SESMT): a empresa vê e grava só as inspeções dela.
 require_once __DIR__ . '/sesmt_modelo.php';
 require_once __DIR__ . '/importacao.php';
+require_once __DIR__ . '/sesmt_inspecao_responsaveis.php';
 
 /** Itens padrão que o técnico marca (OK / não conforme / não se aplica). Cada um com as NRs e o texto que vai para o relatório. */
 function insp_catalogo_padrao()
@@ -393,6 +394,7 @@ function insp_sanear(array $d)
                     'acao' => insp_txt($it['acao'] ?? '', 1500), 'corrigida' => ($it['corrigida'] ?? '') === 'sim' ? 'sim' : 'nao',
                     'paralisou' => !empty($it['paralisou']) ? 1 : 0,
                     'registro' => insp_registro_item($it['registro'] ?? ''),
+                    'empresa' => insp_txt($it['empresa'] ?? '', 150), 'colaborador_id' => max(0, (int)($it['colaborador_id'] ?? 0)), 'responsavel' => insp_txt($it['responsavel'] ?? '', 120),
                     'prazo_nc' => data_valida((string)($it['prazo_nc'] ?? '')) ? (string)$it['prazo_nc'] : ''];
             }
             $out[$k] = $x;
@@ -423,6 +425,7 @@ function insp_sanear(array $d)
             'gravidade' => in_array($r['gravidade'] ?? '', array_keys(INSP_GRAV), true) ? $r['gravidade'] : 'media',
             'tipo_desvio' => in_array($r['tipo_desvio'] ?? '', INSP_TIPOS_DESVIO, true) ? $r['tipo_desvio'] : 'Ambiente',
             'prazo' => data_valida((string)($r['prazo'] ?? '')) ? (string)$r['prazo'] : '', 'acao' => insp_txt($r['acao'] ?? '', 1500),
+            'empresa' => insp_txt($r['empresa'] ?? '', 150), 'colaborador_id' => max(0, (int)($r['colaborador_id'] ?? 0)),
             'responsavel' => insp_txt($r['responsavel'] ?? '', 120), 'hora' => $hora($r['hora'] ?? '')];
     }
     foreach (array_slice((array)($d['equipamentos'] ?? []), 0, 20) as $e) {
@@ -485,6 +488,7 @@ function insp_salvar(array $u, $id, $data, $empresa, array $dadosBrutos)
     }
     $antes = $id ? insp_obter($id) : null;
     $dadosAntes = $antes ? (json_decode((string)$antes['dados'], true) ?: []) : [];
+    insp_validar_atribuicoes($d, $dadosAntes);
     $mapaAntes = $dadosAntes['_desvios'] ?? [];
     $agora = sesmt_agora();
     $quem = (string)($u['nome'] ?? $u['login'] ?? '');
@@ -572,7 +576,8 @@ function insp_lancaveis($data, array $d)
                     'descricao' => (string)($v['descricao'] ?? ''), 'hora' => (string)($v['hora'] ?? ''), 'acao' => (string)($v['acao'] ?? ''),
                     'corrigida' => ($v['corrigida'] ?? '') === 'sim', 'gravidade' => !empty($v['paralisou']) ? 'alta' : 'media',
                     'tipo_desvio' => insp_tipo_desvio($k), 'prazo' => ($v['prazo_nc'] ?? '') ?: $prazoPadrao,
-                    'responsavel' => (string)($fr['encarregado'] ?? '')];
+                    'empresa' => (string)($v['empresa'] ?? ''), 'colaborador_id' => (int)($v['colaborador_id'] ?? 0),
+                    'responsavel' => (string)(($v['responsavel'] ?? '') ?: ($fr['encarregado'] ?? ''))];
             }
         }
     }
@@ -583,6 +588,7 @@ function insp_lancaveis($data, array $d)
             'titulo' => $r['titulo'] !== '' ? $r['titulo'] : ($r['tipo'] === 'nc' ? 'Não conformidade registrada na inspeção' : 'Desvio registrado na inspeção'),
             'onde' => $onde, 'local' => trim($r['local'] ?: ($fr['local'] ?? '') ?: $onde), 'descricao' => $r['descricao'], 'hora' => $r['hora'] ?? '',
             'acao' => $r['acao'], 'corrigida' => false, 'gravidade' => $r['gravidade'], 'tipo_desvio' => $r['tipo_desvio'],
+            'empresa' => (string)($r['empresa'] ?? ''), 'colaborador_id' => (int)($r['colaborador_id'] ?? 0),
             'prazo' => $r['prazo'] ?: $prazoPadrao, 'responsavel' => $r['responsavel'] ?: (string)($fr['encarregado'] ?? '')];
     }
     return $out;
@@ -592,13 +598,14 @@ function insp_lancaveis($data, array $d)
  *  Devolve o mapa chave → id do desvio. Registro que deixou de ser desvio tem o desvio apagado. */
 function insp_sincronizar_desvios($inspId, $data, $empresa, array $d, array $mapaAntes)
 {
-    $colab = function ($nome) {
+    $colab = function ($nome, $empresa) {
         $nome = trim((string)$nome);
         if ($nome === '') {
             return null;
         }
-        $id = q_global('SELECT id FROM sesmt_colaboradores WHERE obra_id = ? AND UPPER(TRIM(nome)) = ?', [sesmt_obra_id(), mb_strtoupper($nome, 'UTF-8')])->fetchColumn();
-        return $id ? (int)$id : null;
+        $rows = q_global('SELECT id, empresa FROM sesmt_colaboradores WHERE obra_id = ? AND UPPER(TRIM(nome)) = ?', [sesmt_obra_id(), mb_strtoupper($nome, 'UTF-8')])->fetchAll();
+        $rows = array_values(array_filter($rows, fn($c) => sesmt_norm_empresa($c['empresa']) === sesmt_norm_empresa($empresa)));
+        return count($rows) === 1 ? (int)$rows[0]['id'] : null;
     };
     $novo = [];
     $agora = sesmt_agora();
@@ -609,10 +616,11 @@ function insp_sincronizar_desvios($inspId, $data, $empresa, array $d, array $map
         $chave = $x['chave'];
         $desc = 'Inspeção de frentes de ' . sesmt_fmt_data($data) . ' — ' . $x['onde'] . ': ' . $x['titulo'] . '.'
             . ($x['descricao'] !== '' ? ' ' . $x['descricao'] : '') . ($x['hora'] !== '' ? ' (' . $x['hora'] . ')' : '');
-        $campos = ['empresa' => $empresa, 'ocorrencia' => 'Desvio', 'descricao' => mb_substr($desc, 0, 2000), 'data' => $data,
+        $empresaRegistro = ($x['empresa'] ?? '') ?: $empresa;
+        $campos = ['empresa' => $empresaRegistro, 'ocorrencia' => 'Desvio', 'descricao' => mb_substr($desc, 0, 2000), 'data' => $data,
             'tipo' => $x['tipo_desvio'], 'gravidade' => in_array($x['gravidade'], ['alta', 'critica'], true) ? 'Alta' : ($x['gravidade'] === 'baixa' ? 'Baixa' : 'Média'),
             'acoes' => $x['acao'] !== '' ? $x['acao'] : null, 'prazo' => strpos($chave, 'r-') === 0 ? $x['prazo'] : $data,
-            'conclusao' => $x['corrigida'] ? $data : null, 'colaborador_id' => $colab($x['responsavel'])];
+            'conclusao' => $x['corrigida'] ? $data : null, 'colaborador_id' => !empty($x['colaborador_id']) ? (int)$x['colaborador_id'] : $colab($x['responsavel'], $empresaRegistro)];
         $existe = isset($mapaAntes[$chave]) ? q_global('SELECT id FROM sesmt_desvios WHERE id = ? AND obra_id = ?', [(int)$mapaAntes[$chave], sesmt_obra_id()])->fetchColumn() : false;
         if ($existe) {
             $sets = implode(', ', array_map(function ($c) { return "`$c` = ?"; }, array_keys($campos)));
@@ -676,7 +684,6 @@ function insp_sincronizar_ncs($inspId, $data, $empresa, array $d, array $mapaAnt
     }
     $obraQ = sesmt_obra_id();
     $cod = (string)(q_global('SELECT codigo FROM sesmt_inspecoes WHERE id = ? AND obra_id = ?', [(int)$inspId, $obraQ])->fetchColumn() ?: '');
-    $empNc = insp_nc_empresa($empresa);
     $novo = [];
     $mudou = false;
     foreach (insp_lancaveis($data, $d) as $x) {
@@ -687,7 +694,7 @@ function insp_sincronizar_ncs($inspId, $data, $empresa, array $d, array $mapaAnt
         $desc = 'Registrada na inspeção de frentes ' . ($cod ?: '') . ' de ' . sesmt_fmt_data($data) . ' — ' . $x['onde'] . ($x['hora'] !== '' ? ' (' . $x['hora'] . ')' : '') . ".\n"
             . ($x['descricao'] !== '' ? $x['descricao'] . "\n" : '')
             . ($x['acao'] !== '' ? 'Ação imediata na inspeção: ' . $x['acao'] . ($x['corrigida'] ? ' (corrigida na hora).' : ' (pendente).') : '');
-        $vals = ['data' => $data, 'empresa' => $empNc, 'titulo' => mb_substr($x['titulo'], 0, 255), 'descricao' => mb_substr(trim($desc), 0, 4000),
+        $vals = ['data' => $data, 'empresa' => insp_nc_empresa(($x['empresa'] ?? '') ?: $empresa), 'titulo' => mb_substr($x['titulo'], 0, 255), 'descricao' => mb_substr(trim($desc), 0, 4000),
             'local' => mb_substr($x['local'], 0, 255), 'responsavel' => $x['responsavel'] !== '' ? mb_substr($x['responsavel'], 0, 255) : null,
             'gravidade' => $x['gravidade'], 'prazo' => $x['prazo']];
         $ex = isset($mapaAntes[$chave]) ? q_global('SELECT * FROM nao_conformidades WHERE id = ? AND obra_id = ?', [(int)$mapaAntes[$chave], $obraQ])->fetch() : false;
@@ -927,15 +934,13 @@ function insp_apoio()
     $colab = [];
     try {
         $p = [sesmt_obra_id()];
-        $sql = "SELECT nome, funcao, empresa FROM sesmt_colaboradores WHERE obra_id = ? AND (status IS NULL OR status <> 'Demitido')";
-        if (($esc = sesmt_escopo_empresa()) !== '') {
-            $sql .= ' AND UPPER(TRIM(empresa)) = ?';
-            $p[] = $esc;
-        }
+        $sql = "SELECT id, nome, funcao, empresa FROM sesmt_colaboradores WHERE obra_id = ? AND (status IS NULL OR status <> 'Demitido')";
+        $esc = sesmt_escopo_empresa();
         foreach (q_global($sql . ' ORDER BY nome', $p)->fetchAll() as $c) {
-            $colab[] = ['nome' => (string)$c['nome'], 'funcao' => (string)$c['funcao'], 'empresa' => (string)$c['empresa']];
+            if ($esc !== '' && (insp_empresa_grupo($esc) !== '' ? insp_empresa_grupo($c['empresa']) !== insp_empresa_grupo($esc) : sesmt_norm_empresa($c['empresa']) !== sesmt_norm_empresa($esc))) continue;
+            $colab[] = ['id' => (int)$c['id'], 'nome' => (string)$c['nome'], 'funcao' => (string)$c['funcao'], 'empresa' => (string)$c['empresa']];
         }
     } catch (Throwable $e) {
     }
-    return ['equipamentos' => $equip, 'colaboradores' => $colab, 'empresas' => sesmt_empresas()];
+    return ['equipamentos' => $equip, 'colaboradores' => $colab, 'empresas' => sesmt_empresas(), 'empresas_responsaveis' => insp_empresas_responsaveis()];
 }

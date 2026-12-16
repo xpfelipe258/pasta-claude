@@ -48,6 +48,7 @@ const TUT_TOPICOS = [
   { id: 'glossario', mod: 'ini', aba: 'tutorial', titulo: 'Palavras usadas no sistema (glossário)', novo: '2026-11-17',
     resumo: 'O significado, em linguagem simples, das palavras que aparecem nas telas.',
     termos: [
+      ['Responsável da ocorrência', 'Empresa e colaborador vinculados a cada desvio ou não conformidade da inspeção, independentemente da empresa do cabeçalho.'],
       ['Planejamento de custos por atividade', 'Orçamento da equipe e dos equipamentos de uma atividade do catálogo, por período e dedicação. Compara recursos apontados e avanço lançado, sem gerar pagamentos.'],
       ['Receita prevista da meta', 'Quantidade que será executada × valor unitário do contrato da executora, distribuído pelos pesos do item do catálogo. É uma previsão bruta.'],
       ['Resultado previsto da atividade', 'Receita prevista da meta menos os custos orçados de equipe e equipamentos. Outros gastos fora do planejamento não entram nessa diferença.'],
@@ -247,10 +248,11 @@ const TUT_TOPICOS = [
       { t: 'No relatório, cada ficha tem contorno VERMELHO no lado "Antes" (a não conformidade e as fotos do registro) e contorno VERDE no lado "Depois" (a resposta da empresa e as fotos da correção). Resposta ainda não enviada fica com contorno tracejado cinza.', novo: '2026-12-15' },
     ] },
 
-  { id: 'inspecao', mod: 'qua', aba: 'sesmtocorr', titulo: 'Inspeção de frentes de serviço (SESMT)', novo: '2026-12-04',
+  { id: 'inspecao', mod: 'qua', aba: 'sesmtocorr', titulo: 'Inspeção de frentes de serviço (SESMT)', novo: '2026-12-16',
     quem: 'Técnico de segurança (SESMT) e engenharia', quando: 'Todo dia, antes de liberar as frentes de içamento e montagem.',
     resumo: 'O técnico marca cada item da inspeção como OK, não conforme ou não se aplica, anexa as fotos e o relatório técnico de SST e liberação das frentes sai pronto.',
     passos: [
+      { t: 'Ao adicionar Desvio ou Não conformidade, selecione a empresa responsável (Rótula, CMM Construtora ou Globo Aços) e depois o colaborador dessa empresa. Esses campos também aparecem nos itens não conformes do checklist. Cada ocorrência usa a sua atribuição, independentemente da empresa do cabeçalho. Para trocar a empresa, selecione novamente o colaborador. O relatório mostra os dois. Registros anteriores mantêm seu histórico.', novo: '2026-12-16', alvo: '[data-i=add-reg]' },
       { t: 'Na lista e na barra da inspeção há "Enviar ao Redmine": envia o relatório daquela inspeção. A engrenagem ⚙ configura o envio automático (destino salvo, um clique) ou define o envio só desta vez.', novo: '2026-12-04' },
       { t: 'Abra SESMT GERAL › Ocorrências e clique na sub-aba "Inspeção de frentes". Depois clique em "+ Nova inspeção".' },
       { t: 'Preencha a data, a empresa executante, o contratante e o local. Tudo é salvo sozinho enquanto você digita.' },

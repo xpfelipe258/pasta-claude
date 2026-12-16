@@ -390,9 +390,24 @@
     return `<span class="insp-lanc" data-lanc="${esc(chave)}" data-ldv="${desvio ? 1 : 0}" data-lnc="${nc ? 1 : 0}">${ps.join('')}</span>`;
   }
   const regItem = r => (r === 'nc' || r === 'so_desvio') ? r : 'ambos';   // padrão (e o antigo "desvio"): desvio + não conformidade
+  const empresaGrupo = nome => { const n=String(nome||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]/g,'');return n.startsWith('ROTULA')?'rotula':n.startsWith('CMM')?'cmm':n.startsWith('GLOBOACOS')?'globo':''; };
+  function atribuicaoHtml(path, v, chave) {
+    const empresas = ST.apoio.empresas_responsaveis || [];
+    const grupo = empresaGrupo(v.empresa), pessoas = (ST.apoio.colaboradores||[]).filter(c=>grupo && empresaGrupo(c.empresa)===grupo);
+    const legado = !v.empresa && !v.colaborador_id && !!(ST.ncs[chave] || ST.desvios[chave]);
+    return '<label>Empresa responsável *<select data-p="'+path+'.empresa"'+ro()+'><option value="">Selecione a empresa</option>'+empresas.map(e=>'<option value="'+esc(e.valor)+'"'+(e.grupo===grupo?' selected':'')+'>'+esc(e.nome)+'</option>').join('')+'</select></label>'+
+      '<label>Colaborador responsável *<select data-p="'+path+'.colaborador_id"'+ro()+(!grupo?' disabled':'')+'><option value="">'+(grupo?'Selecione o colaborador':'Selecione primeiro a empresa')+'</option>'+pessoas.map(c=>'<option value="'+c.id+'"'+(+v.colaborador_id===+c.id?' selected':'')+'>'+esc(c.nome)+(c.funcao?' · '+esc(c.funcao):'')+'</option>').join('')+'</select></label>'+
+      (legado?'<p class="nota full">Registro anterior: '+esc(v.responsavel||'responsável não informado')+'. Para alterar a atribuição, selecione empresa e colaborador.</p>':grupo&&!pessoas.length?'<p class="nota full">Nenhum colaborador ativo desta empresa. Inclua o nome e a empresa em SESMT › Colaboradores antes de vincular.</p>':'');
+  }
+  function atribuicaoPendente() {
+    const d=ST.atual.dados, values=[];
+    for(const [lista,pre] of [['equipamentos','e'],['frentes','f']])for(const b of d[lista]||[])for(const [k,v] of Object.entries(b.itens||{}))if(v.st==='nc')values.push([v,pre+'-'+b.uid+'-'+k]);
+    for(const r of d.registros||[])values.push([r,'r-'+r.uid]);
+    return values.some(([v,k])=>{const legado=!v.empresa&&!v.colaborador_id&&!!(ST.ncs[k]||ST.desvios[k]);return !legado&&(!v.empresa||!v.colaborador_id);});
+  }
   function lancarComoHtml(path, v, chave) {
     const reg = regItem(v.registro), nc = reg !== 'so_desvio';
-    return `<label>Lançar como<select data-p="${path}.registro"${ro()}>
+    return `${atribuicaoHtml(path, v, chave)}<label>Lançar como<select data-p="${path}.registro"${ro()}>
         <option value="ambos"${reg === 'ambos' ? ' selected' : ''}>Desvio e não conformidade (padrão)</option>
         <option value="nc"${reg === 'nc' ? ' selected' : ''}>Só não conformidade (Qualidade)</option>
         <option value="so_desvio"${reg === 'so_desvio' ? ' selected' : ''}>Só desvio (SESMT › Ocorrências)</option></select></label>
@@ -405,13 +420,13 @@
         <span class="insp-bt">${pe ? `<button type="button" data-i="rem-reg" data-k="${i}" style="color:#b91c1c">${ST.remover === 'reg' + i ? 'Confirmar remoção' : 'Remover'}</button>` : ''}</span></div>
       <div class="insp-nc">
         ${seloLanc(chave, !nc, nc)}
+        ${atribuicaoHtml(p, r, chave)}
         <label class="full">${nc ? 'Resumo da não conformidade' : 'Resumo do desvio'}<input data-p="${p}.titulo" value="${esc(r.titulo || '')}" maxlength="200" placeholder="${nc ? 'ex.: solda da mão francesa sem acabamento' : 'ex.: colaborador sem trava-quedas ancorado'}"${ro()}></label>
         <label>Frente<select data-p="${p}.frente"${ro()}><option value="">—</option>${fr.map(f => `<option value="${esc(f.uid)}"${f.uid === r.frente ? ' selected' : ''}>${esc(f.nome)}</option>`).join('')}</select></label>
         <label>Local<input data-p="${p}.local" value="${esc(r.local || '')}" placeholder="ex.: eixo 07 / H"${ro()}></label>
         <label>Gravidade<select data-p="${p}.gravidade"${ro()}>${Object.entries(GRAV).map(([k, t]) => `<option value="${k}"${(r.gravidade || 'media') === k ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
         ${nc ? '' : `<label>Tipo do desvio<select data-p="${p}.tipo_desvio"${ro()}>${TIPOS_DESVIO.map(t => `<option${(r.tipo_desvio || 'Ambiente') === t ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`}
         <label>${nc ? 'Prazo para a empresa responder' : 'Prazo da ação'}<input type="date" data-p="${p}.prazo" value="${esc(r.prazo || prazoPadrao())}"${ro()}></label>
-        <label>Responsável / envolvido<input data-p="${p}.responsavel" value="${esc(r.responsavel || '')}" list="inspColabLst"${ro()}></label>
         <label>Hora<input type="time" data-p="${p}.hora" value="${esc(r.hora || '')}"${ro()}></label>
         <label class="full">O que foi encontrado<textarea data-p="${p}.descricao"${ro()}>${esc(r.descricao || '')}</textarea></label>
         <label class="full">${nc ? 'Ação imediata / o que a empresa deve corrigir' : 'Ação tomada'}<textarea data-p="${p}.acao"${ro()}>${esc(r.acao || '')}</textarea></label>
@@ -460,6 +475,7 @@
     const a = ST.atual;
     if (!a || !podeEditar()) return true;
     if (!a.data || !String(a.empresa || '').trim()) { if (avisar) aviso('Informe a data e a empresa executante para salvar.', true); const s = document.getElementById('inspSt'); if (s) s.textContent = 'Preencha a data e a empresa para salvar.'; return false; }
+    if (atribuicaoPendente()) { const msg='Selecione empresa e colaborador responsável nos desvios e não conformidades.'; const s=document.getElementById('inspSt');if(s)s.textContent='Não salvo: '+msg;if(avisar)aviso(msg,true);return false; }
     if (ST.salvando) await ST.salvando.catch(() => { });
     const p = api('salvar', {}, { id: a.id, data: a.data, empresa: a.empresa, dados: a.dados });
     ST.salvando = p;
@@ -529,6 +545,12 @@
     }
     if (el.dataset.capa) { await capaSalvar({ [el.dataset.capa]: el.value }, 'Cliente da capa gravado.'); return; }
     if (el.dataset.foto && el.files && el.files.length) { const fs = [...el.files]; el.value = ''; await enviarFotos(el.dataset.foto, fs); return; }
+    if (el.dataset.p && /\.(empresa|colaborador_id)$/.test(el.dataset.p)) {
+      const ps=el.dataset.p.split('.'), campo=ps.pop();let v=a.dados;for(const p of ps)v=v[p];
+      if(campo==='empresa'){v.empresa=el.value;v.colaborador_id=0;v.responsavel='';}
+      else {const c=(ST.apoio.colaboradores||[]).find(c=>+c.id===+el.value&&empresaGrupo(c.empresa)===empresaGrupo(v.empresa));v.colaborador_id=c?+c.id:0;v.responsavel=c?c.nome:'';}
+      agendar(300);desenharEditor();return;
+    }
     if (el.dataset.p && (el.type === 'checkbox' || el.tagName === 'SELECT')) {
       setPath(a.dados, el.dataset.p, el.type === 'checkbox' ? (el.checked ? 1 : 0) : el.value);
       agendar(300);
@@ -610,10 +632,10 @@
         if (ST.excluir !== id) { ST.excluir = id; desenharLista(); return; }
         ST.excluir = 0; await api('excluir', { id }, {}); await carregarLista(); desenharLista(); aviso('Inspeção excluída.');
       }
-      else if (i === 'voltar') { if (ST.sujo) await salvar(false); await carregarLista(); desenharLista(); }
+      else if (i === 'voltar') { if (ST.sujo && !(await salvar(true))) return; await carregarLista(); desenharLista(); }
       else if (i === 'salvar') await salvar(true);
       else if (i === 'add-eq') { ST.atual.dados.equipamentos.push(blocoEquip()); agendar(); desenharEditor(); }
-      else if (i === 'add-reg') { ST.atual.dados.registros.push({ uid: uid(), tipo: b.dataset.t === 'nc' ? 'nc' : 'desvio', titulo: '', descricao: '', frente: '', local: '', gravidade: 'media', tipo_desvio: 'Ambiente', prazo: prazoPadrao(), acao: '', responsavel: '', hora: '' }); agendar(); desenharEditor(); }
+      else if (i === 'add-reg') { ST.atual.dados.registros.push({ uid: uid(), tipo: b.dataset.t === 'nc' ? 'nc' : 'desvio', titulo: '', descricao: '', frente: '', local: '', gravidade: 'media', tipo_desvio: 'Ambiente', prazo: prazoPadrao(), acao: '', empresa: '', colaborador_id: 0, responsavel: '', hora: '' }); agendar(); desenharEditor(); }
       else if (i === 'rem-reg') {
         if (ST.remover !== 'reg' + b.dataset.k) { ST.remover = 'reg' + b.dataset.k; desenharEditor(); return; }
         ST.remover = ''; ST.atual.dados.registros.splice(+b.dataset.k, 1); agendar(); desenharEditor();
@@ -758,8 +780,8 @@
 
     // ---- desvios e não conformidades lançados (checklist + avulsos)
     const lanc = [
-      ...ncs.map(n => ({ chave: `${n.tipo}-${n.b.uid}-${n.it.k}`, reg: regItem(n.v.registro), titulo: n.it.nome, onde: n.tipo === 'e' ? nomeEq(n.b, eqs.indexOf(n.b)) : n.b.nome, grav: n.v.paralisou ? 'alta' : 'media', prazo: n.v.prazo_nc || '', origem: 'checklist' })),
-      ...regs.map(r => ({ chave: 'r-' + r.uid, reg: r.tipo === 'nc' ? 'nc' : 'desvio', titulo: r.titulo || (r.tipo === 'nc' ? 'Não conformidade' : 'Desvio'), onde: (frPorUid[r.frente] || {}).nome || r.local || '—', grav: r.gravidade || 'media', prazo: r.prazo || '', origem: 'avulso', r })),
+      ...ncs.map(n => ({ chave: `${n.tipo}-${n.b.uid}-${n.it.k}`, reg: regItem(n.v.registro), titulo: n.it.nome, onde: n.tipo === 'e' ? nomeEq(n.b, eqs.indexOf(n.b)) : n.b.nome, grav: n.v.paralisou ? 'alta' : 'media', prazo: n.v.prazo_nc || '', origem: 'checklist', empresa: n.v.empresa || insp.empresa, responsavel: n.v.responsavel || '' })),
+      ...regs.map(r => ({ chave: 'r-' + r.uid, reg: r.tipo === 'nc' ? 'nc' : 'desvio', titulo: r.titulo || (r.tipo === 'nc' ? 'Não conformidade' : 'Desvio'), onde: (frPorUid[r.frente] || {}).nome || r.local || '—', grav: r.gravidade || 'media', prazo: r.prazo || '', origem: 'avulso', empresa: r.empresa || insp.empresa, responsavel: r.responsavel || '', r })),
     ];
     if (lanc.length) {
       const sReg = s++;
@@ -767,8 +789,8 @@
       const ondeTxt = x => [x.reg !== 'nc' ? 'SESMT › Ocorrências (desvio)' : '', !['desvio', 'so_desvio'].includes(x.reg) ? (ncInfo[x.chave] ? `Qualidade: ${ncInfo[x.chave].codigo} (${SIT_NC[ncInfo[x.chave].situacao] || ncInfo[x.chave].situacao})` : 'Qualidade (não lançada)') : ''].filter(Boolean).join(' · ');
       corpo += `<h2>${sReg}. Desvios e não conformidades registrados</h2>
         <p>Os registros abaixo foram lançados a partir desta inspeção: os desvios em SESMT › Ocorrências e as não conformidades em Qualidade, onde a empresa executante responde e a gerenciadora valida.</p>
-        <table class="in-nr"><thead><tr><th>#</th><th>Registro</th><th>Tipo</th><th>Onde</th><th>Gravidade</th><th>Prazo</th><th>Lançado em</th></tr></thead><tbody>
-        ${lanc.map((x, i) => `<tr><td>${dois(i + 1)}</td><td><b>${esc(x.titulo)}</b>${x.origem === 'avulso' ? '' : '<br><small>item do checklist</small>'}</td><td>${tipoTxt(x)}</td><td>${esc(x.onde)}</td><td>${esc(GRAV[x.grav] || x.grav)}</td><td>${x.prazo ? esc(br(x.prazo)) : '—'}</td><td>${esc(ondeTxt(x))}</td></tr>`).join('')}</tbody></table>`;
+        <table class="in-nr"><thead><tr><th>#</th><th>Registro</th><th>Tipo</th><th>Onde</th><th>Empresa / colaborador responsável</th><th>Gravidade</th><th>Prazo</th><th>Lançado em</th></tr></thead><tbody>
+        ${lanc.map((x, i) => `<tr><td>${dois(i + 1)}</td><td><b>${esc(x.titulo)}</b>${x.origem === 'avulso' ? '' : '<br><small>item do checklist</small>'}</td><td>${tipoTxt(x)}</td><td>${esc(x.onde)}</td><td>${esc(x.empresa)}<br>${esc(x.responsavel||'—')}</td><td>${esc(GRAV[x.grav] || x.grav)}</td><td>${x.prazo ? esc(br(x.prazo)) : '—'}</td><td>${esc(ondeTxt(x))}</td></tr>`).join('')}</tbody></table>`;
       lanc.filter(x => x.origem === 'avulso').forEach((x, i) => {
         const r = x.r;
         corpo += `<h3>${sReg}.${i + 1} ${esc(tipoTxt(x))}: ${esc(x.titulo)}</h3><ul class="in-ul">
