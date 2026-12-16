@@ -60,6 +60,37 @@ function dash_metricas(array $itens): array {
 function dash_fmt(float $v,string $base): string { return $base==='peso' ? number_format($v/1000,$v>=1000?0:1,',','.').' t' : number_format($v,0,',','.').' un'; }
 function dash_barra(string $rot,float $pct,string $cls=''): string { $p=max(0,min(100,$pct)); return '<div class="dm-lin"><div><span>'.h($rot).'</span><b>'.dsh_p($pct).'</b></div><div class="dm-bar"><i class="'.$cls.'" style="width:'.round($p,1).'%"></i></div></div>'; }
 
+
+// ---------------------------------------------------------------- gráficos (SVG no servidor, uma série por cartão, dica ao passar o mouse)
+function dsh_meses($comp,$n){ $tz=new DateTimeZone('America/Sao_Paulo'); $out=[]; $d=new DateTimeImmutable($comp.'-01',$tz); for($i=$n-1;$i>=0;$i--){ $m=$d->modify("-$i months"); $out[]=$m->format('Y-m'); } return $out; }
+function dsh_mesrot($ym){ $r=['','jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez']; return $r[(int)substr($ym,5,2)].'/'.substr($ym,2,2); }
+// colunas verticais: $pts = [[rótulo, valor, dica], …]; destaque = índice da coluna em cor cheia (as outras ficam mais claras)
+function dsh_colunas(array $pts,$fmt,$titulo,$destaque=null){
+  if(!$pts || max(array_map(fn($p)=>(float)$p[1],$pts))<=0) return '<p class="db-gvazio">Sem lançamentos no período.</p>';
+  $W=300; $H=104; $base=84; $topo=16; $n=count($pts); $max=max(array_map(fn($p)=>(float)$p[1],$pts)); $gap=$n>20?2:6; $bw=($W-($n-1)*$gap)/$n;
+  $svg='<svg class="db-graf" viewBox="0 0 '.$W.' '.$H.'" role="img" aria-label="'.h($titulo).'"><line x1="0" x2="'.$W.'" y1="'.$base.'" y2="'.$base.'" class="g-base"/>';
+  $passo=$n>12?(int)ceil($n/8):1; $rotMax=false;
+  foreach($pts as $i=>$p){
+    $v=(float)$p[1]; $hh=$max>0?($v/$max)*($base-$topo):0; $x=$i*($bw+$gap); $y=$base-$hh; $forte=$destaque===null || $destaque===$i;
+    $svg.='<g><title>'.h($p[2]).'</title><rect x="'.round($x,1).'" y="'.$topo.'" width="'.round($bw,1).'" height="'.($base-$topo).'" fill="transparent"/>';
+    if($hh>0.5){ $r=min(4,$bw/2,$hh); $svg.='<path class="g-bar'.($forte?'':' g-fraca').'" d="M'.round($x,1).' '.$base.'V'.round($y+$r,1).'Q'.round($x,1).' '.round($y,1).' '.round($x+$r,1).' '.round($y,1).'H'.round($x+$bw-$r,1).'Q'.round($x+$bw,1).' '.round($y,1).' '.round($x+$bw,1).' '.round($y+$r,1).'V'.$base.'Z"/>'; }
+    if($i%$passo===0 || $i===$n-1) $svg.='<text x="'.round($x+$bw/2,1).'" y="'.($base+13).'" class="g-eixo">'.h($p[0]).'</text>';
+    if(($destaque===$i || ($destaque===null && $v===$max && empty($rotMax) && ($rotMax=true))) && $v>0) { $cx=$x+$bw/2; $anc=$cx>$W*0.7?'end':($cx<$W*0.3?'start':'middle'); $tx=$anc==='end'?$x+$bw:($anc==='start'?$x:$cx); $svg.='<text x="'.round($tx,1).'" y="'.round(max(11,$y-4),1).'" class="g-val" text-anchor="'.$anc.'">'.h($fmt($v)).'</text>'; }
+    $svg.='</g>';
+  }
+  return $svg.'</svg>';
+}
+// barras horizontais de percentual: $linhas = [[rótulo, %, dica], …]
+function dsh_barras(array $linhas){
+  $o='<div class="db-hb">'; foreach($linhas as $l){ $p=max(0,min(100,(float)$l[1])); $o.='<div title="'.h($l[2]).'"><span>'.h($l[0]).'</span><i><b style="width:'.round($p,1).'%"></b></i><em>'.dsh_p($l[1]).'</em></div>'; } return $o.'</div>';
+}
+// barra empilhada por situação com legenda e quantidade: $partes = [[rótulo, n, cor], …]
+function dsh_pilha(array $partes){
+  $tot=array_sum(array_map(fn($p)=>$p[1],$partes)); if($tot<=0) return '';
+  $o='<div class="db-pilha" role="img" aria-label="Distribuição por situação">'; foreach($partes as $p){ if($p[1]<=0) continue; $o.='<i style="flex:'.$p[1].';background:'.$p[2].'" title="'.h($p[0].': '.$p[1]).'"></i>'; }
+  $o.='</div><div class="db-leg">'; foreach($partes as $p){ $o.='<span><i style="background:'.$p[2].'"></i>'.h($p[0]).' <b>'.(int)$p[1].'</b></span>'; } return $o.'</div>';
+}
+
 $areas=[];      // cartões por área
 $atencao=[];    // pontos de atenção (só o que pede ação)
 $falhas=[];     // área que não pôde ser lida (não derruba a tela)
@@ -107,6 +138,7 @@ if($pode('suprimentos')) try {
       ['Remessas que chegaram em '.$compNome,dsh_n($remMes),dsh_url('estrem'),''],
       ['Solicitações: em edição · finalizadas sem envio',$sol['rascunho'].' · '.$sol['criada'],dsh_url('estsol'),$sol['criada']?'am':''],
     ],
+    'graf'=>$porTipo?['tit'=>'Material recebido por tipo','html'=>dsh_barras(array_map(fn($t,$m)=>[ucfirst(strtolower($t)),$m['pctChegou'],ucfirst(strtolower($t)).': '.dash_fmt($m['chegou'],$m['base']).' de '.dash_fmt($m['planejado'],$m['base']).' ('.$m['n'].' itens)'],array_slice(array_keys($porTipo),0,5),array_slice(array_values($porTipo),0,5)))]:null,
     'nota'=>'“Recebido” é limitado ao planejado de cada item; remessa atrasada = data prevista já passou e não há data de chegada na obra.',
     'links'=>[['Materiais',dsh_url('estmat')],['Remessas',dsh_url('estrem')],['Solicitação',dsh_url('estsol')]]];
 } catch(Throwable $e) { $falhas[]='Suprimentos'; }
@@ -121,6 +153,9 @@ if($pode('consumo') && $M) try {
     $custo+=$c; $comb+=$cb; $litros+=(float)($u['litros']??0);
     $eqN=trim((string)($u['equipamento']??'')); if($eqN!==''){ $usados[$eqN]=true; $porEq[$eqN]=($porEq[$eqN]??0)+$c+$cb; }
   }
+  $meses=dsh_meses($comp,6); $porMes=array_fill_keys($meses,0.0);
+  foreach($usos as $u){ $ym=substr(dsh_iso($u['data']??''),0,7); if(isset($porMes[$ym])) $porMes[$ym]+=(float)($u['custo']??0)+(float)($u['custo_combustivel']??0); }
+  $grafCons=dsh_colunas(array_map(fn($ym)=>[dsh_mesrot($ym),$porMes[$ym],dsh_mesrot($ym).': '.dsh_rs($porMes[$ym])],$meses),fn($v)=>dsh_rs($v),"Equipamentos e combustível por mês",5);
   arsort($porEq); $topEq=$porEq? array_key_first($porEq) : '';
   $eqs=array_values(array_filter($T['equipamentos']??[],fn($e)=>strtoupper(trim((string)($e['situacao']??'')))!=='DESMOBILIZADO' && ($emp==='' || dsh_da_emp($e['responsavel']??'',$emp) || isset($usados[trim((string)($e['equipamento']??''))]))));
   $manut=count(array_filter($eqs,fn($e)=>strtoupper(trim((string)($e['situacao']??'')))==='MANUTENÇÃO' || strtoupper(trim((string)($e['situacao']??'')))==='MANUTENCAO'));
@@ -137,6 +172,7 @@ if($pode('consumo') && $M) try {
       ['Em manutenção',dsh_n($manut),dsh_url('equip'),$manut?'am':''],
       ['Documentos vencidos · a vencer em 30 dias',$docVenc.' · '.$docAVencer,dsh_url('equip'),$docVenc?'vm':($docAVencer?'am':'')],
     ],
+    'graf'=>['tit'=>'Equipamentos + combustível — últimos 6 meses','html'=>$grafCons],
     'nota'=>'Valores lançados em Uso de equipamentos (custo + abastecimento). A locação mensal fixa entra no desconto da Medição, não aqui.',
     'links'=>[['Equipamentos',dsh_url('equip')],['Consumo físico',dsh_url('estcons')]]];
 } catch(Throwable $e) { $falhas[]='Consumo'; }
@@ -144,13 +180,17 @@ if($pode('consumo') && $M) try {
 // ================================================================ FINANCEIRO (medição e contas a pagar)
 if($pode('financeiro')) try {
   $lin=[]; $prin=null;
-  $med=dashobras_medicao(obra_atual_id(),[$ateComp,$fimMesAnt]);
+  $mesesF=dsh_meses($comp,6); $datasF=[]; foreach($mesesF as $ym){ $datasF[$ym]=min($hoje,(new DateTimeImmutable($ym.'-01',$tz))->modify('last day of this month')->format('Y-m-d')); }
+  $antes6=(new DateTimeImmutable($mesesF[0].'-01',$tz))->modify('-1 day')->format('Y-m-d');
+  $med=dashobras_medicao(obra_atual_id(),array_values(array_unique(array_merge([$ateComp,$fimMesAnt,$antes6],array_values($datasF))))); $grafFin='';
   if(empty($med['vazio'])){
     $pick=function($pd) use ($emp){ if($emp==='') return ['m'=>(float)$pd['medido'],'c'=>null];
       foreach($pd['por_empresa'] as $k=>$v){ if(dsh_norm($k)===dsh_norm($emp)) return ['m'=>(float)$v['medido'],'c'=>(float)$v['contrato']]; } return ['m'=>0.0,'c'=>0.0]; };
     $a=$pick($med['por_data'][$ateComp]); $b=$pick($med['por_data'][$fimMesAnt]);
     $contrato=$a['c']??(float)$med['contrato']; $noMes=max(0,round($a['m']-$b['m'],2)); $pct=$contrato>0?$a['m']/$contrato*100:0;
     $prin=['rot'=>'Produção medida em '.$compNome,'val'=>dsh_rs($noMes),'sub'=>'acumulado '.dsh_rs($a['m']).' · '.dsh_p($pct).' do contrato','barra'=>$pct,'href'=>dsh_url('bm')];
+    $ptsF=[]; $prev=$pick($med['por_data'][$antes6])['m']; foreach($datasF as $ym=>$dt){ $cur=$pick($med['por_data'][$dt])['m']; $v=max(0,round($cur-$prev,2)); $ptsF[]=[dsh_mesrot($ym),$v,dsh_mesrot($ym).': '.dsh_rs($v).' medidos']; $prev=$cur; }
+    $grafFin=dsh_colunas($ptsF,fn($v)=>dsh_rs($v),'Produção medida por mês',5);
     $lin[]=['Contrato do catálogo da medição',dsh_rs($contrato),dsh_url('bm'),''];
     $lin[]=['Saldo a medir',dsh_rs(max(0,$contrato-$a['m'])),dsh_url('bm'),''];
   }
@@ -180,6 +220,7 @@ if($pode('financeiro')) try {
   $areas[]=['id'=>'fin','nome'=>'Financeiro','sub'=>'Medição (BM) e contas a pagar','ico'=>'R$','aba'=>'bm',
     'prin'=>$prin?:['rot'=>'Medição','val'=>'—','sub'=>'catálogo da medição ainda não cadastrado','href'=>dsh_url('bm')],
     'lin'=>$lin,
+    'graf'=>!empty($grafFin)?['tit'=>'Produção medida por mês — últimos 6 meses','html'=>$grafFin]:null,
     'nota'=>'Produção medida = avanço lançado × valor do catálogo do BM, antes dos descontos (sinal, equipamentos, alimentação). O valor a faturar fica no Boletim.',
     'links'=>array_values(array_filter([['Medição (BM)',dsh_url('bm')],$emp===''?['Contas a pagar',dsh_url('contaspagar')]:null,['Custos por atividade',dsh_url('custosativ')]]))];
 } catch(Throwable $e) { $falhas[]='Financeiro'; }
@@ -194,6 +235,7 @@ if($pode('gestao') && $M) try {
   $porDia=[]; foreach($ef as $l){ $d=dsh_iso($l['data']??''); if($d!=='') $porDia[$d]=($porDia[$d]??0)+(float)($l['quantidade']??0); }
   ksort($porDia); $ultDia=$porDia? array_key_last($porDia) : ''; $diasMes=array_filter($porDia,fn($k)=>substr($k,0,7)===$comp,ARRAY_FILTER_USE_KEY);
   $mediaMes=$diasMes? array_sum($diasMes)/count($diasMes) : 0; $picoMes=$diasMes? max($diasMes) : 0;
+  $grafEf=$diasMes?dsh_colunas(array_map(fn($d,$v)=>[substr($d,8,2),$v,dsh_br($d).': '.dsh_n($v).' pessoas'],array_keys($diasMes),array_values($diasMes)),fn($v)=>dsh_n($v).' pessoas','Efetivo por dia no mês'):'';
   $tAtras=0; $tProx=0;
   try { foreach(q_global("SELECT data_fim FROM tarefas WHERE responsavel_id = ? AND status IN ('pendente','andamento')",[(int)$eu['id']])->fetchAll() as $t){ $f=substr((string)$t['data_fim'],0,10); if($f==='') continue; if($f<$hoje)$tAtras++; elseif($f<=$daqui7)$tProx++; } } catch(Throwable $e) { }
   $add('Gestão','Impactos em aberto',$aberto.' impacto(s) sem solução'.($abertoVelho?' ('.$abertoVelho.' há mais de 7 dias)':''),$aberto,$abertoVelho?'vm':'am',dsh_url('impactos'));
@@ -207,6 +249,7 @@ if($pode('gestao') && $M) try {
       ['Efetivo médio · pico no mês',$diasMes?dsh_n($mediaMes,1).' · '.dsh_n($picoMes):'—',dsh_url('dp'),''],
       ['Suas tarefas: atrasadas · vencem em 7 dias',$tAtras.' · '.$tProx,dsh_url('tarefas'),$tAtras?'vm':($tProx?'am':'')],
     ],
+    'graf'=>$grafEf?['tit'=>'Efetivo por dia em '.$compNome,'html'=>$grafEf]:null,
     'nota'=>$semEfetivo?'Efetivo sem lançamento há '.dsh_dias($ultDia,$hoje).' dias: confira o Pessoal.':'Impactos lançados à mão; os automáticos de remessa ficam no detalhe da aba Impactos.',
     'links'=>[['Impactos',dsh_url('impactos')],['Pessoal',dsh_url('dp')],['Tarefas',dsh_url('tarefas')]]];
 } catch(Throwable $e) { $falhas[]='Gestão'; }
@@ -237,9 +280,11 @@ if($pode('qualidade') && $M) try {
     if($loc){ $lin[]=['Checklist CMM: locais liberados · itens atrasados',$lib.' de '.$loc.' · '.$chkAtras,dsh_url('qualidade',['sub'=>'checklist']),$chkAtras?'vm':''];
       $add('Qualidade','Checklist atrasado',$chkAtras.' item(ns) de fixação, torque ou pintura além do prazo',$chkAtras,'vm',dsh_url('qualidade',['sub'=>'checklist'])); }
   } catch(Throwable $e) { /* sem acesso ao checklist ou checklist ainda vazio */ }
+  $grafQual=dsh_pilha([['Aguardando resposta',$q['aberta'],'#dc2626'],['Em andamento',$q['andamento'],'#93c5fd'],['Respondida (aprovar)',$q['respondida'],'#2563eb'],['Concluída',$q['concluida'],'#16a34a']]);
   $areas[]=['id'=>'qual','nome'=>'Qualidade','sub'=>'Não conformidades e checklist','ico'=>'✓','aba'=>'qualidade',
     'prin'=>['rot'=>'Não conformidades em aberto','val'=>dsh_n($abertas),'sub'=>dsh_n($q['concluida']).' concluída(s) de '.dsh_n(count($ncs)).' registrada(s)','tom'=>$atras?'vm':($abertas?'am':'vd'),'barra'=>count($ncs)?$q['concluida']/count($ncs)*100:null,'href'=>dsh_url('qualidade',['sub'=>'nc','sit'=>'pendente'])],
     'lin'=>$lin,
+    'graf'=>$grafQual?['tit'=>'Não conformidades por situação','html'=>$grafQual]:null,
     'nota'=>'NC com mais de uma empresa conta uma vez. Respondida = a empresa enviou a resposta e falta a aprovação da gerenciadora.',
     'links'=>[['Não conformidades',dsh_url('qualidade',['sub'=>'nc'])],['Dashboard de qualidade',dsh_url('qualidade',['sub'=>'dashboard'])]]];
 } catch(Throwable $e) { $falhas[]='Qualidade'; }
@@ -251,6 +296,8 @@ if($pode('sesmt')) try {
     sesmt_garantir_esquema();
     $oc=sesmt_ocorrencias_dados(); $pend=0; $atr=0; $mes=0; $ultAc='';
     foreach($oc as $o){ if($o['situacao']!=='Tratada') $pend++; if($o['situacao']==='Atrasada') $atr++; if(substr((string)$o['data'],0,7)===$comp) $mes++; if($o['familia']==='Acidente' && $o['data']>$ultAc) $ultAc=substr((string)$o['data'],0,10); }
+    $mesesS=dsh_meses($comp,6); $ocM=array_fill_keys($mesesS,0); foreach($oc as $o){ $ym=substr((string)$o['data'],0,7); if(isset($ocM[$ym])) $ocM[$ym]++; }
+    $grafSes=array_sum($ocM)?dsh_colunas(array_map(fn($ym)=>[dsh_mesrot($ym),$ocM[$ym],dsh_mesrot($ym).': '.$ocM[$ym].' ocorrência(s)'],$mesesS),fn($v)=>dsh_n($v),'Ocorrências por mês',5):'';
     $lin=[
       ['Ações corretivas atrasadas',dsh_n($atr),dsh_url('sesmtocorr'),$atr?'vm':''],
       ['Ocorrências registradas no mês',dsh_n($mes),dsh_url('sesmtocorr'),''],
@@ -266,6 +313,7 @@ if($pode('sesmt')) try {
     $areas[]=['id'=>'ses','nome'=>'SESMT','sub'=>'Segurança, ocorrências e ações corretivas','ico'=>'+','aba'=>'sesmtocorr',
       'prin'=>['rot'=>'Ocorrências pendentes','val'=>dsh_n($pend),'sub'=>'acidentes não concluídos + desvios e incidentes sem conclusão','tom'=>$atr?'vm':($pend?'am':'vd'),'href'=>dsh_url('sesmtocorr')],
       'lin'=>$lin,
+      'graf'=>$grafSes?['tit'=>'Ocorrências registradas — últimos 6 meses','html'=>$grafSes]:['tit'=>'Ocorrências registradas — últimos 6 meses','html'=>'<p class="db-gvazio">Nenhuma ocorrência nos últimos 6 meses.</p>'],
       'nota'=>'Acidentes, desvios e incidentes conforme o vínculo empresarial do usuário. ASO e treinamentos abrem em Gestão › Pessoal.',
       'links'=>[['Ocorrências',dsh_url('sesmtocorr')],['Pessoal (ASO e treinamentos)',dsh_url('dp',['reg'=>'aso'])]]];
   }
@@ -309,6 +357,14 @@ $COR=['sup'=>'#2563eb','cons'=>'#d97706','fin'=>'#047857','ges'=>'#7c3aed','qual
 .db-prin span{font-size:.8rem;color:var(--fg2)}.db-prin b{display:block;font-size:1.9rem;font-weight:850;color:var(--ac);line-height:1.15;margin:2px 0}
 .db-prin b.vm{color:#dc2626}.db-prin b.am{color:#d97706}.db-prin b.vd{color:#16a34a}.db-prin small{color:var(--fg2);font-size:.78rem}
 .db-prin .dm-bar{margin-top:8px}.db-prin .dm-bar i{background:var(--ac)}
+.db-gwrap{padding:10px 0 6px;border-bottom:1px solid var(--linha)}.db-gtit{font-size:.72rem;color:var(--fg2);text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px}
+.db-graf{width:100%;height:auto;display:block}.db-graf .g-bar{fill:var(--ac)}.db-graf .g-fraca{fill:var(--ac);opacity:.38}.db-graf g:hover .g-bar{opacity:1;filter:brightness(1.1)}
+.db-graf .g-base{stroke:var(--linha-forte,#cbd5e1);stroke-width:1}.db-graf .g-eixo{font-size:9px;fill:var(--fg2);text-anchor:middle}.db-graf .g-val{font-size:10px;font-weight:700;fill:var(--fg)}
+.db-hb>div{display:grid;grid-template-columns:92px 1fr 44px;gap:8px;align-items:center;font-size:.76rem;margin:5px 0}.db-hb span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg2)}
+.db-hb i{height:8px;border-radius:4px;background:var(--linha);overflow:hidden;display:block}.db-hb i b{display:block;height:100%;border-radius:4px;background:var(--ac)}.db-hb em{font-style:normal;font-weight:700;text-align:right}
+.db-pilha{display:flex;gap:2px;height:14px;border-radius:4px;overflow:hidden}.db-pilha i{display:block;min-width:3px}
+.db-leg{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:7px;font-size:.74rem;color:var(--fg2)}.db-leg span{display:inline-flex;align-items:center;gap:5px}.db-leg i{width:10px;height:10px;border-radius:3px;display:inline-block}.db-leg b{color:var(--fg)}
+.db-gvazio{margin:4px 0;font-size:.78rem;color:var(--fg2)}
 .db-lin{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:9px 2px;border-bottom:1px solid var(--linha);text-decoration:none;color:var(--fg);font-size:.84rem}
 .db-lin:hover{background:var(--acento-suave,rgba(0,0,0,.03))}.db-lin b{white-space:nowrap;font-weight:750}.db-lin b:after{content:" ›";color:var(--fg2);font-weight:400}
 .db-lin b.vm{color:#dc2626}.db-lin b.am{color:#d97706}.db-lin b.az{color:#2563eb}
@@ -344,6 +400,7 @@ $COR=['sup'=>'#2563eb','cons'=>'#d97706','fin'=>'#047857','ges'=>'#7c3aed','qual
     <article class="db-card" style="--ac:<?=h($COR[$c['id']])?>">
       <header><a class="ic" href="<?=h(dsh_url($c['aba']))?>" aria-hidden="true"><?=h($c['ico'])?></a><div><h4><?=h($c['nome'])?></h4><small><?=h($c['sub'])?></small></div><a class="ir" href="<?=h(dsh_url($c['aba']))?>" title="Abrir <?=h($c['nome'])?>">↗</a></header>
       <a class="db-prin" href="<?=h($p['href'])?>"><span><?=h($p['rot'])?></span><b class="<?=h($p['tom']??'')?>"><?=h($p['val'])?></b><small><?=h($p['sub'])?></small><?php if(isset($p['barra']) && $p['barra']!==null):?><div class="dm-bar"><i style="width:<?=round(max(0,min(100,$p['barra'])),1)?>%"></i></div><?php endif;?></a>
+      <?php if(!empty($c['graf'])):?><div class="db-gwrap"><div class="db-gtit"><?=h($c['graf']['tit'])?></div><?=$c['graf']['html']?></div><?php endif;?>
       <?php foreach($c['lin'] as $l):?><a class="db-lin" href="<?=h($l[2])?>"><span><?=h($l[0])?></span><b class="<?=h($l[3])?>"><?=h($l[1])?></b></a><?php endforeach;?>
       <p class="db-nota"><?=h($c['nota'])?></p>
       <div class="db-links"><?php foreach($c['links'] as $k):?><a href="<?=h($k[1])?>"><?=h($k[0])?></a><?php endforeach;?></div>

@@ -681,7 +681,7 @@ const QUAL_CSS = `<style>
 .nc-ad{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
 .nc-lado{border:3px solid #98a2b3;border-radius:6px;padding:8px 10px;background:#fcfcfd}.nc-lado.antes{border-color:#b42318;background:#fffbfa}.nc-lado.depois{border-color:#067647;background:#f6fef9}
 .nc-resp-emp{border:2px dashed #98a2b3;border-radius:5px;padding:6px 8px;margin:6px 0;background:#fff}.nc-resp-emp.ok{border:2px solid #067647;background:#ecfdf3}
-.nc-lado h4{margin:0 0 6px;font-size:11px;letter-spacing:.06em;text-transform:uppercase}.nc-lado.antes h4{color:#b42318}.nc-lado.depois h4{color:#067647}
+.nc-lado h4{margin:0 0 6px;font-size:11px;letter-spacing:.06em;text-transform:uppercase}.nc-lado.antes h4{color:#b42318}.nc-lado.depois h4{color:#067647}.nc-lado.depois.pend{border-color:#98a2b3;background:#f9fafb}.nc-lado.depois.pend h4{color:#667085}
 .nc-txt{white-space:pre-wrap;margin:2px 0 8px;font-size:12px}.nc-rot{font-size:10px;color:#667085;text-transform:uppercase;font-weight:700;margin:6px 0 2px}
 .nc-fotos{display:grid;grid-template-columns:1fr;gap:8px;margin-top:6px}.nc-fotos figure{margin:0;border:1px solid #1f3a5f;border-radius:5px;padding:4px;background:#fff;break-inside:avoid}.nc-fotos.antes figure{border:2px solid #b42318}.nc-fotos.depois figure{border:2px solid #067647}
 .nc-fotos .nc-quadro{border:1px solid #cbd5e1;background:#f1f5f9;display:flex;align-items:center;justify-content:center;min-height:90px;padding:2px}
@@ -713,7 +713,8 @@ async function qualBlocos(lista, empresaUnica, comFotos) {
         <div class="nc-lado antes"><h4>Antes — não conformidade</h4>
           <div class="nc-rot">Descrição</div><div class="nc-txt">${esc(n.descricao || n.titulo || '—')}</div>
           ${comFotos ? fotosHtml(n, 'antes') : ''}</div>
-        <div class="nc-lado depois"><h4>Depois — resposta${ec.length > 1 ? 's das empresas' : ' da empresa'}</h4>
+        ${(() => { const resp = ec.filter(e => qualRespDe(n, e).acao).length, todas = resp === ec.length;   // verde só com a resposta enviada; sem resposta (ou faltando empresa) fica cinza
+          return `<div class="nc-lado depois${todas ? '' : ' pend'}"><h4>Depois — ${todas ? 'resposta' + (ec.length > 1 ? 's das empresas' : ' da empresa') : (resp ? `aguardando ${ec.length - resp} de ${ec.length} empresas` : 'aguardando resposta' + (ec.length > 1 ? ' das empresas' : ' da empresa'))}</h4>`; })()}
           ${ec.map(e => { const r = qualRespDe(n, e), pend = qualPendenteEmp(n, e);
             return `<div class="nc-resp-emp${r.acao ? ' ok' : ''}">${ec.length > 1 ? `<div class="nc-rot">Empresa</div><div class="nc-txt"><b>${esc(e)}</b></div>` : ''}
           ${r.acao ? `<div class="nc-rot">Descrição do que foi feito e corrigido</div><div class="nc-txt">${esc(r.acao)}</div>` : `<div class="nc-vazio">${pend ? 'Aguardando a resposta' + (ec.length > 1 ? ' de ' + esc(e) : ' da empresa') + (n.prazo ? ' até ' + fdA(n.prazo) : '') + '.' : 'Sem resposta registrada.'}</div>`}

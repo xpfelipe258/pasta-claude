@@ -251,7 +251,7 @@ const TUT_TOPICOS = [
       { t: 'Uma não conformidade pode ter mais de uma empresa: cada uma responde a sua parte, e ela só fica RESPONDIDA para a gerenciadora quando todas responderem. A empresa que já respondeu a sua parte já vê a linha azul.' },
       { t: 'O botão "Relatório" abre a janela em 4 passos: 1. Empresa (todas ou uma); 2. Situação (marque um ou mais quadros; nenhum marcado = todas); 3. Período de registro (em branco = desde o início); 4. Conteúdo (fichas antes × depois com fotos). Depois clique em "Visualizar relatório".', alvo: '#qualRel', novo: '2026-12-07' },
       { t: '"Relatório de não conformidades" gera o geral ou o de uma empresa, com ANTES × DEPOIS lado a lado (descrição e fotos); o botão "Relatório" de cada linha gera a ficha individual para assinatura. Ambos saem em PDF.', alvo: '#qualRel' },
-      { t: 'No relatório, cada ficha tem contorno VERMELHO no lado "Antes" (a não conformidade e as fotos do registro) e contorno VERDE no lado "Depois" (a resposta da empresa e as fotos da correção). Resposta ainda não enviada fica com contorno tracejado cinza.', novo: '2026-12-15' },
+      { t: 'No relatório, cada ficha tem contorno VERMELHO no lado "Antes" (a não conformidade e as fotos do registro) e contorno VERDE no lado "Depois" só quando a empresa já enviou a resposta (texto e fotos da correção). NC aguardando resposta fica com o lado "Depois" CINZA, com o título "aguardando resposta".', novo: '2026-12-16' },
     ] },
 
   { id: 'inspecao', mod: 'qua', aba: 'sesmtocorr', titulo: 'Inspeção de frentes de serviço (SESMT)', novo: '2026-12-16',
