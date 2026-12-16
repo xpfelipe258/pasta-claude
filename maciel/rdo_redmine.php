@@ -48,6 +48,30 @@ function rdo_redmine_erro_upload(int $http, array $diagnostico = []): string
     return 'O Redmine não confirmou o recebimento do PDF. Nenhuma tarefa foi criada por esta tentativa. (HTTP ' . $http . ')';
 }
 
+
+/** Registro das tentativas de envio do RDO da gestão ao Redmine (sistema.rdo_redmine_envios = {dia: [..]}), mostrado em RDO › Envio. */
+function rdo_redmine_log(string $dia, array $entrada): array
+{
+    global $usuario;
+    $entrada = ['em' => (new DateTimeImmutable('now', new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d H:i:s'),
+        'por' => (string)($usuario['nome'] ?? $usuario['login'] ?? '')] + $entrada;
+    $todos = json_decode((string)sistema_ler('rdo_redmine_envios', '{}'), true);
+    if (!is_array($todos)) $todos = [];
+    $lista = is_array($todos[$dia] ?? null) ? $todos[$dia] : [];
+    $lista[] = $entrada;
+    $todos[$dia] = array_slice($lista, -20);
+    if (count($todos) > 400) { ksort($todos); $todos = array_slice($todos, -400, null, true); }
+    sistema_gravar('rdo_redmine_envios', json_encode((object)$todos, JSON_UNESCAPED_UNICODE));
+    return $entrada;
+}
+
+/** Erro devolvido à tela depois de gravar a tentativa no registro. */
+function rdo_redmine_falha(string $dia, int $status, string $erro, array $extra = []): void
+{
+    $log = rdo_redmine_log($dia, ['ok' => false, 'erro' => $erro] + $extra);
+    rdo_redmine_responder($status, ['erro' => $erro, 'log' => $log]);
+}
+
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     rdo_redmine_responder(405, ['erro' => 'Método não permitido.']);
 }
@@ -118,13 +142,14 @@ if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
 }
 $anterior = sistema_ler($registro, '');
 if (ctype_digit((string)$anterior)) {
-    rdo_redmine_responder(200, ['url' => $base . '/issues/' . $anterior, 'existente' => true]);
+    $log = rdo_redmine_log($dia, ['ok' => true, 'existente' => true, 'tarefa' => (int)$anterior, 'url' => $base . '/issues/' . $anterior]);
+    rdo_redmine_responder(200, ['url' => $base . '/issues/' . $anterior, 'existente' => true, 'log' => $log]);
 }
 if ($anterior === 'pendente') {
-    rdo_redmine_responder(409, ['erro' => 'O Redmine não confirmou um envio anterior. Confira o projeto antes de reenviar.']);
+    rdo_redmine_falha($dia, 409, 'O Redmine não confirmou um envio anterior. Confira o projeto antes de reenviar.');
 }
 try { $configEnvio = rme_config_envio($apiRedmine, 'rdo', (int)$usuario['id'], $_POST['config_hash'] ?? null); }
-catch (Throwable $e) { rdo_redmine_responder(in_array($e->getCode(), [403,404,409,502], true) ? $e->getCode() : 422, ['erro' => $e->getMessage()]); }
+catch (Throwable $e) { rdo_redmine_falha($dia, in_array($e->getCode(), [403,404,409,502], true) ? $e->getCode() : 422, $e->getMessage()); }
 $projeto = $configEnvio['projeto_id']; $responsavel = $configEnvio['responsavel']; $prazo = $configEnvio['prazo'];
 $camposTarefa = array_intersect_key($configEnvio, array_flip(['tracker_id','status_id','priority_id']));
 $hoje = new DateTimeImmutable('today', new DateTimeZone('America/Bahia'));
@@ -135,7 +160,7 @@ $arquivo = 'RDO-gestao-' . $dia . '.pdf';
 $token = $resposta['upload']['token'] ?? '';
 if ($status !== 201 || !$token) {
     error_log('rdo_redmine_upload ' . json_encode(['obra'=>$obra,'data'=>$dia,'http'=>$status,'curl_errno'=>(int)($diagnosticoUpload['curl_errno']??0),'segundos'=>(float)($diagnosticoUpload['segundos']??0),'bytes_pdf'=>strlen($pdf),'bytes_enviados'=>(float)($diagnosticoUpload['bytes_enviados']??0)]));
-    rdo_redmine_responder(502, ['erro' => rdo_redmine_erro_upload($status, $diagnosticoUpload)]);
+    rdo_redmine_falha($dia, 502, rdo_redmine_erro_upload($status, $diagnosticoUpload));
 }
 $nome = q_global('SELECT nome FROM obras WHERE id = ?', [$obra])->fetchColumn() ?: 'Obra ' . $obra;
 $variaveis = ['{data}' => date('d/m/Y', strtotime($dia)), '{obra}' => $nome];
@@ -152,10 +177,27 @@ $id = (int)($resposta['issue']['id'] ?? 0);
 if ($status !== 201 || !$id) {
     if (in_array($status, [400, 401, 403, 404, 422], true)) {
         sistema_gravar($registro, '');
-        rdo_redmine_responder(422, ['erro' => 'O Redmine recusou a criação. Confira as permissões e os campos obrigatórios do projeto.']);
+        rdo_redmine_falha($dia, 422, 'O Redmine recusou a criação. Confira as permissões e os campos obrigatórios do projeto. (HTTP ' . $status . ')');
     }
-    rdo_redmine_responder(502, ['erro' => 'O Redmine não confirmou a criação. Confira o projeto para evitar duplicidade.']);
+    rdo_redmine_falha($dia, 502, 'O Redmine não confirmou a criação. Confira o projeto para evitar duplicidade. (HTTP ' . $status . ')');
 }
 sistema_gravar($registro, (string)$id);
 registrar_global('rdo_redmine_envio', ['obra' => $obra, 'data' => $dia, 'tarefa' => $id, 'usuario' => $usuario['id'], 'projeto' => $projeto]);
-rdo_redmine_responder(201, ['url' => $base . '/issues/' . $id]);
+// Confirmação: relê a tarefa criada no Redmine e confere se o PDF ficou anexado (o registro mostra o que o Redmine devolveu)
+$criada = is_array($resposta['issue'] ?? null) ? $resposta['issue'] : [];
+[$stConf, $conf] = rdo_redmine_requisicao($base . '/issues/' . $id . '.json?include=attachments', $chave);
+$issue = $stConf === 200 && is_array($conf['issue'] ?? null) ? $conf['issue'] : $criada;
+$anexo = null;
+foreach ((array)($issue['attachments'] ?? []) as $a) {
+    if (($a['filename'] ?? '') === $arquivo) { $anexo = ['nome' => (string)$a['filename'], 'tam' => (int)($a['filesize'] ?? 0)]; break; }
+}
+$log = rdo_redmine_log($dia, ['ok' => true, 'tarefa' => $id, 'url' => $base . '/issues/' . $id,
+    'confirmado' => $stConf === 200 && $anexo !== null, 'anexo' => $anexo, 'bytes_pdf' => strlen($pdf),
+    'assunto' => mb_substr((string)($issue['subject'] ?? $assunto), 0, 255),
+    'projeto' => mb_substr((string)($issue['project']['name'] ?? ''), 0, 120),
+    'responsavel' => mb_substr((string)($issue['assigned_to']['name'] ?? ''), 0, 120),
+    'tipo' => mb_substr((string)($issue['tracker']['name'] ?? ''), 0, 60),
+    'situacao' => mb_substr((string)($issue['status']['name'] ?? ''), 0, 60),
+    'prazo' => (string)($issue['due_date'] ?? $camposTarefa['due_date']),
+    'conta' => ($credencial['origem'] ?? '') === 'sistema' ? 'sistema' : 'propria']);
+rdo_redmine_responder(201, ['url' => $base . '/issues/' . $id, 'log' => $log]);

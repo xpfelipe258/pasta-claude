@@ -1,6 +1,6 @@
 <?php
 // SESMT › Ocorrências › Equipamentos: lista com documentos, checklist mensal de inspeção e fotos.
-// Só leitura dos equipamentos e documentos (o cadastro e o envio de documentos continuam em Consumo › Equipamentos).
+// O cadastro dos equipamentos continua em Consumo › Equipamentos; os documentos (ART, laudo, planos…) podem ser anexados aqui ou lá.
 require __DIR__ . '/inc/nucleo.php';
 require_once __DIR__ . '/inc/sesmt_modelo.php';
 require_once __DIR__ . '/inc/sesmt_inspecao.php';
@@ -80,7 +80,7 @@ try {
         $comp = preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', (string)($_GET['comp'] ?? '')) ? (string)$_GET['comp'] : substr(sesmt_hoje(), 0, 7);
         $resp = insp_responsaveis();
         seq_resp(200, ['ok' => true, 'competencia' => $comp, 'equipamentos' => seq_lista($comp), 'catalogo' => seq_catalogo(), 'pode_editar' => $podeEditar,
-            'inspetores' => $resp['sesmt'], 'inspetor_padrao' => insp_padrao()['resp_sesmt'], 'hoje' => sesmt_hoje(), 'empresa' => sesmt_escopo_empresa()]);
+            'inspetores' => $resp['sesmt'], 'tipos_doc' => ['ART', 'LAUDO', 'PLANO DE MANUTENÇÃO', 'PLANO DE RIGGING', 'CERTIFICADO / CALIBRAÇÃO', 'INSPEÇÃO / CHECKLIST', 'DOCUMENTO DO EQUIPAMENTO'], 'inspetor_padrao' => insp_padrao()['resp_sesmt'], 'hoje' => sesmt_hoje(), 'empresa' => sesmt_escopo_empresa()]);
     }
     if ($acao === 'abrir') {
         $c = seq_checklist_obter((int)($_GET['id'] ?? 0));
@@ -105,6 +105,29 @@ try {
     conferir_csrf();
     if (!$podeEditar) {
         seq_resp(403, ['erro' => 'Seu perfil é somente consulta.']);
+    }
+    if ($acao === 'doc_enviar') {   // documento do equipamento (corpo = arquivo); vale para Consumo também (mesma tabela e pasta da obra principal)
+        $e = seq_equip((int)($_GET['equip'] ?? 0));
+        if (!$e) {
+            seq_resp(404, ['erro' => 'Equipamento não encontrado.']);
+        }
+        try {
+            $id = equip_doc_gravar(sesmt_obra_id(), (int)$e['id'], $_GET, (string)file_get_contents('php://input'), $quem);
+        } catch (RuntimeException $x) {
+            seq_resp(500, ['erro' => $x->getMessage()]);
+        }
+        qualidade_versao_subir();
+        seq_resp(200, ['ok' => true, 'id' => $id]);
+    }
+    if ($acao === 'doc_excluir') {
+        $d = q_global('SELECT id, arquivo, equip_id FROM equipamento_docs WHERE id = ? AND obra_id = ?', [(int)($_GET['id'] ?? 0), sesmt_obra_id()])->fetch();
+        if (!$d || !seq_equip($d['equip_id'])) {
+            seq_resp(404, ['erro' => 'Documento não encontrado.']);
+        }
+        q_global('DELETE FROM equipamento_docs WHERE id = ?', [(int)$d['id']]);
+        @unlink(equip_docs_dir(sesmt_obra_id()) . '/' . basename((string)$d['arquivo']));
+        qualidade_versao_subir();
+        seq_resp(200, ['ok' => true]);
     }
     if ($acao === 'salvar') {
         $in = json_decode((string)file_get_contents('php://input'), true) ?: [];

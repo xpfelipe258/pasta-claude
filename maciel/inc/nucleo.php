@@ -1621,6 +1621,54 @@ function equip_docs_dir($obraId)
     return importacao_diretorio((int)$obraId) . '/equipamentos';
 }
 
+/**
+ * Grava um documento de equipamento (ART, laudo, plano…) na obra $obraId: confere tipo, validade, extensão e conteúdo do arquivo.
+ * Usado por Consumo › Equipamentos (equip_doc.php) e por SESMT › Ocorrências › Equipamentos (sesmt_equip.php). Devolve o id.
+ */
+function equip_doc_gravar($obraId, $equipId, array $p, $bin, $quem)
+{
+    $tipo = mb_substr(trim((string)($p['tipo'] ?? '')), 0, 60);
+    if ($tipo === '') {
+        throw new InvalidArgumentException('Escolha o tipo do documento (ART, laudo, plano de manutenção, plano de rigging…).');
+    }
+    $validade = trim((string)($p['validade'] ?? ''));
+    if ($validade !== '' && !data_valida($validade)) {
+        throw new InvalidArgumentException('Validade inválida.');
+    }
+    $nomeOrig = mb_substr(preg_replace('/[^\p{L}\p{N}._\- ()]/u', '_', basename((string)($p['nome'] ?? 'documento'))), 0, 190);
+    $ext = strtolower(pathinfo($nomeOrig, PATHINFO_EXTENSION));
+    if (!in_array($ext, ['pdf', 'jpg', 'jpeg', 'png', 'doc', 'docx', 'xls', 'xlsx', 'zip', 'dwg', 'dxf', 'txt'], true)) {
+        throw new InvalidArgumentException('Tipo de arquivo não permitido. Use PDF, imagem (JPG/PNG), Word, Excel, ZIP, DWG/DXF ou texto.');
+    }
+    $bin = (string)$bin;
+    if ($bin === '' || strlen($bin) > 15 * 1048576) {
+        throw new InvalidArgumentException('Arquivo vazio ou maior que 15 MB.');
+    }
+    $cab = substr($bin, 0, 8);   // o conteúdo precisa combinar com a extensão (não basta renomear)
+    $ok = true;
+    if ($ext === 'pdf') { $ok = strncmp($cab, '%PDF', 4) === 0; }
+    elseif (in_array($ext, ['jpg', 'jpeg', 'png'], true)) { $ok = (bool)@getimagesizefromstring($bin); }
+    elseif (in_array($ext, ['docx', 'xlsx', 'zip'], true)) { $ok = strncmp($cab, "PK\x03\x04", 4) === 0; }
+    elseif (in_array($ext, ['doc', 'xls'], true)) { $ok = strncmp($cab, "\xD0\xCF\x11\xE0", 4) === 0; }
+    elseif ($ext === 'txt') { $ok = strpos(substr($bin, 0, 4096), "\0") === false; }
+    if (!$ok) {
+        throw new InvalidArgumentException('O conteúdo do arquivo não corresponde ao formato .' . $ext . '.');
+    }
+    $dir = equip_docs_dir($obraId);
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0755, true);
+    }
+    $arq = bin2hex(random_bytes(12)) . '.dat';
+    if (file_put_contents($dir . '/' . $arq, $bin) === false) {
+        throw new RuntimeException('Não consegui gravar o arquivo no servidor.');
+    }
+    $desc = mb_substr(trim((string)($p['descricao'] ?? '')), 0, 200);
+    $agora = (new DateTimeImmutable('now', new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d H:i:s');
+    q_global('INSERT INTO equipamento_docs (obra_id, equip_id, tipo, descricao, validade, arquivo, nome, tam, por, em) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [(int)$obraId, (int)$equipId, $tipo, $desc !== '' ? $desc : null, $validade !== '' ? $validade : null, $arq, $nomeOrig, strlen($bin), (string)$quem, $agora]);
+    return (int)bd()->lastInsertId();
+}
+
 /** Apaga os documentos (registro e arquivo) de um equipamento da obra aberta; usado ao excluir o equipamento. */
 function equip_docs_apagar($equipId)
 {

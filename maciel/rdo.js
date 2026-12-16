@@ -176,7 +176,7 @@ function renderRdo() {
       .rdo-menu>summary{cursor:pointer;list-style:none}
       .rdo-menu>summary::-webkit-details-marker{display:none}
       .rdo-menu-painel{position:absolute;right:0;top:calc(100% + 6px);z-index:30;width:min(340px,78vw);padding:12px;display:grid;gap:8px}
-      .rdo-menu-painel .btn{width:100%;text-align:left;margin-top:4px}.rdo-menu-painel .rdo-escopo{display:flex;gap:6px;margin-bottom:4px}.rdo-escopo label{flex:1;text-align:center;cursor:pointer}.rdo-escopo label:has(:checked){background:var(--acento);color:white}.rdo-menus>[data-rdo-validar],.rdo-menus>[data-rdo-retirar]{width:145px}#rdoRedmineResultado:empty{display:none}
+      .rdo-menu-painel .btn{width:100%;text-align:left;margin-top:4px}.rdo-menu-painel .rdo-escopo{display:flex;gap:6px;margin-bottom:4px}.rdo-escopo label{flex:1;text-align:center;cursor:pointer}.rdo-escopo label:has(:checked){background:var(--acento);color:white}.rdo-menus>[data-rdo-validar],.rdo-menus>[data-rdo-retirar]{width:145px}#rdoRedmineResultado:empty{display:none}#rdoRedmineLog{margin-top:8px;border-top:1px solid var(--linha);padding-top:6px}.rdo-rm-cab{font-weight:700;font-size:12.5px}.rdo-rm-log li{line-height:1.45;white-space:normal;overflow:visible}.rdo-rm-alerta{color:#b45309}
       .rdo-menu-painel [hidden]{display:none}
       .rdo-menu-painel .rdo-envio{margin:0;padding:8px;display:block}
       .rdo-menu-painel .rdo-envio-botoes{display:grid;gap:6px;margin-top:8px}
@@ -213,6 +213,7 @@ function renderRdo() {
           <div class="bloco rdo-menu-painel">
             ${rdoEnvioHtml(dia, val)}
             ${rdoEhAdmin() ? '<button class="btn" id="btnRdoRedmine"><span aria-hidden="true">↗</span> Enviar à gestão pelo Redmine</button><button class="btn" id="btnRdoRedmineCfg"><span aria-hidden="true">⚙</span> Configurar Redmine</button>' : ''}
+            ${rdoEhAdmin() ? `<div id="rdoRedmineLog" data-sem-data-br>${rdoRedmineLogHtml(dia)}</div>` : ''}
           </div>
         </details>
       </div>
@@ -611,6 +612,42 @@ async function rdoHtml(dia, modo) {
     meta: gestao ? 'Uso interno: produção, efetivo, máquinas ativas e usadas, financeiro do dia, inspeção de frentes, solicitações enviadas, impactos em aberto e fotos' : 'Produção, efetivo, máquinas, remessas, inspeção de frentes e fotos do dia', corpo, publico: gestao ? 'gestao' : 'cliente' });
 }
 
+// ------------------------------------------------------------ REGISTRO DO ENVIO DO RDO DA GESTÃO AO REDMINE
+const rdoRedmineDados = () => (M && M.rdo_redmine) || null;
+function rdoRedmineLogHtml(dia) {
+  const R = rdoRedmineDados();
+  if (!R) return '';
+  const lista = ((R.envios || {})[dia] || []), legado = (R.tarefas || {})[dia];
+  const quando = x => `${esc(fdA(String(x.em).slice(0, 10)).slice(0, 5))} às ${esc(String(x.em).slice(11, 16))}`;
+  const mb = b => b >= 1048576 ? nf(b / 1048576, 1) + ' MB' : nf(Math.max(1, b / 1024), 0) + ' KB';
+  const link = x => x.url && /^https:\/\/[^\s"'<>]+\/issues\/\d+$/.test(x.url) ? `<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">Tarefa #${esc(x.tarefa)}</a>` : `Tarefa #${esc(x.tarefa || '—')}`;
+  const linha = x => {
+    if (!x.ok) return `<li class="falha">✖ Falhou ${quando(x)}${x.por ? ' · ' + esc(String(x.por).split(' ')[0]) : ''} · ${esc(String(x.erro || 'erro no envio').slice(0, 140))}</li>`;
+    if (x.existente) return `<li class="ok">↺ ${quando(x)}${x.por ? ' · ' + esc(String(x.por).split(' ')[0]) : ''} · este RDO já tinha ${link(x)} (nada foi criado de novo)</li>`;
+    const conf = x.confirmado ? `<b>✔ Envio confirmado pelo Redmine</b>` : `<b>✔ Tarefa criada</b> <span class="rdo-rm-alerta">(o Redmine não confirmou o anexo: abra a tarefa e confira o PDF)</span>`;
+    return `<li class="ok">${conf} · ${quando(x)}${x.por ? ' · ' + esc(x.por) : ''}<br>${link(x)}${x.assunto ? ' — ' + esc(x.assunto) : ''}`
+      + `<br><small>${[x.projeto && 'Projeto: ' + esc(x.projeto), x.responsavel && 'Responsável: ' + esc(x.responsavel), x.tipo && 'Tipo: ' + esc(x.tipo), x.situacao && 'Situação: ' + esc(x.situacao), x.prazo && 'Prazo: ' + esc(fdA(x.prazo))].filter(Boolean).join(' · ')}</small>`
+      + `<br><small>${x.anexo ? `PDF anexado: ${esc(x.anexo.nome)} (${mb(x.anexo.tam || x.bytes_pdf || 0)})` : x.bytes_pdf ? `PDF enviado: ${mb(x.bytes_pdf)}` : ''}${x.conta === 'sistema' ? ' · enviado pela conta do sistema' : ''}</small></li>`;
+  };
+  // em destaque: o envio que criou a tarefa (confirmado); depois, a última tentativa se for outra; o resto recolhido
+  let iCria = -1; lista.forEach((x, i) => { if (x.ok && !x.existente) iCria = i; });
+  const iUlt = lista.length - 1, destaque = [iCria, iUlt].filter((i, k, a) => i >= 0 && a.indexOf(i) === k).sort((a, b) => a - b);
+  const antes = lista.map((x, i) => [x, i]).filter(([, i]) => !destaque.includes(i)).map(([x]) => x).reverse();
+  let corpo;
+  if (lista.length) corpo = `<ul class="rdo-envios rdo-rm-log">${destaque.map(i => linha(lista[i])).join('')}</ul>${antes.length ? `<details class="rdo-envios-ant"><summary>${antes.length} outra(s) tentativa(s)</summary><ul class="rdo-envios rdo-rm-log">${antes.slice(0, 10).map(linha).join('')}</ul></details>` : ''}`;
+  else if (legado) corpo = `<ul class="rdo-envios rdo-rm-log"><li class="ok"><b>✔ Enviado</b> · ${link({ tarefa: legado, url: R.base ? R.base + '/issues/' + legado : '' })} <small>(envio feito antes do registro detalhado)</small></li></ul>`;
+  else corpo = '<p class="nota" style="margin:4px 0 0">Este RDO ainda não foi enviado à gestão pelo Redmine.</p>';
+  return `<div class="rdo-rm-cab">Registro do envio ao Redmine (RDO da gestão)</div>${corpo}`;
+}
+function rdoRedmineLogAnotar(dia, log) {   // guarda a tentativa na tela sem recarregar os dados
+  if (!log || !M) return;
+  const R = M.rdo_redmine = M.rdo_redmine || { envios: {}, tarefas: {}, base: '' };
+  const env = R.envios = R.envios || {};
+  (env[dia] = env[dia] || []).push(log);
+  const el = document.getElementById('rdoRedmineLog');
+  if (el && rdoDia() === dia) el.innerHTML = rdoRedmineLogHtml(dia);
+}
+
 const RDO_REDMINE_CONFIG = 'rdo-redmine-of198-09-montagem-v1'; // apenas para preencher a configuração antiga na primeira abertura
 function rdoLerConfigRedmine() {
   try { return JSON.parse(localStorage.getItem(RDO_REDMINE_CONFIG)) || {}; } catch { return {}; }
@@ -649,7 +686,8 @@ async function rdoEnviarRedmine(btn, dia, formulario) {
       headers: { 'X-CSRF-Token': window.CSRF_TOKEN || '' },
       body: formulario
     });
-    const dados = await resposta.json();
+    const dados = await resposta.json().catch(() => ({ erro: 'Resposta inválida do servidor (HTTP ' + resposta.status + ').' }));
+    rdoRedmineLogAnotar(dia, dados.log);
     if (!resposta.ok) throw new Error(dados.erro || 'Falha ao enviar o RDO ao Redmine.');
     if (!/^https:\/\/redmine\.rotula\.com\.br\/issues\/\d+$/.test(dados.url)) throw new Error('O Redmine retornou um endereço inválido.');
     const resultado = document.getElementById('rdoRedmineResultado');
@@ -661,7 +699,9 @@ async function rdoEnviarRedmine(btn, dia, formulario) {
       link.textContent = 'Abrir tarefa no Redmine';
       resultado.replaceChildren(link);
     }
-    toast(dados.existente ? 'Este RDO já tem uma tarefa no Redmine.' : 'Tarefa criada no Redmine.');
+    toast(dados.existente ? 'Este RDO já tem uma tarefa no Redmine.' : (dados.log && dados.log.confirmado ? 'Envio confirmado pelo Redmine: tarefa criada com o PDF anexado.' : 'Tarefa criada no Redmine.'));
+    const det = document.querySelector('details.rdo-menu:has(#rdoRedmineLog)');
+    if (det && rdoDia() === dia) det.open = true;
   } catch (e) {
     toast(e.message, true);
   } finally {

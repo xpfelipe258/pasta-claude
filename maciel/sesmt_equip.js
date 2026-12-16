@@ -68,9 +68,43 @@
     app.innerHTML = '<div class="nota">Carregando os equipamentos…</div>';
     try {
       const j = await api('lista', { comp: ST.comp });
-      ST.lista = j.equipamentos; ST.cat = j.catalogo; ST.pe = !!j.pode_editar; ST.insp = j.inspetores || []; ST.inspPadrao = j.inspetor_padrao || ''; ST.hoje = j.hoje; ST.emp = j.empresa;
+      ST.lista = j.equipamentos; ST.cat = j.catalogo; ST.pe = !!j.pode_editar; ST.insp = j.inspetores || []; ST.inspPadrao = j.inspetor_padrao || ''; ST.hoje = j.hoje; ST.emp = j.empresa; ST.tiposDoc = j.tipos_doc || [];
       desenharLista();
     } catch (e) { app.innerHTML = `<div class="faixa">${esc(e.message)}</div>`; }
+  }
+  function docsHtml(e) {
+    const lista = e.docs.length ? `<table class="sv-tabela-pequena"><thead><tr><th>Tipo</th><th>Descrição</th><th>Validade</th><th>Arquivo</th><th>Enviado</th><th></th></tr></thead><tbody>
+      ${e.docs.map(d => { const [t, c] = docSit(d); return `<tr><td><b>${esc(d.tipo)}</b></td><td>${esc(d.descricao || '—')}</td><td><span class="seq-sel ${c}">${esc(t)}</span></td><td>${esc(d.nome)}</td>
+        <td class="nota">${esc([d.por, br(String(d.em || '').slice(0, 10))].filter(Boolean).join(' · ') || '—')}</td>
+        <td class="seq-acoes"><a class="btn" href="${API}?acao=doc&id=${d.id}" target="_blank" rel="noopener">Abrir</a> <a class="btn" href="${API}?acao=doc&id=${d.id}&baixar=1">Baixar</a>${ST.pe ? ` <button type="button" class="btn seq-x" data-q="doc-x" data-doc="${d.id}">Excluir</button>` : ''}</td></tr>`; }).join('')}</tbody></table>`
+      : '<div class="nota">Nenhum documento anexado a este equipamento.</div>';
+    const form = !ST.pe ? '' : `<div class="seq-docform" data-eq="${e.id}">
+      <b>Anexar documento</b>
+      <label>Tipo<select data-df="tipo"><option value="">Selecione…</option>${(ST.tiposDoc || []).map(t => `<option>${esc(t)}</option>`).join('')}<option value="__outro">OUTRO (digitar)</option></select></label>
+      <label class="seq-df-outro" hidden>Qual documento?<input type="text" data-df="outro" maxlength="60" placeholder="ex.: ATESTADO DE CAPACIDADE"></label>
+      <label>Descrição<input type="text" data-df="descricao" maxlength="200" placeholder="opcional"></label>
+      <label>Validade<input type="date" data-df="validade"></label>
+      <label>Arquivo<input type="file" data-df="arquivo" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx,.zip,.dwg,.dxf,.txt"></label>
+      <button type="button" class="btn primario" data-q="doc-enviar" data-id="${e.id}">Anexar</button>
+      <span class="nota seq-df-st"></span>
+      <div class="nota" style="flex-basis:100%">PDF, imagem, Word, Excel, ZIP, DWG/DXF ou texto, até 15 MB.</div></div>`;
+    return lista + form;
+  }
+  async function enviarDoc(b) {
+    const box = b.closest('.seq-docform'), v = k => box.querySelector(`[data-df="${k}"]`);
+    let tipo = v('tipo').value;
+    if (tipo === '__outro') tipo = v('outro').value.trim().toUpperCase();
+    const arq = v('arquivo').files[0], st = box.querySelector('.seq-df-st');
+    if (!tipo) { aviso('Escolha o tipo do documento (ART, laudo, plano…).', true); v('tipo').focus(); return; }
+    if (!arq) { aviso('Escolha o arquivo do documento.', true); return; }
+    if (arq.size > 15 * 1048576) { aviso('Arquivo maior que 15 MB.', true); return; }
+    b.disabled = true; st.textContent = 'Enviando…';
+    try {
+      await api('doc_enviar', { equip: b.dataset.id, tipo, descricao: v('descricao').value.trim(), validade: v('validade').value, nome: arq.name }, arq, 'application/octet-stream');
+      aviso('Documento anexado: ' + tipo + '.');
+      const j = await api('lista', { comp: ST.comp });
+      ST.lista = j.equipamentos; ST.aberto[b.dataset.id] = true; desenharLista();
+    } catch (e) { aviso(e.message, true); b.disabled = false; st.textContent = ''; }
   }
   function desenharLista() {
     ST.ck = null;
@@ -98,16 +132,14 @@
           const ck = e.checklist, s = ck ? SIT[ck.situacao] || ['—', 'cz'] : null;
           return `<tr><td><b>${esc(e.nome)}</b><div class="nota">${esc([e.tipo, e.locadora].filter(Boolean).join(' · ') || ST.cat[e.categoria].nome)}</div></td>
             <td>${esc(e.responsavel || '—')}</td><td>${esc(e.situacao)}</td>
-            <td><div class="seq-chips">${chips(e)}</div><button type="button" class="seq-link" data-q="docs" data-id="${e.id}">${e.docs.length ? (ST.aberto[e.id] ? 'Ocultar' : 'Ver') + ' ' + e.docs.length + ' documento(s)' : 'Nenhum documento anexado'}</button></td>
+            <td><div class="seq-chips">${chips(e)}</div><button type="button" class="seq-link" data-q="docs" data-id="${e.id}">${e.docs.length ? (ST.aberto[e.id] ? 'Ocultar' : 'Ver') + ' ' + e.docs.length + ' documento(s)' + (ST.pe ? ' / anexar' : '') : ST.pe ? (ST.aberto[e.id] ? 'Fechar' : '+ Anexar documento') : 'Nenhum documento anexado'}</button></td>
             <td>${ck ? `<span class="seq-sel ${s[1]}">${s[0]}</span><div class="nota">${esc(br(ck.data))}${ck.inspetor ? ' · ' + esc(ck.inspetor) : ''}</div>` : '<span class="seq-sel cz">PENDENTE</span>'}</td>
             <td><div class="seq-acoes">${ck ? `<button type="button" class="btn${ST.pe ? ' primario' : ''}" data-q="abrir" data-ck="${ck.id}">${ST.pe ? 'Abrir checklist' : 'Ver checklist'}</button><button type="button" class="btn" data-q="rel-ck" data-ck="${ck.id}">Relatório</button>`
               : (ST.pe ? `<button type="button" class="btn primario" data-q="novo" data-id="${e.id}">Preencher checklist</button>` : '')}
               <button type="button" class="btn" data-q="branco" data-id="${e.id}" title="Checklist em branco para imprimir e preencher no campo">Checklist em branco</button></div></td></tr>
-            ${ST.aberto[e.id] && e.docs.length ? `<tr class="seq-docs"><td colspan="6"><table class="sv-tabela-pequena"><thead><tr><th>Tipo</th><th>Descrição</th><th>Validade</th><th>Arquivo</th><th></th></tr></thead><tbody>
-              ${e.docs.map(d => { const [t, c] = docSit(d); return `<tr><td><b>${esc(d.tipo)}</b></td><td>${esc(d.descricao || '—')}</td><td><span class="seq-sel ${c}">${esc(t)}</span></td><td>${esc(d.nome)}</td>
-                <td><a class="btn" href="${API}?acao=doc&id=${d.id}" target="_blank" rel="noopener">Abrir</a> <a class="btn" href="${API}?acao=doc&id=${d.id}&baixar=1">Baixar</a></td></tr>`; }).join('')}</tbody></table></td></tr>` : ''}`;
+            ${ST.aberto[e.id] && (e.docs.length || ST.pe) ? `<tr class="seq-docs"><td colspan="6">${docsHtml(e)}</td></tr>` : ''}`;
         }).join('')}</tbody></table></div>` : `<div class="faixa" style="margin:0">${ST.lista.length ? 'Nenhum equipamento com essa busca.' : 'Nenhum equipamento ativo cadastrado' + (ST.emp ? ' para a sua empresa' : '') + '. O cadastro e os documentos ficam em Consumo › Equipamentos.'}</div>`}
-      <p class="nota">Documentos (ART, laudo, plano de manutenção, plano de rigging…) são anexados no cadastro, em Consumo › Equipamentos › Editar. Aqui você consulta e baixa.</p>`;
+      <p class="nota">Documentos (ART, laudo, plano de manutenção, plano de rigging…): ${ST.pe ? 'anexe aqui em “+ Anexar documento” ou no cadastro, em Consumo › Equipamentos › Editar. É o mesmo cadastro: o que entra num lugar aparece no outro.' : 'consulte e baixe aqui.'}</p>`;
   }
 
   // ---------------------------------------------------------------- checklist (editor)
@@ -293,6 +325,7 @@
   app.addEventListener('change', async ev => {
     const el = ev.target;
     if (el.id === 'seqComp' && /^\d{4}-\d{2}$/.test(el.value)) { ST.comp = el.value; carregar(); return; }
+    if (el.dataset.df === 'tipo') { const o = el.closest('.seq-docform').querySelector('.seq-df-outro'); o.hidden = el.value !== '__outro'; if (!o.hidden) o.querySelector('input').focus(); return; }
     if (el.matches('input[data-foto]')) { const a = [...el.files]; el.value = ''; if (a.length) enviarFotos(el.dataset.foto, a); return; }
     const card = el.closest('.seq-foto[data-f]');
     if (card && el.dataset.fl) {
@@ -310,6 +343,11 @@
     if (!b) return;
     const q = b.dataset.q;
     if (q === 'docs') { ST.aberto[b.dataset.id] = !ST.aberto[b.dataset.id]; desenharLista(); return; }
+    if (q === 'doc-enviar') { enviarDoc(b); return; }
+    if (q === 'doc-x') {
+      if (b.dataset.conf !== '1') { b.dataset.conf = '1'; b.textContent = 'Confirmar exclusão'; return; }
+      try { await api('doc_excluir', { id: b.dataset.doc }, {}); aviso('Documento excluído.'); const j = await api('lista', { comp: ST.comp }); ST.lista = j.equipamentos; desenharLista(); } catch (e) { aviso(e.message, true); } return;
+    }
     if (q === 'novo') { const e = equipDe(b.dataset.id); if (e) { ST.ck = novoCk(e); ST.sujo = true; desenharCk(); window.scrollTo(0, 0); } return; }
     if (q === 'abrir') { try { ST.ck = (await api('abrir', { id: b.dataset.ck })).checklist; ST.sujo = false; desenharCk(); window.scrollTo(0, 0); } catch (e) { aviso(e.message, true); } return; }
     if (q === 'voltar') { if (ST.sujo && ST.pe && !confirm('Sair sem salvar as alterações do checklist?')) return; carregar(); return; }

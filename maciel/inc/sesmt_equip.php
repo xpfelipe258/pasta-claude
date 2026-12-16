@@ -122,10 +122,10 @@ function seq_lista($competencia)
     $hoje = sesmt_hoje();
     $docs = [];
     try {
-        foreach (q_global('SELECT id, equip_id, tipo, descricao, validade, nome, tam, em FROM equipamento_docs WHERE obra_id = ? ORDER BY tipo, id', [$obra])->fetchAll() as $d) {
+        foreach (q_global('SELECT id, equip_id, tipo, descricao, validade, nome, tam, por, em FROM equipamento_docs WHERE obra_id = ? ORDER BY tipo, id', [$obra])->fetchAll() as $d) {
             $dias = $d['validade'] ? (int)floor((strtotime($d['validade']) - strtotime($hoje)) / 86400) : null;
             $docs[(int)$d['equip_id']][] = ['id' => (int)$d['id'], 'tipo' => (string)$d['tipo'], 'descricao' => (string)$d['descricao'], 'validade' => (string)$d['validade'],
-                'nome' => (string)$d['nome'], 'tam' => (int)$d['tam'], 'situacao' => $dias === null ? 'sem_validade' : ($dias < 0 ? 'vencido' : ($dias <= 30 ? 'a_vencer' : 'valido')), 'dias' => $dias];
+                'nome' => (string)$d['nome'], 'tam' => (int)$d['tam'], 'por' => (string)$d['por'], 'em' => (string)$d['em'], 'situacao' => $dias === null ? 'sem_validade' : ($dias < 0 ? 'vencido' : ($dias <= 30 ? 'a_vencer' : 'valido')), 'dias' => $dias];
         }
     } catch (Throwable $e) {
     }

@@ -728,7 +728,7 @@ elseif ($reg === '' && $v === 'equip'):
   .seq-chip.cz{background:transparent;color:var(--fg2);border-color:var(--linha-forte);text-decoration:line-through}.seq-sel.cz{background:var(--bg);color:var(--fg2);border:1px solid var(--linha-forte)}
   .seq-sel{display:inline-block;font-size:.72rem;font-weight:800;padding:2px 8px;border-radius:9px;white-space:nowrap}
   .seq-link{border:0;background:none;color:var(--acento,#2563eb);cursor:pointer;padding:2px 0;font:inherit;font-size:.78rem;text-decoration:underline}
-  .seq-acoes{display:flex;flex-wrap:wrap;gap:6px}.seq-tab td{white-space:normal!important;vertical-align:top}.seq-docs>td{background:var(--bg)}
+  .seq-acoes{display:flex;flex-wrap:wrap;gap:6px}.seq-docform{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:flex-end;margin-top:10px;padding:10px;border:1px dashed var(--linha,#d0d5dd);border-radius:8px;background:var(--card,#fff)}.seq-docform>b{flex-basis:100%;font-size:.85rem}.seq-docform label{display:flex;flex-direction:column;gap:3px;font-size:.78rem;min-width:150px;flex:1 1 150px}.seq-docform input,.seq-docform select{max-width:100%}.seq-x{color:#b42318}.seq-tab td{white-space:normal!important;vertical-align:top}.seq-docs>td{background:var(--bg)}
   .seq-ficha{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px 14px;margin:8px 0 14px}
   .seq-ficha label{display:flex;flex-direction:column;gap:3px;font-size:.76rem;font-weight:700;color:var(--fg2)}
   .seq-ficha input,.seq-ficha textarea,.seq-obs,.seq-foto input{padding:6px 9px;border:1px solid var(--linha-forte);border-radius:6px;background:var(--bg);color:var(--fg);font:inherit;font-size:.88rem;font-weight:400;min-width:0;box-sizing:border-box}

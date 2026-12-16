@@ -259,6 +259,7 @@ function montar_modelo()
         'contratos_cliente' => (object)(json_decode((string)sistema_ler('contratos_cliente', '{}'), true) ?: []),   // contrato editado na tela do Dashboard cliente
         'rdo_validados' => (object)rdo_validados(),   // dias de RDO validados pelo administrador (travados)
         'rdo_email' => function_exists('rdo_email_para_modelo') && ($uRde = usuario_atual()) ? rdo_email_para_modelo($uRde) : null,   // envio do RDO ao cliente: configuração e histórico (só o administrador recebe os endereços)
+        'rdo_redmine' => rdo_redmine_para_modelo(),   // registro dos envios do RDO da gestão ao Redmine (só o administrador da obra recebe)
         'fluxo_config' => (object)(json_decode((string)sistema_ler('fluxo_config', '{}'), true) ?: []),   // dependências entre as etapas do fluxo da obra (Planejamento › Fluxo da obra)
         'vinculos_material' => (object)(json_decode((string)sistema_ler('vinculos_material', '{}'), true) ?: []),   // vínculo TAG/peça do IFC ↔ atividade (Suprimentos › Vínculos)
         'obra_empresa' => obra_empresa_info(),   // obra própria de uma empresa (cópia isolada da obra principal) ou null
@@ -711,4 +712,23 @@ function importar_pacote(array $pacote)
         $pdo->rollBack();
         throw $e;
     }
+}
+
+/** Envios do RDO da gestão ao Redmine por dia (tentativas registradas + tarefas enviadas antes do registro detalhado). */
+function rdo_redmine_para_modelo()
+{
+    $u = usuario_atual();
+    $obra = obra_atual_id();
+    if (!$u || !$obra || !function_exists('usuario_admin_da_obra') || !usuario_admin_da_obra($u)) {
+        return null;
+    }
+    $envios = json_decode((string)sistema_ler('rdo_redmine_envios', '{}'), true);
+    $legado = [];
+    foreach (q_global("SELECT chave, valor FROM obra_config WHERE obra_id = ? AND chave LIKE 'rdo_redmine_%'", [$obra])->fetchAll() as $l) {
+        if (preg_match('/^rdo_redmine_(\d{4}-\d{2}-\d{2})$/', (string)$l['chave'], $m) && ctype_digit((string)$l['valor'])) {
+            $legado[$m[1]] = (int)$l['valor'];
+        }
+    }
+    require_once __DIR__ . '/redmine_conta.php';
+    return ['envios' => (object)(is_array($envios) ? $envios : []), 'tarefas' => (object)$legado, 'base' => rmc_base()];
 }
