@@ -98,8 +98,19 @@ function empresasDe(s) {
 }
 const soma0 = (arr, f) => arr.reduce((a, x) => a + (f(x) || 0), 0);
 
+// mensagens técnicas do navegador (em inglês) viram texto claro: no iPhone (Safari) uma resposta do servidor que não é JSON
+// aparece como "The string did not match the expected pattern"; no Chrome, "Unexpected token <…"
+function msgAmigavel(msg) {
+  const m = String(msg || '');
+  if (/did not match the expected pattern|Unexpected token|is not valid JSON|JSON\.parse|JSON Parse error|Unexpected end of JSON/i.test(m))
+    return 'O servidor respondeu de forma inesperada (a resposta veio incompleta ou com erro). Tente de novo em instantes.';
+  if (/Failed to fetch|Load failed|NetworkError|network connection was lost/i.test(m))
+    return 'Sem conexão com o servidor agora. Confira a internet e tente de novo.';
+  return m;
+}
 function toast(msg, erro = false, duracao) {
   const t = $('#toast');
+  msg = msgAmigavel(msg);
   t.textContent = msg;
   t.className = 'toast mostra' + (erro ? ' erro' : '');
   clearTimeout(toast._t);
@@ -351,10 +362,30 @@ function saneDatasModelo() {
   });
   if (ruins.length) { console.warn('Datas inválidas ignoradas:', ruins); setTimeout(() => toast(`${ruins.length} data(s) inválida(s) ignorada(s): ${ruins.slice(0, 3).join('; ')}. Corrija em Metas.`, true, 15000), 500); }
 }
+// lê o JSON de uma resposta; corpo que não é JSON (página de erro do servidor, conexão cortada no celular) vira erro claro
+async function lerJson(r, oque) {
+  const txt = await r.text();
+  try { return JSON.parse(txt); }
+  catch (_) {
+    const e = new Error(`O servidor não respondeu direito ${oque} (HTTP ${r.status}${txt ? '' : ', resposta vazia'}). Tente de novo em instantes.`);
+    e.semJson = true; throw e;
+  }
+}
 async function carregar() {
-  const r = await fetch(API + 'dados', { cache: 'no-store' });
-  if (r.status === 401) { location.href = 'login.php'; return; }
-  const j = await r.json();
+  // até 3 tentativas: no celular a resposta (grande) às vezes chega cortada ou o servidor devolve uma página de erro momentânea
+  let r, j;
+  for (let t = 1; ; t++) {
+    try {
+      r = await fetch(API + 'dados', { cache: 'no-store' });
+      if (r.status === 401) { location.href = 'login.php'; return; }
+      j = await lerJson(r, 'ao atualizar os dados da obra');
+      if (!r.ok && r.status >= 500 && t < 3) throw Object.assign(new Error(j.erro || 'Falha ao ler a planilha'), { semJson: true });
+      break;
+    } catch (e) {
+      if (t >= 3 || !(e.semJson || e instanceof TypeError)) throw e;
+      await new Promise(ok => setTimeout(ok, 1200 * t));
+    }
+  }
   if (!r.ok) throw new Error(j.erro || 'Falha ao ler a planilha');
   D = j; if (j.codigo && !CODIGO) CODIGO = j.codigo; M = j.modelo; T = M.tabelas || { materiais: [], movimentos: [], equipamentos: [], usos: [] };
   ['bm_atividades', 'bm_periodos', 'bm_apontamentos', 'bm_deducoes', 'bm_fechamentos', 'bm_fech_atividades',

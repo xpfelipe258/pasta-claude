@@ -301,16 +301,19 @@ function rdoSalvarObs() {
     const info = rdoInfo(dia);   // relido a cada vez: a gravação anterior já recarregou o modelo
     if (info && (info.clima_manha || '') === campos.clima_manha && (info.clima_tarde || '') === campos.clima_tarde && (info.obs_cliente || '') === campos.obs_cliente && (info.obs_gestao || '') === campos.obs_gestao) return;
     if (!info && !campos.clima_manha && !campos.clima_tarde && !campos.obs_cliente && !campos.obs_gestao) return;
-    try { await postar(API + 'registro', { tabela: 'rdo_dias', linha: info ? info.linha : null, campos }); await carregar(); }
-    catch (e) { toast(e.message, true); }
+    try { await postar(API + 'registro', { tabela: 'rdo_dias', linha: info ? info.linha : null, campos }); }
+    catch (e) { toast('Não foi possível gravar as observações: ' + msgAmigavel(e.message), true, 9000); return; }
+    // gravou: se só a atualização da tela falhar, avisa sem dizer que perdeu o texto
+    try { await carregar(); } catch (e) { toast('Observações gravadas. A tela não conseguiu se atualizar agora; toque em Atualizar se precisar.', true, 9000); }
   });
   return rdoFila;
 }
 async function rdoSalvarLegenda(ta) {
   const id = +ta.dataset.rdoLeg, f = (T.rdo_fotos || []).find(x => x.linha === id);
   if (!f || rdoValidacao(f.data) || (f.legenda || '') === ta.value.trim()) return;
-  try { await postar(API + 'registro', { tabela: 'rdo_fotos', linha: id, campos: { legenda: ta.value.trim() } }); await carregar(); }
-  catch (e) { toast(e.message, true); }
+  try { await postar(API + 'registro', { tabela: 'rdo_fotos', linha: id, campos: { legenda: ta.value.trim() } }); }
+  catch (e) { toast('Não foi possível gravar o comentário da foto: ' + msgAmigavel(e.message), true, 9000); return; }
+  try { await carregar(); } catch (e) { toast('Comentário gravado. A tela não conseguiu se atualizar agora; toque em Atualizar se precisar.', true, 9000); }
 }
 async function rdoExcluirFoto(id) {
   const fx = (T.rdo_fotos || []).find(x => x.linha === id);
@@ -685,7 +688,7 @@ async function rdoEnviarRedmine(btn, dia, formulario) {
     if (det && rdoDia() === dia) det.open = true;
   } catch (e) {
     toast(e.message, true);
-    if (!anotado) rdoRedmineLogAnotar(dia, { ok: false, erro: e.message });   // falha antes do servidor registrar (PDF, rede…)
+    if (!anotado) rdoRedmineLogAnotar(dia, { ok: false, erro: msgAmigavel(e.message) });   // falha antes do servidor registrar (PDF, rede…)
     const det = document.querySelector('details.rdo-menu:has(#rdoRedmineLog)');
     if (det && rdoDia() === dia) det.open = true;
   } finally {
