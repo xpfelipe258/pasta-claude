@@ -136,6 +136,7 @@ function regrasBaixa(refazer) {
 // (fica grudada no topo enquanto a tabela estiver à vista). Reaplica sozinha quando a tela muda (abas,
 // filtros, colunas novas), sem precisar ser chamada em cada renderização.
 function syncScrollTopo() {
+  document.querySelectorAll('.scroll-topo').forEach(t => { const n = t.nextElementSibling; if (!n || !n.classList.contains('tabela-rolagem')) t.remove(); });   // barra que ficou solta (outra barra entrou entre ela e a tabela)
   document.querySelectorAll('.tabela-rolagem').forEach(el => {
     const tem = el.offsetParent !== null && el.scrollWidth > el.clientWidth + 2;
     let topo = el.previousElementSibling;
@@ -150,6 +151,7 @@ function syncScrollTopo() {
       topo.addEventListener('scroll', () => { if (!syncing) { syncing = true; el.scrollLeft = topo.scrollLeft; syncing = false; } });
       el.addEventListener('scroll', () => { if (!syncing) { syncing = true; topo.scrollLeft = el.scrollLeft; syncing = false; } });
     }
+    if (topo.scrollLeft !== el.scrollLeft) topo.scrollLeft = el.scrollLeft;
     const w = el.scrollWidth + 'px';
     if (topo.firstChild.style.width !== w) topo.firstChild.style.width = w;
   });
@@ -5218,7 +5220,7 @@ function apFrenteHtml(ctx) {
   let h = `<div class="ap-linha ap-mapa-barra">${barra}
     <span class="nota">${ehTF ? `${nf(nFeitas)} de ${nf(nTotal)} trechos · <b>${nf(telFeitas)} de ${nf(fr.total)} telhas</b> ≈ ${nf(telFeitas * m2TF, 1)} de ${nf(fr.total * m2TF, 1)} m² (${nf(fr.total ? telFeitas / fr.total * 100 : 0, 1)}%)` : `${nf(nFeitas)} de ${nf(nTotal)} trechos montados${etapa ? ' nesta etapa' : ''} · ${nf(fr.total)} peças no IFC`}</span>
     <div class="ap-legenda">${leg('joist feita', 'montado')}${leg('joist pend', 'pendente')}${selLeg}</div></div>
-    <div class="tabela-rolagem"><table class="ap-frente"><tbody>`;
+    <div class="tabela-rolagem"><table class="ap-frente" data-sem-ferramentas><tbody>`;
   fr.partes.forEach(p => {
     const feitasP = p.celulas.filter(c => feitas.has(`${p.id}|${c.trecho}|${etapa}`)).length;
     h += `<tr><th class="apf-rot"><b>${esc(p.nome)}</b><span class="nota">${feitasP}/${p.celulas.length} · ${nf(p.total)} ${ehTF ? 'telhas' : 'peças'}</span></th>`;
@@ -5564,7 +5566,25 @@ const apDefPrevTxt = ctx => { const n = apDefLinhas(ctx).reduce((s, a) => s + (a
 
 const AP_MODOS = [['geral', 'Mapa geral (todas)'], ['mapa', 'Mapa (clicar)'], ['anex', 'Anexos (peças)'], ['viga', 'Digitar vigas'],
   ['fech', 'Fechamento lateral'], ['marq', 'Marquise'], ['cont', 'Contraventamento'], ['telha', 'Telhas (Globo Aços)'], ['perfil', 'Perfilagem (Globo Aços)'], ['tfech', 'Telhas de fechamento (Globo Aços)']];
+// Redesenhar o apontamento (selecionar um trecho, uma viga, trocar zoom) não pode voltar os mapas e tabelas largas para o início:
+// guarda a rolagem lateral de cada quadro rolável da aba e devolve depois de redesenhar.
 function renderApont() {
+  const ab = document.getElementById('aba-apont');
+  const sel = '.tabela-rolagem, .apm-caixa';
+  const chave = (el, i) => i + '|' + ((el.querySelector('table, svg') || {}).className?.baseVal ?? (el.querySelector('table') || {}).className ?? '');
+  const antes = new Map();
+  if (ab) ab.querySelectorAll(sel).forEach((el, i) => { if (el.scrollLeft || el.scrollTop) antes.set(chave(el, i), [el.scrollLeft, el.scrollTop]); });
+  try { return renderApontCorpo(); }
+  finally {
+    if (ab && antes.size) ab.querySelectorAll(sel).forEach((el, i) => {
+      const v = antes.get(chave(el, i)); if (!v) return;
+      el.scrollLeft = v[0]; el.scrollTop = v[1];
+      const topo = el.previousElementSibling;
+      if (topo && topo.classList.contains('scroll-topo')) topo.scrollLeft = el.scrollLeft;
+    });
+  }
+}
+function renderApontCorpo() {
   if (!M) return;
   if (M.mapa_obra && typeof renderApontGenerico === 'function') return renderApontGenerico();   // obra criada pela importação automática: mapa por peça
   $('#aba-apont').classList.remove('ap-gen-ativo'); $('#apGen').hidden = true;

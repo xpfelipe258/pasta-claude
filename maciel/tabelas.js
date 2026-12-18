@@ -125,7 +125,8 @@
     const ancora = t.closest('.tabela-rolagem') && t.closest('.tabela-rolagem').querySelectorAll('table').length === 1 ? t.closest('.tabela-rolagem') : t;
     b.dataset.tfChave = t._tfChave;
     [...ancora.parentNode.children].forEach(x => { if (x.classList && x.classList.contains('tab-ferr') && x.dataset.tfChave === t._tfChave) x.remove(); });   // barra órfã de um redesenho anterior
-    ancora.parentNode.insertBefore(b, ancora);
+    const antesDe = ancora.previousElementSibling && ancora.previousElementSibling.classList.contains('scroll-topo') ? ancora.previousElementSibling : ancora;   // a barra de rolagem de cima fica colada na tabela
+    ancora.parentNode.insertBefore(b, antesDe);
     const st = () => estado.get(t._tfChave);
     b.querySelector('.tf-busca').addEventListener('input', ev => { st().filtro = ev.target.value; st().pag = 0; aplicar(t); });
     b.querySelector('.tf-col').addEventListener('change', ev => { const s = st(); s.col = ev.target.value === '' ? null : +ev.target.value; if (s.col == null) s.dir = ''; s.pag = 0; aplicar(t); });

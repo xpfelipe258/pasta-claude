@@ -226,6 +226,7 @@ const TUT_TOPICOS = [
       { t: 'Telhas da cobertura, perfilagem e telhas do fechamento são lançadas em m²: o valor entra na hora em Lançamentos (na atividade do catálogo da Globo Aços, ex.: "Instalação das telhas") e na Medição (BM). Excluir o apontamento devolve nos dois.', aba: 'apont', novo: '2026-11-30' },
       { t: 'Escolha a empresa que montou e a data. A empresa precisa ter o serviço no catálogo.', alvo: '#apBarra' },
       { t: 'No mapa, clique numa peça para marcar; arraste para marcar várias. No celular, toque longo e arraste.', alvo: '#apMapa' },
+      { t: 'Em mapas largos (marquise, fechamento, telhas) você pode rolar para o lado e ir marcando: o mapa continua na mesma posição a cada peça marcada, não volta para o começo.', alvo: '#apMapa', novo: '2026-12-18' },
       { t: 'Confira os "efeitos" antes de salvar: produção que será lançada e material que será baixado.', alvo: '#apEfeitos' },
       { t: 'Salve. "Regularização" registra a peça sem lançar produção. Em "Últimos apontamentos" você filtra e exclui — excluir devolve produção e estoque.', alvo: '#tabApHist' },
       { t: '"Baixar mapa" gera a imagem do mapa na visualização padrão.', alvo: '#btnBaixarMapa' },
