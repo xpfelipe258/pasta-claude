@@ -36,6 +36,35 @@ function dashobras_un($u)
 }
 
 /** Medição acumulada e avanço de UMA obra, em várias datas de uma vez. $datas = lista 'aaaa-mm-dd'. Devolve [data => resumo]. */
+function dashobras_servico_compativel($fonte, $alvo)
+{
+    $f = dashobras_norm($fonte); $a = dashobras_norm($alvo);
+    if ($f === '' || $a === '') { return false; }
+    if ($f === $a) { return true; }
+    $perfil = strpos($f, 'PERFILAG') !== false || strpos($f, 'PERFILAC') !== false;
+    if (strpos($a, 'PERFILAG') !== false || strpos($a, 'PERFILAC') !== false) { return $perfil; }
+    if (strpos($a, 'TELHAR') !== false || $a === 'INSTALACAO DE TELHAS') {
+        return !$perfil && strpos($f, 'PERFIL') === false && (strpos($f, 'INSTALACAO DE TELH') !== false || strpos($f, 'INSTALACAO DE ISOLAMENTO ACUSTICO') !== false
+            || strpos($f, 'FACEFELT') !== false || strpos($f, 'MONTAGEM TELH') !== false || in_array($f, ['TELHAS', 'TELHA'], true)
+            || strpos($f, ' TELHAS') !== false || strpos($f, ' TELHA') !== false);
+    }
+    return strpos($f, $a) !== false || strpos($a, $f) !== false;
+}
+
+/** Mesma escolha de coluna que colDe() na Medição, incluindo a prioridade por frente. */
+function dashobras_servico_controle(array $servicos, $alvo)
+{
+    $primeiro = null;
+    foreach ($servicos as $s) {
+        if (!dashobras_servico_compativel($s['nome'], $alvo)) { continue; }
+        if ($primeiro === null) { $primeiro = $s; }
+        $frente = dashobras_norm($s['frente'] ?? '');
+        $anexo = $frente !== '' && (strpos($frente, 'GALPAO') !== 0 || strpos($frente, 'MARQUISE') !== false);
+        if (!$anexo || dashobras_norm($s['nome']) === dashobras_norm($alvo)) { return $s; }
+    }
+    return $primeiro;
+}
+
 function dashobras_medicao($obraId, array $datas)
 {
     $antes = obra_override();
@@ -47,9 +76,11 @@ function dashobras_medicao($obraId, array $datas)
         try { $baseFin = (int)((carregar_regras_baixa()['versao_identidade'] ?? 0)) === 1; } catch (Throwable $e) { $baseFin = false; }
         $empresas = [];
         foreach (q('SELECT id, nome FROM empresas')->fetchAll(PDO::FETCH_ASSOC) as $e) { $empresas[$e['nome']] = (int)$e['id']; }
-        $servicos = [];   // empresa => [norm(nome) => ['col'=>, 'escopo'=>]]
-        foreach (q('SELECT s.empresa_id, s.col, s.nome, s.escopo FROM servicos s')->fetchAll(PDO::FETCH_ASSOC) as $s) {
-            $servicos[(int)$s['empresa_id']][dashobras_norm($s['nome'])] = ['col' => $s['col'], 'escopo' => (float)$s['escopo']];
+        $servicos = []; $listaServicos = [];
+        foreach (q('SELECT s.empresa_id, s.col, s.nome, s.frente, s.escopo FROM servicos s ORDER BY s.ordem, s.id')->fetchAll(PDO::FETCH_ASSOC) as $s) {
+            $eid = (int)$s['empresa_id'];
+            $listaServicos[$eid][] = $s;
+            if (!isset($servicos[$eid][dashobras_norm($s['nome'])])) { $servicos[$eid][dashobras_norm($s['nome'])] = $s; }
         }
         // produção da grade por empresa e coluna: lista de [data, valor] (só valores numéricos)
         $prod = [];
@@ -95,7 +126,7 @@ function dashobras_medicao($obraId, array $datas)
         foreach ($ativ as $a) {
             $k = $a['empresa'] . '|' . $a['codigo'];
             $fatores[$k] = $fator($a); $espelhos[$k] = $espelhoDe($a);
-            $sv = !empty($a['controle']) ? ($servicos[$empresas[$a['empresa']] ?? 0][dashobras_norm($a['controle'])] ?? null) : null;
+            $sv = !empty($a['controle']) ? dashobras_servico_controle($listaServicos[$empresas[$a['empresa']] ?? 0] ?? [], $a['controle']) : null;
             $cols[$k] = $sv ? ((int)($empresas[$a['empresa']] ?? 0) . '|' . $sv['col']) : null;
         }
         $realizado = function ($a, $ate) use ($fatores, $espelhos, $cols, $prod, $ap, $somaAte) {
@@ -121,13 +152,31 @@ function dashobras_medicao($obraId, array $datas)
             $itens[$ik]['xs'][] = $a; $itens[$ik]['sp'] += (float)$a['peso'];
         }
         $contrato = 0.0; foreach ($itens as $it) { $contrato += $it['valor']; }
+        // No corte de um BM fechado, a página de Medição usa a foto congelada, não a produção viva.
+        $fechados = []; $cortes = []; $fotos = [];
+        foreach (q('SELECT empresa, bm FROM bm_fechamentos')->fetchAll(PDO::FETCH_ASSOC) as $f) { $fechados[$f['empresa'] . '|' . (int)$f['bm']] = true; }
+        foreach (q('SELECT empresa, bm, corte FROM bm_periodos ORDER BY corte, id')->fetchAll(PDO::FETCH_ASSOC) as $p) {
+            if (isset($fechados[$p['empresa'] . '|' . (int)$p['bm']])) { $cortes[substr((string)$p['corte'], 0, 10)][$p['empresa']] = (int)$p['bm']; }
+        }
+        foreach (q('SELECT * FROM bm_fech_atividades ORDER BY id')->fetchAll(PDO::FETCH_ASSOC) as $f) { $fotos[$f['empresa'] . '|' . (int)$f['bm']][] = $f; }
         $out = ['vazio' => false, 'contrato' => $contrato, 'por_data' => []];
         foreach ($datas as $ate) {
+            $itensData = $itens;
+            foreach (($cortes[$ate] ?? []) as $emp => $bm) {
+                $itensData = array_filter($itensData, function ($it) use ($emp) { return $it['empresa'] !== $emp; });
+                foreach (($fotos[$emp . '|' . $bm] ?? []) as $foto) {
+                    $ik = $emp . '|' . $foto['item'];
+                    if (!isset($itensData[$ik])) { $itensData[$ik] = ['empresa' => $emp, 'valor' => (float)$foto['valor_rotula'], 'xs' => [], 'sp' => 0.0]; }
+                    $foto['_realizado'] = (float)($foto['realizado'] ?? 0);
+                    $itensData[$ik]['xs'][] = $foto; $itensData[$ik]['sp'] += (float)$foto['peso'];
+                }
+            }
+            $contratoData = 0.0; foreach ($itensData as $it) { $contratoData += $it['valor']; }
             $medido = 0.0; $porEmp = [];
-            foreach ($itens as $it) {
+            foreach ($itensData as $it) {
                 $sp = $it['sp'] ?: 1.0; $pct = 0.0;
                 foreach ($it['xs'] as $a) {
-                    $q = (float)$a['qtd']; $r = $q > 0 ? $realizado($a, $ate) / $q : 0.0;
+                    $q = (float)$a['qtd']; $r = $q > 0 ? ($a['_realizado'] ?? $realizado($a, $ate)) / $q : 0.0;
                     $pct += min(1.0, $r) * ((float)$a['peso']) / $sp;
                     // contagem de atividades (cartão Produção do Meu dashboard): iniciadas e concluídas
                     $porEmp[$it['empresa']]['ativ'] = ($porEmp[$it['empresa']]['ativ'] ?? 0) + 1;
@@ -138,7 +187,7 @@ function dashobras_medicao($obraId, array $datas)
                 $porEmp[$it['empresa']]['medido'] = ($porEmp[$it['empresa']]['medido'] ?? 0) + $v;
                 $porEmp[$it['empresa']]['contrato'] = ($porEmp[$it['empresa']]['contrato'] ?? 0) + $it['valor'];
             }
-            $out['por_data'][$ate] = ['medido' => round($medido, 2), 'pct' => $contrato > 0 ? $medido / $contrato * 100 : 0, 'por_empresa' => $porEmp];
+            $out['por_data'][$ate] = ['medido' => round($medido, 2), 'contrato' => $contratoData, 'pct' => $contratoData > 0 ? $medido / $contratoData * 100 : 0, 'por_empresa' => $porEmp];
         }
         return $out;
     } finally {
@@ -164,6 +213,7 @@ function dashobras_resumo(array $obra, $ate)
         'inicio' => $ini, 'fim' => $fim, 'curva' => []];
     if (!$r['sem_medicao']) {
         $atual = $m['por_data'][$ate]; $ant = $m['por_data'][$fimMesAnt];
+        $r['contrato'] = $atual['contrato'] ?? $r['contrato'];
         $r['medido'] = $atual['medido']; $r['pct'] = $atual['pct']; $r['no_mes'] = round($atual['medido'] - $ant['medido'], 2);
         $r['saldo'] = max(0, round($r['contrato'] - $r['medido'], 2)); $r['por_empresa'] = $atual['por_empresa'];
         foreach ($pontos as $p) { $r['curva'][] = ['data' => $p, 'real' => $m['por_data'][$p]['pct']]; }
