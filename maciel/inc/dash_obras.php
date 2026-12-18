@@ -129,6 +129,10 @@ function dashobras_medicao($obraId, array $datas)
                 foreach ($it['xs'] as $a) {
                     $q = (float)$a['qtd']; $r = $q > 0 ? $realizado($a, $ate) / $q : 0.0;
                     $pct += min(1.0, $r) * ((float)$a['peso']) / $sp;
+                    // contagem de atividades (cartão Produção do Meu dashboard): iniciadas e concluídas
+                    $porEmp[$it['empresa']]['ativ'] = ($porEmp[$it['empresa']]['ativ'] ?? 0) + 1;
+                    if ($r > 0) { $porEmp[$it['empresa']]['ativ_ini'] = ($porEmp[$it['empresa']]['ativ_ini'] ?? 0) + 1; }
+                    if ($r >= 0.9999) { $porEmp[$it['empresa']]['ativ_ok'] = ($porEmp[$it['empresa']]['ativ_ok'] ?? 0) + 1; }
                 }
                 $v = $pct * $it['valor']; $medido += $v;
                 $porEmp[$it['empresa']]['medido'] = ($porEmp[$it['empresa']]['medido'] ?? 0) + $v;

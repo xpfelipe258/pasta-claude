@@ -1,5 +1,5 @@
 <?php
-// Meu Dashboard / Dashboard geral: visão da obra por área (Suprimentos, Consumo, Financeiro, Gestão, Qualidade e SESMT).
+// Meu Dashboard / Dashboard geral: visão da obra por área (Produção, Suprimentos, Consumo, Financeiro, Gestão, Qualidade e SESMT).
 // Cada cartão mostra o indicador principal da área, os números que pedem ação e leva direto à aba correspondente (index.php?aba=…).
 // Só aparecem as áreas liberadas para o usuário; usuário de empresa vê só os dados da própria empresa. A tela só lê: não altera nada.
 require __DIR__.'/inc/nucleo.php';
@@ -98,6 +98,38 @@ $add=function($area,$titulo,$txt,$n,$tom,$href) use (&$atencao){ if($n>0) $atenc
 
 $M=null; try { $M=montar_modelo(); } catch(Throwable $e) { $falhas[]='dados da obra'; }
 $T=$M['tabelas']??[];
+
+// ================================================================ PRODUÇÃO (% físico da obra pelos lançamentos das empresas)
+// % físico de cada empresa = avanço lançado de cada atividade do catálogo (limitado a 100%) × peso, ponderado pelo valor de cada item
+// no contrato dela (a mesma conta da linha "TOTAL DO CONTRATO" de Lançamentos e da Medição). Média geral = média simples das empresas;
+// junto aparece a média ponderada pelo valor de contrato de cada uma.
+if($pode('producao')) try {
+  $medP=dashobras_medicao(obra_atual_id(),array_values(array_unique([$ateComp,$fimMesAnt])));
+  if(!empty($medP['vazio'])) throw new RuntimeException('sem catálogo');
+  $pe=function($dt) use ($medP,$emp){ $o=[]; foreach(($medP['por_data'][$dt]['por_empresa']??[]) as $k=>$v){ if((float)($v['contrato']??0)<=0) continue; if($emp!=='' && dsh_norm($k)!==dsh_norm($emp)) continue; $o[$k]=$v; } return $o; };
+  $agoraP=$pe($ateComp); $antP=$pe($fimMesAnt);
+  $pctE=fn($v)=>(float)$v['contrato']>0?(float)$v['medido']/(float)$v['contrato']*100:0.0;
+  $listaP=[]; foreach($agoraP as $k=>$v){ $listaP[$k]=['pct'=>$pctE($v),'ant'=>isset($antP[$k])?$pctE($antP[$k]):0.0,'v'=>$v]; }
+  uasort($listaP,fn($a,$b)=>$b['pct']<=>$a['pct']);
+  $nP=count($listaP);
+  $media=$nP?array_sum(array_column($listaP,'pct'))/$nP:0.0; $mediaAnt=$nP?array_sum(array_column($listaP,'ant'))/$nP:0.0;
+  $somaC=array_sum(array_map(fn($x)=>(float)$x['v']['contrato'],$listaP)); $somaM=array_sum(array_map(fn($x)=>(float)$x['v']['medido'],$listaP));
+  $pond=$somaC>0?$somaM/$somaC*100:0.0;
+  $atv=array_sum(array_map(fn($x)=>(int)($x['v']['ativ']??0),$listaP)); $atvOk=array_sum(array_map(fn($x)=>(int)($x['v']['ativ_ok']??0),$listaP)); $atvIni=array_sum(array_map(fn($x)=>(int)($x['v']['ativ_ini']??0),$listaP));
+  $pp=fn($v)=>($v>=0?'+':'').number_format($v,1,',','.').' p.p.';
+  $linP=[];
+  if($emp===''){ $linP[]=['Ponderado pelo valor do contrato de cada empresa',dsh_p($pond),dsh_url('lanc'),'']; }
+  $linP[]=['Avanço físico em '.$compNome,$pp($media-$mediaAnt),dsh_url('lanc'),''];
+  $linP[]=['Atividades concluídas · em andamento · total',dsh_n($atvOk).' · '.dsh_n(max(0,$atvIni-$atvOk)).' · '.dsh_n($atv),dsh_url('lanc'),''];
+  if($nP>1){ $ult=array_key_last($listaP); $linP[]=['Empresa com menor avanço',$ult.' · '.dsh_p($listaP[$ult]['pct']),dsh_url('lanc'),'']; }
+  $areas[]=['id'=>'prod','nome'=>'Produção','sub'=>'Avanço físico pelos lançamentos','ico'=>'▲','aba'=>'lanc',
+    'prin'=>['rot'=>$emp!==''?'% físico da empresa '.$emp:'% físico da obra · média geral das empresas','val'=>dsh_p($media),'barra'=>$media,
+      'sub'=>$emp!==''?'lançamentos até '.dsh_br($ateComp):'média de '.$nP.' empresa(s) · lançamentos até '.dsh_br($ateComp),'href'=>dsh_url('lanc')],
+    'lin'=>$linP,
+    'graf'=>$listaP?['tit'=>'% físico por empresa','html'=>dsh_barras(array_map(fn($k,$x)=>[$k,$x['pct'],$k.': '.dsh_p($x['pct']).' físico · '.(int)($x['v']['ativ_ok']??0).' de '.(int)($x['v']['ativ']??0).' atividades concluídas · '.$pp($x['pct']-$x['ant']).' em '.$compNome],array_keys($listaP),array_values($listaP)))]:null,
+    'nota'=>'% físico de cada empresa = avanço lançado em cada atividade do catálogo (Lançamentos e apontamentos, até 100%) pesado pelo valor da atividade no contrato dela, igual à linha "TOTAL DO CONTRATO" de Lançamentos. A média geral dá o mesmo peso a cada empresa.',
+    'links'=>[['Lançamentos',dsh_url('lanc')],['Apontar montagem',dsh_url('apont')],['Painel de produtividade',dsh_url('painel')]]];
+} catch(Throwable $e) { if($e->getMessage()==='sem catálogo') $areas[]=['id'=>'prod','nome'=>'Produção','sub'=>'Avanço físico pelos lançamentos','ico'=>'▲','aba'=>'lanc','prin'=>['rot'=>'% físico da obra','val'=>'—','sub'=>'catálogo de atividades ainda não cadastrado','href'=>dsh_url('lanc')],'lin'=>[],'graf'=>null,'nota'=>'O % físico usa o catálogo de atividades de cada empresa (Medição › Catálogo).','links'=>[['Lançamentos',dsh_url('lanc')]]]; else $falhas[]='Produção'; }
 
 // ================================================================ SUPRIMENTOS
 $porTipo=[]; $geralMat=null; $mj=null; $naoJoist=[];
@@ -327,7 +359,7 @@ pagina_inicio($titulo, true);
 $corP=cor_segura($obra['cor_primaria']??'',global_ler('cor_primaria','#d97706')); $corS=cor_segura($obra['cor_secundaria']??'',global_ler('cor_secundaria','#111827'));
 echo '<style>body{--marca:'.h($corP).';--marca2:'.h($corS).'}</style>'.cabecalho_sistema_html($eu,$obra,'dashboard');
 $uiOcultosDash=ui_ocultos_usuario($eu);
-$COR=['sup'=>'#2563eb','cons'=>'#d97706','fin'=>'#047857','ges'=>'#7c3aed','qual'=>'#0f766e','ses'=>'#b91c1c'];
+$COR=['prod'=>'#0369a1','sup'=>'#2563eb','cons'=>'#d97706','fin'=>'#047857','ges'=>'#7c3aed','qual'=>'#0f766e','ses'=>'#b91c1c'];
 ?>
 <style>
 .db-cab{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:6px}
@@ -389,7 +421,7 @@ $COR=['sup'=>'#2563eb','cons'=>'#d97706','fin'=>'#047857','ges'=>'#7c3aed','qual
   </div>
   <p class="db-info">Pendências e prazos: posição de hoje, <?=h(dsh_br($hoje))?>. Valores e registros do mês: <?=h($compNome)?>. Clique em qualquer número para abrir a aba correspondente.</p>
 <?php if(!$areas):?>
-  <div class="db-vazio">Seu perfil não tem nenhuma das áreas deste painel liberada (Suprimentos, Consumo, Financeiro, Gestão, Qualidade ou SESMT). Use o menu ao lado para as abas que você pode acessar.</div>
+  <div class="db-vazio">Seu perfil não tem nenhuma das áreas deste painel liberada (Produção, Suprimentos, Consumo, Financeiro, Gestão, Qualidade ou SESMT). Use o menu ao lado para as abas que você pode acessar.</div>
 <?php else:?>
   <div class="db-sec"><h3>Pontos de atenção</h3><span><?=$atencao?count($atencao).' frente(s) para conferir':'nada pendente'?></span></div>
   <?php if($atencao):?><div class="db-at">
