@@ -162,8 +162,10 @@ function dashobras_medicao($obraId, array $datas)
         $out = ['vazio' => false, 'contrato' => $contrato, 'por_data' => []];
         foreach ($datas as $ate) {
             $itensData = $itens;
+            $fotoBm = [];   // empresa => nº do BM fechado cuja foto vale nesta data (o cartão Produção usa para não somar duas vezes o saldo transferido)
             foreach (($cortes[$ate] ?? []) as $emp => $bm) {
                 $itensData = array_filter($itensData, function ($it) use ($emp) { return $it['empresa'] !== $emp; });
+                $fotoBm[$emp] = $bm;
                 foreach (($fotos[$emp . '|' . $bm] ?? []) as $foto) {
                     $ik = $emp . '|' . $foto['item'];
                     if (!isset($itensData[$ik])) { $itensData[$ik] = ['empresa' => $emp, 'valor' => (float)$foto['valor_rotula'], 'xs' => [], 'sp' => 0.0]; }
@@ -187,6 +189,7 @@ function dashobras_medicao($obraId, array $datas)
                 $porEmp[$it['empresa']]['medido'] = ($porEmp[$it['empresa']]['medido'] ?? 0) + $v;
                 $porEmp[$it['empresa']]['contrato'] = ($porEmp[$it['empresa']]['contrato'] ?? 0) + $it['valor'];
             }
+            foreach ($fotoBm as $emp => $bm) { if (isset($porEmp[$emp])) $porEmp[$emp]['foto_bm'] = $bm; }
             $out['por_data'][$ate] = ['medido' => round($medido, 2), 'contrato' => $contratoData, 'pct' => $contratoData > 0 ? $medido / $contratoData * 100 : 0, 'por_empresa' => $porEmp];
         }
         return $out;

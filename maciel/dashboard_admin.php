@@ -108,8 +108,16 @@ if($pode('producao')) try {
   if(!empty($medP['vazio'])) throw new RuntimeException('sem catálogo');
   $pe=function($dt) use ($medP,$emp){ $o=[]; foreach(($medP['por_data'][$dt]['por_empresa']??[]) as $k=>$v){ if((float)($v['contrato']??0)<=0) continue; if($emp!=='' && dsh_norm($k)!==dsh_norm($emp)) continue; $o[$k]=$v; } return $o; };
   $agoraP=$pe($ateComp); $antP=$pe($fimMesAnt);
-  $pctE=fn($v)=>(float)$v['contrato']>0?(float)$v['medido']/(float)$v['contrato']*100:0.0;
-  $listaP=[]; foreach($agoraP as $k=>$v){ $listaP[$k]=['pct'=>$pctE($v),'ant'=>isset($antP[$k])?$pctE($antP[$k]):0.0,'v'=>$v]; }
+  // Empresa que cedeu saldo para outra (Medição › Transferir saldo): o catálogo dela encolheu, então o % sobre o contrato atual sobe sem
+  // ela ter feito mais. Vale o contrato dela antes da transferência = contrato atual + valor cedido (pelo preço dela).
+  $transfP=json_decode((string)sistema_ler('bm_transferencias','[]'),true); if(!is_array($transfP)) $transfP=[];
+  $cedido=function($k,$v) use ($transfP){ $t=0.0; $fb=(int)($v['foto_bm']??0);
+    foreach($transfP as $r){ if(empty($r['ajustado'])||dsh_norm($r['de']??'')!==dsh_norm($k)) continue; if($fb>0 && (int)($r['bm']??0)>=$fb) continue;
+      $vd=0.0; foreach(($r['linhas']??[]) as $l) $vd+=(float)($l['valor_de']??0); $t+=$vd>0?$vd:(float)($r['total_de']??0); }
+    return $t; };
+  $baseE=fn($k,$v)=>(float)$v['contrato']+$cedido($k,$v);
+  $pctE=fn($k,$v)=>$baseE($k,$v)>0?(float)$v['medido']/$baseE($k,$v)*100:0.0;
+  $listaP=[]; foreach($agoraP as $k=>$v){ $listaP[$k]=['pct'=>$pctE($k,$v),'ant'=>isset($antP[$k])?$pctE($k,$antP[$k]):0.0,'v'=>$v,'ced'=>$cedido($k,$v)]; }
   uasort($listaP,fn($a,$b)=>$b['pct']<=>$a['pct']);
   $nP=count($listaP);
   $media=$nP?array_sum(array_column($listaP,'pct'))/$nP:0.0; $mediaAnt=$nP?array_sum(array_column($listaP,'ant'))/$nP:0.0;
@@ -121,13 +129,14 @@ if($pode('producao')) try {
   if($emp===''){ $linP[]=['Ponderado pelo valor do contrato de cada empresa',dsh_p($pond),dsh_url('lanc'),'']; }
   $linP[]=['Avanço físico em '.$compNome,$pp($media-$mediaAnt),dsh_url('lanc'),''];
   $linP[]=['Atividades concluídas · em andamento · total',dsh_n($atvOk).' · '.dsh_n(max(0,$atvIni-$atvOk)).' · '.dsh_n($atv),dsh_url('lanc'),''];
+  foreach($listaP as $k=>$x){ if($x['ced']>0) $linP[]=[$k.': cedeu '.dsh_rs($x['ced']).' do contrato (transferência de saldo)','contrato considerado '.dsh_rs((float)$x['v']['contrato']+$x['ced']),dsh_url('bm'),'']; }
   if($nP>1){ $ult=array_key_last($listaP); $linP[]=['Empresa com menor avanço',$ult.' · '.dsh_p($listaP[$ult]['pct']),dsh_url('lanc'),'']; }
   $areas[]=['id'=>'prod','nome'=>'Produção','sub'=>'Avanço físico pelos lançamentos','ico'=>'▲','aba'=>'lanc',
     'prin'=>['rot'=>$emp!==''?'% físico da empresa '.$emp:'% físico da obra · média geral das empresas','val'=>dsh_p($media),'barra'=>$media,
       'sub'=>$emp!==''?'lançamentos até '.dsh_br($ateComp):'média de '.$nP.' empresa(s) · lançamentos até '.dsh_br($ateComp),'href'=>dsh_url('lanc')],
     'lin'=>$linP,
     'graf'=>$listaP?['tit'=>'% físico por empresa','html'=>dsh_barras(array_map(fn($k,$x)=>[$k,$x['pct'],$k.': '.dsh_p($x['pct']).' físico · '.(int)($x['v']['ativ_ok']??0).' de '.(int)($x['v']['ativ']??0).' atividades concluídas · '.$pp($x['pct']-$x['ant']).' em '.$compNome],array_keys($listaP),array_values($listaP)))]:null,
-    'nota'=>'% físico de cada empresa = avanço lançado em cada atividade do catálogo (Lançamentos e apontamentos, até 100%) pesado pelo valor da atividade no contrato dela, igual à linha "TOTAL DO CONTRATO" de Lançamentos. A média geral dá o mesmo peso a cada empresa.',
+    'nota'=>'% físico de cada empresa = avanço lançado em cada atividade do catálogo (Lançamentos e apontamentos, até 100%) pesado pelo valor da atividade no contrato dela, igual à linha "TOTAL DO CONTRATO" de Lançamentos. Empresa que transferiu saldo para outra é medida sobre o contrato de antes da transferência (contrato atual + valor cedido), para o saldo que saiu não aumentar o % dela. A média geral dá o mesmo peso a cada empresa.',
     'links'=>[['Lançamentos',dsh_url('lanc')],['Apontar montagem',dsh_url('apont')],['Painel de produtividade',dsh_url('painel')]]];
 } catch(Throwable $e) { if($e->getMessage()==='sem catálogo') $areas[]=['id'=>'prod','nome'=>'Produção','sub'=>'Avanço físico pelos lançamentos','ico'=>'▲','aba'=>'lanc','prin'=>['rot'=>'% físico da obra','val'=>'—','sub'=>'catálogo de atividades ainda não cadastrado','href'=>dsh_url('lanc')],'lin'=>[],'graf'=>null,'nota'=>'O % físico usa o catálogo de atividades de cada empresa (Medição › Catálogo).','links'=>[['Lançamentos',dsh_url('lanc')]]]; else $falhas[]='Produção'; }
 
