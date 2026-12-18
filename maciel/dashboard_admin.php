@@ -80,15 +80,34 @@ function dsh_colunas(array $pts,$fmt,$titulo,$destaque=null){
   }
   return $svg.'</svg>';
 }
-// barras horizontais de percentual: $linhas = [[rótulo, %, dica], …]
-function dsh_barras(array $linhas){
-  $o='<div class="db-hb">'; foreach($linhas as $l){ $p=max(0,min(100,(float)$l[1])); $o.='<div title="'.h($l[2]).'"><span>'.h($l[0]).'</span><i><b style="width:'.round($p,1).'%"></b></i><em>'.dsh_p($l[1]).'</em></div>'; } return $o.'</div>';
+// colunas verticais com o valor em cima de CADA coluna (para poucas categorias: empresas, tipos, situações)
+// $pts = [[rótulo, valor, dica, cor opcional], …]; $max = topo da escala (null = maior valor); $rotulos = mostrar o nome embaixo
+function dsh_vcat(array $pts,$fmt,$titulo,$max=null,$rotulos=true){
+  if(!$pts) return '<p class="db-gvazio">Sem lançamentos no período.</p>';
+  $n=count($pts); $W=300; $H=$rotulos?112:96; $topo=14; $base=$rotulos?90:88;
+  $mx=$max!==null?(float)$max:max(array_map(fn($p)=>(float)$p[1],$pts)); if($mx<=0) $mx=1;
+  $gap=$n>6?6:14; $bw=min(54,($W-($n-1)*$gap)/$n); $larg=$n*$bw+($n-1)*$gap; $x0=($W-$larg)/2;
+  $svg='<svg class="db-graf" viewBox="0 0 '.$W.' '.$H.'" role="img" aria-label="'.h($titulo).'"><line x1="0" x2="'.$W.'" y1="'.$base.'" y2="'.$base.'" class="g-base"/>';
+  foreach($pts as $i=>$p){
+    $v=(float)$p[1]; $hh=max(0,min(1,$v/$mx))*($base-$topo); $x=$x0+$i*($bw+$gap); $y=$base-$hh; $cor=$p[3]??null;
+    $svg.='<g><title>'.h($p[2]).'</title><rect x="'.round($x,1).'" y="'.$topo.'" width="'.round($bw,1).'" height="'.($base-$topo).'" fill="transparent"/>';
+    if($max!==null) $svg.='<rect x="'.round($x,1).'" y="'.$topo.'" width="'.round($bw,1).'" height="'.($base-$topo).'" class="g-trilho" rx="3"/>';
+    if($hh>0.5){ $r=min(4,$bw/2,$hh); $svg.='<path class="g-bar"'.($cor?' style="fill:'.h($cor).'"':'').' d="M'.round($x,1).' '.$base.'V'.round($y+$r,1).'Q'.round($x,1).' '.round($y,1).' '.round($x+$r,1).' '.round($y,1).'H'.round($x+$bw-$r,1).'Q'.round($x+$bw,1).' '.round($y,1).' '.round($x+$bw,1).' '.round($y+$r,1).'V'.$base.'Z"/>'; }
+    $svg.='<text x="'.round($x+$bw/2,1).'" y="'.round(max(10,$y-4),1).'" class="g-val" text-anchor="middle">'.h($fmt($v)).'</text>';
+    if($rotulos){ $rot=(string)$p[0]; $lim=max(5,(int)floor(($bw+$gap)/5.2)); if(mb_strlen($rot)>$lim) $rot=mb_substr($rot,0,$lim-1).'…'; $svg.='<text x="'.round($x+$bw/2,1).'" y="'.($base+13).'" class="g-eixo">'.h($rot).'</text>'; }
+    $svg.='</g>';
+  }
+  return $svg.'</svg>';
 }
-// barra empilhada por situação com legenda e quantidade: $partes = [[rótulo, n, cor], …]
+// percentuais em colunas verticais (0 a 100%): $linhas = [[rótulo, %, dica], …]
+function dsh_barras(array $linhas){
+  return dsh_vcat(array_map(fn($l)=>[$l[0],max(0,(float)$l[1]),$l[2]],$linhas),fn($v)=>dsh_p($v),'Percentual por categoria',100);
+}
+// quantidade por situação em colunas verticais coloridas, com legenda: $partes = [[rótulo, n, cor], …]
 function dsh_pilha(array $partes){
   $tot=array_sum(array_map(fn($p)=>$p[1],$partes)); if($tot<=0) return '';
-  $o='<div class="db-pilha" role="img" aria-label="Distribuição por situação">'; foreach($partes as $p){ if($p[1]<=0) continue; $o.='<i style="flex:'.$p[1].';background:'.$p[2].'" title="'.h($p[0].': '.$p[1]).'"></i>'; }
-  $o.='</div><div class="db-leg">'; foreach($partes as $p){ $o.='<span><i style="background:'.$p[2].'"></i>'.h($p[0]).' <b>'.(int)$p[1].'</b></span>'; } return $o.'</div>';
+  $o=dsh_vcat(array_map(fn($p)=>[$p[0],(int)$p[1],$p[0].': '.(int)$p[1],$p[2]],$partes),fn($v)=>dsh_n($v),'Quantidade por situação',null,false);
+  $o.='<div class="db-leg">'; foreach($partes as $p){ $o.='<span><i style="background:'.$p[2].'"></i>'.h($p[0]).' <b>'.(int)$p[1].'</b></span>'; } return $o.'</div>';
 }
 
 $areas=[];      // cartões por área
@@ -400,7 +419,7 @@ $COR=['prod'=>'#0369a1','sup'=>'#2563eb','cons'=>'#d97706','fin'=>'#047857','ges
 .db-prin .dm-bar{margin-top:8px}.db-prin .dm-bar i{background:var(--ac)}
 .db-gwrap{padding:10px 0 6px;border-bottom:1px solid var(--linha)}.db-gtit{font-size:.72rem;color:var(--fg2);text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px}
 .db-graf{width:100%;height:auto;display:block}.db-graf .g-bar{fill:var(--ac)}.db-graf .g-fraca{fill:var(--ac);opacity:.38}.db-graf g:hover .g-bar{opacity:1;filter:brightness(1.1)}
-.db-graf .g-base{stroke:var(--linha-forte,#cbd5e1);stroke-width:1}.db-graf .g-eixo{font-size:9px;fill:var(--fg2);text-anchor:middle}.db-graf .g-val{font-size:10px;font-weight:700;fill:var(--fg)}
+.db-graf .g-base{stroke:var(--linha-forte,#cbd5e1);stroke-width:1}.db-graf .g-trilho{fill:var(--linha,#e5e7eb);opacity:.45}.db-graf .g-eixo{font-size:9px;fill:var(--fg2);text-anchor:middle}.db-graf .g-val{font-size:10px;font-weight:700;fill:var(--fg)}
 .db-hb>div{display:grid;grid-template-columns:92px 1fr 44px;gap:8px;align-items:center;font-size:.76rem;margin:5px 0}.db-hb span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg2)}
 .db-hb i{height:8px;border-radius:4px;background:var(--linha);overflow:hidden;display:block}.db-hb i b{display:block;height:100%;border-radius:4px;background:var(--ac)}.db-hb em{font-style:normal;font-weight:700;text-align:right}
 .db-pilha{display:flex;gap:2px;height:14px;border-radius:4px;overflow:hidden}.db-pilha i{display:block;min-width:3px}
