@@ -1,0 +1,1146 @@
+{
+ "empresa": "ESTRUTURA MONTAGENS",
+ "prefixo": "SE",
+ "contrato": "CT-LSF-G200-032.26",
+ "total": 950153.68,
+ "itens": [
+  {
+   "item": "3.1.1",
+   "desc": "Fiscalização e Apoio Técnico à Montagem da Estrutura metálica para Cobertura da Loja no sistema SineJoist©, composta por pilaretes metálicos, vigas principais de alma senoidal com inércia variável e terças galvanizadas ao natural tipo Joist.",
+   "qtd": 75835.93,
+   "unidade": "m²",
+   "valor": 467149.33
+  },
+  {
+   "item": "3.1.2",
+   "desc": "Fiscalização e Apoio Técnico à Montagem da Estrutura metálica para Fechamento Lateral do Galpão, composta por terças galvanizadas ao natural.",
+   "qtd": 12082.65,
+   "unidade": "m²",
+   "valor": 59688.3
+  },
+  {
+   "item": "3.1.3",
+   "desc": "Fiscalização e Apoio Técnico à Montagem da Estrutura metálica para as Marquises (L = 6,0 m / 9 und), composta por vigas principais em balanço e terças galvanizadas ao natural.",
+   "qtd": 4472.7,
+   "unidade": "m²",
+   "valor": 33947.8
+  },
+  {
+   "item": "3.1.4",
+   "desc": "Fiscalização e Apoio Técnico à Montagem da Escadas tipo Marinheiro (02 unidades, H = 15,20 m) para acesso à Cobertura do Galpão, com sistema de restrição de acesso, atendendo à NR 18.",
+   "qtd": 2,
+   "unidade": "und",
+   "valor": 19498.86
+  },
+  {
+   "item": "3.2.1",
+   "desc": "Fiscalização e Apoio Técnico à Montagem da Cobertura do Galpão em Telha Zipada #0.65mm Cor Branco/PRIMER (RAL 9003) com isolamento termoacústico tipo Isofelt (Isopur) #100mm RT 2.60, arremates e fixações.",
+   "qtd": 75835.93,
+   "unidade": "m²",
+   "valor": 201723.58
+  },
+  {
+   "item": "3.2.2",
+   "desc": "Fiscalização e Apoio Técnico à Montagem do Fechamento Lateral do Galpão em Telha termoacústica Aço / Filme com PIR #30mm, faces aparentes (externa e interna) na Cor Branco, com arremates e fixações.",
+   "qtd": 12082.65,
+   "unidade": "m²",
+   "valor": 36852.09
+  },
+  {
+   "item": "3.2.3",
+   "desc": "Fiscalização e Apoio Técnico à Montagem da Coberturas das Marquises (9 und) em Telha Zipada #0.65mm, pré-pintada na cor Branco/Primer (RAL9003), sem isolamento termoacústico, com arremates e fixações.",
+   "qtd": 4472.7,
+   "unidade": "m²",
+   "valor": 13015.56
+  },
+  {
+   "item": "3.2.4",
+   "desc": "Fiscalização e Apoio Técnico à Montagem da Calhas metálicas #0.65mm para o Galpão, pré- pintadas na Cor Branco RAL 9003, com Dmáx = 1,00 m. Contemplando 02 furos para cada descida de água pluvial.",
+   "qtd": 856.2,
+   "unidade": "m",
+   "valor": 11130.6
+  },
+  {
+   "item": "3.2.5",
+   "desc": "Fiscalização e Apoio Técnico à Montagem da Calhas metálicas #0.65mm para as Marquises (6 und), pré-pintadas na Cor Branco RAL 9003, com Dmáx = 1,00 m.",
+   "qtd": 745.4,
+   "unidade": "m",
+   "valor": 9690.2
+  },
+  {
+   "item": "3.3.1",
+   "desc": "Fiscalização e Apoio Técnico à Montagem da Estrutura metálica para Cobertura da Eclusa da Portaria, composta por pilaretes metálicos, vigas principais e terças galvanizadas ao natural.",
+   "qtd": 1163.25,
+   "unidade": "m²",
+   "valor": 7863.57
+  },
+  {
+   "item": "3.3.2",
+   "desc": "Fiscalização e Apoio Técnico à Montagem da Estrutura metálica para Cobertura da Portaria, composta por vigas principais e terças galvanizadas ao natural.",
+   "qtd": 517.44,
+   "unidade": "m²",
+   "valor": 3497.9
+  },
+  {
+   "item": "3.3.3",
+   "desc": "Fiscalização e Apoio Técnico à Montagem da Escada tipo Marinheiro (H = 5,10 m) para acesso à Cobertura da Portaria, sem linha de vida e sem gaiolade proteção.",
+   "qtd": 1,
+   "unidade": "m²",
+   "valor": 3252.9
+  },
+  {
+   "item": "3.3.4",
+   "desc": "Fiscalização e Apoio Técnico à Montagem da Escada tipo Marinheiro (H = 1,00 m) para acesso à Laje superior da Portaria a partir da Cobertura, sem linha devida e sem gaiola de proteção.",
+   "qtd": 1,
+   "unidade": "m²",
+   "valor": 1535.5
+  },
+  {
+   "item": "3.3.5",
+   "desc": "Fiscalização e Apoio Técnico à Montagem da Estrutura metálica para Cobertura do Refeitório, composta por vigas principais e terças galvanizadas ao natural.",
+   "qtd": 1404.97,
+   "unidade": "und",
+   "valor": 9132.31
+  },
+  {
+   "item": "3.3.6",
+   "desc": "Fiscalização e Apoio Técnico à Montagem da Estrutura metálica para Cobertura do Vestiário, composta por vigas principais e terças galvanizadas ao natural.",
+   "qtd": 1241.67,
+   "unidade": "und",
+   "valor": 8070.86
+  },
+  {
+   "item": "3.3.7",
+   "desc": "Fiscalização e Apoio Técnico à Montagem da Estrutura metálica para Cobertura da Marquise do Refeitório e Vestiário (L = 2,50 m), composta por vigas principais em balanço e terças metálicas pintadas em (pintadas em Branco RAL 9003).",
+   "qtd": 530.12,
+   "unidade": "m²",
+   "valor": 4134.94
+  },
+  {
+   "item": "3.3.8",
+   "desc": "Fiscalização e Apoio Técnico à Montagem da Testeira metálica (Dmáx: 0,60 m) para Marquise do Refeitório e Vestiário, composta por chapa metálica #0.50mm pintada na face externa na Cor Azul Marinho RAL 5022.",
+   "qtd": 119.25,
+   "unidade": "m²",
+   "valor": 1704.09
+  },
+  {
+   "item": "3.3.9",
+   "desc": "Fiscalização e Apoio Técnico à Montagem da Estrutura metálica para Cobertura da Área de Vivência (Cobertura em Vidro), composta por perfis laminados. Excluso vidro e caixilharia.",
+   "qtd": 945.71,
+   "unidade": "m²",
+   "valor": 8605.97
+  },
+  {
+   "item": "3.3.10",
+   "desc": "Fiscalização e Apoio Técnico à Montagem da Estrutura metálica para Coberturas das Passarelas de Pedestres, composta por pilares metálicos (H = 2,40 m), vigas principais e terças metálicas (pintadas em Branco RAL 9003)",
+   "qtd": 344.87,
+   "unidade": "m²",
+   "valor": 2914.16
+  },
+  {
+   "item": "3.3.11",
+   "desc": "Fiscalização e Apoio Técnico à Montagem da Estrutura metálica para Coberturas das Passarelas de Pedestres das Vagas de Ônibus, composta por pilares metálicos (H = 5,00 m), vigas principais e terças metálicas (pintadas em Branco RAL 9003)",
+   "qtd": 1094.34,
+   "unidade": "m²",
+   "valor": 10669.82
+  },
+  {
+   "item": "3.3.12",
+   "desc": "Fiscalização e Apoio Técnico à Montagem da Estrutura metálica para Cobertura do QDF CAG, composta por pilares metálicos, vigas principais e terças.",
+   "qtd": 78.88,
+   "unidade": "m²",
+   "valor": 666.54
+  },
+  {
+   "item": "3.4.1",
+   "desc": "Fiscalização e Apoio Técnico à Montagem da Cobertura dos Anexos (Eclusa, Portaria, Passarelas, Vestiário,  QDF CAG) em Telha Simples TP40 Aço #0.50mm, pré-pintada na cor Branco/Primer (RAL9003), com arremates e fixações.",
+   "qtd": 4970.57,
+   "unidade": "m²",
+   "valor": 12277.31
+  },
+  {
+   "item": "3.4.2",
+   "desc": "Fiscalização e Apoio Técnico à Montagem da Cobertura do Refeitório em Telha Simples TP40 Aço #0.50mm, pré-pintada na cor Branco/Primer (RAL9003), com isolamento termoacústico tipo Isofelt (Isopur) #63.5mm RT 1.40, com arremates e fixações.",
+   "qtd": 1404.97,
+   "unidade": "m²",
+   "valor": 4032.27
+  },
+  {
+   "item": "3.4.3",
+   "desc": "Fiscalização e Apoio Técnico à Montagem da Cobertura da Área de Vivência em Telha termoacústica tipo \"Sanduíche\" PIR30mm, Aço #0,50/0,50mm, cor aparente Branco/Branco (RAL9003/9003), com arremates e fixações.",
+   "qtd": 945.71,
+   "unidade": "m²",
+   "valor": 3319.45
+  },
+  {
+   "item": "3.4.4",
+   "desc": "Fiscalização e Apoio Técnico à Montagem de Calhas metálicas #0.65mm para os Anexos, pré-pintadas na Cor Branco RAL 9003, com Dmáx = 1,00 m .",
+   "qtd": 1103.48,
+   "unidade": "m",
+   "valor": 15779.77
+  }
+ ],
+ "atividades": [
+  {
+   "codigo": "SE-3.1.1-01",
+   "item": "3.1.1",
+   "atividade": "Instalação de estrutura principal vigas senoidais e laminadas",
+   "qtd": 276.0,
+   "unidade": "un",
+   "peso": 0.25,
+   "fontes": [
+    "3.1.1-01"
+   ],
+   "bm1": 62
+  },
+  {
+   "codigo": "SE-3.1.1-02",
+   "item": "3.1.1",
+   "atividade": "Pré-montagem de joist",
+   "qtd": 817.0,
+   "unidade": "un",
+   "peso": 0.3,
+   "fontes": [
+    "3.1.1-02"
+   ],
+   "bm1": 193
+  },
+  {
+   "codigo": "SE-3.1.1-03",
+   "item": "3.1.1",
+   "atividade": "Instalação de joist",
+   "qtd": 817.0,
+   "unidade": "un",
+   "peso": 0.4,
+   "fontes": [
+    "3.1.1-03"
+   ],
+   "bm1": 154
+  },
+  {
+   "codigo": "SE-3.1.1-04",
+   "item": "3.1.1",
+   "atividade": "Contraventamentos",
+   "qtd": 448.0,
+   "unidade": "un",
+   "peso": 0.05,
+   "fontes": [
+    "3.1.1-04"
+   ],
+   "bm1": 23
+  },
+  {
+   "codigo": "SE-3.1.2-01",
+   "item": "3.1.2",
+   "atividade": "Pré montagem de estrutura",
+   "qtd": 110.0,
+   "unidade": "vãos",
+   "peso": 0.2,
+   "fontes": [
+    "3.1.2-01"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.1.2-02",
+   "item": "3.1.2",
+   "atividade": "Instalação suporte fechamento lateral",
+   "qtd": 648.0,
+   "unidade": "un",
+   "peso": 0.4,
+   "fontes": [
+    "3.1.2-02"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.1.2-03",
+   "item": "3.1.2",
+   "atividade": "Instalação de terças",
+   "qtd": 110.0,
+   "unidade": "vãos",
+   "peso": 0.4,
+   "fontes": [
+    "3.1.2-03"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.1.3-01",
+   "item": "3.1.3",
+   "atividade": "Instalação de vigas principais",
+   "qtd": 73.0,
+   "unidade": "un",
+   "peso": 0.3,
+   "fontes": [
+    "3.1.3-01"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.1.3-02",
+   "item": "3.1.3",
+   "atividade": "Instalação de terçamento e espaçador",
+   "qtd": 67.0,
+   "unidade": "vãos",
+   "peso": 0.6,
+   "fontes": [
+    "3.1.3-02"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.1.3-03",
+   "item": "3.1.3",
+   "atividade": "Instalação de contraventamento",
+   "qtd": 40.0,
+   "unidade": "und",
+   "peso": 0.05,
+   "fontes": [
+    "3.1.3-04"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.1.3-04",
+   "item": "3.1.3",
+   "atividade": "Instalação de Mão francesa",
+   "qtd": 270.0,
+   "unidade": "und",
+   "peso": 0.05,
+   "fontes": [
+    "3.1.3-05"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.1.4-01",
+   "item": "3.1.4",
+   "atividade": "Pré montagem de estrutura",
+   "qtd": 2.0,
+   "unidade": "und",
+   "peso": 0.3,
+   "fontes": [],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.1.4-02",
+   "item": "3.1.4",
+   "atividade": "Instalação",
+   "qtd": 2.0,
+   "unidade": "und",
+   "peso": 0.7,
+   "fontes": [],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.2.1-01",
+   "item": "3.2.1",
+   "atividade": "Perfilagem de telhas",
+   "qtd": 75835.93,
+   "unidade": "m²",
+   "peso": 0.25,
+   "fontes": [
+    "3.2.1-01"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.2.1-02",
+   "item": "3.2.1",
+   "atividade": "Instalação de telhas",
+   "qtd": 75835.93,
+   "unidade": "m²",
+   "peso": 0.49,
+   "fontes": [
+    "3.2.1-02"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.2.1-03",
+   "item": "3.2.1",
+   "atividade": "Instalação de isolamento acústico - facefelt",
+   "qtd": 75835.93,
+   "unidade": "m²",
+   "peso": 0.1,
+   "fontes": [
+    "3.2.1-03"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.2.1-04",
+   "item": "3.2.1",
+   "atividade": "Zipagem",
+   "qtd": 75835.93,
+   "unidade": "m²",
+   "peso": 0.1,
+   "fontes": [
+    "3.2.1-04"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.2.1-05",
+   "item": "3.2.1",
+   "atividade": "Rufos dos oitões",
+   "qtd": 356.0,
+   "unidade": "m",
+   "peso": 0.06,
+   "fontes": [
+    "3.2.1-05"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.2.2-01",
+   "item": "3.2.2",
+   "atividade": "Instalação das telhas",
+   "qtd": 12082.65,
+   "unidade": "m²",
+   "peso": 0.7,
+   "fontes": [
+    "3.2.2-01"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.2.2-02",
+   "item": "3.2.2",
+   "atividade": "Instalação de rufos",
+   "qtd": 855.0,
+   "unidade": "m",
+   "peso": 0.2,
+   "fontes": [
+    "3.2.2-02"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.2.2-03",
+   "item": "3.2.2",
+   "atividade": "Costura de telhas",
+   "qtd": 12082.65,
+   "unidade": "m",
+   "peso": 0.1,
+   "fontes": [
+    "3.2.2-03"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.2.3-01",
+   "item": "3.2.3",
+   "atividade": "Perfilagem de telhas",
+   "qtd": 4596.26,
+   "unidade": "m²",
+   "peso": 0.225,
+   "fontes": [
+    "3.2.5-01"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.2.3-02",
+   "item": "3.2.3",
+   "atividade": "Instalação de telhas",
+   "qtd": 4596.26,
+   "unidade": "m²",
+   "peso": 0.475,
+   "fontes": [
+    "3.2.5-02"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.2.3-03",
+   "item": "3.2.3",
+   "atividade": "Zipagem",
+   "qtd": 4596.26,
+   "unidade": "m²",
+   "peso": 0.2,
+   "fontes": [
+    "3.2.5-03"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.2.3-04",
+   "item": "3.2.3",
+   "atividade": "Rufos",
+   "qtd": 4596.26,
+   "unidade": "m²",
+   "peso": 0.1,
+   "fontes": [
+    "3.2.5-04"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.2.4-01",
+   "item": "3.2.4",
+   "atividade": "Instalação dos suportes",
+   "qtd": 856.2,
+   "unidade": "m²",
+   "peso": 0.3,
+   "fontes": [
+    "3.2.7-01"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.2.4-02",
+   "item": "3.2.4",
+   "atividade": "Instalação das calhas",
+   "qtd": 856.2,
+   "unidade": "m²",
+   "peso": 0.7,
+   "fontes": [
+    "3.2.7-02"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.2.5-01",
+   "item": "3.2.5",
+   "atividade": "Instalação dos suportes",
+   "qtd": 745.4,
+   "unidade": "m²",
+   "peso": 0.3,
+   "fontes": [
+    "3.2.8-01"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.2.5-02",
+   "item": "3.2.5",
+   "atividade": "Instalação das calhas",
+   "qtd": 745.4,
+   "unidade": "m²",
+   "peso": 0.7,
+   "fontes": [
+    "3.2.8-02"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.3.1-01",
+   "item": "3.3.1",
+   "atividade": "Instalação das vigas",
+   "qtd": 9.0,
+   "unidade": "und",
+   "peso": 0.25,
+   "fontes": [
+    "3.3.1-01"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.3.1-02",
+   "item": "3.3.1",
+   "atividade": "Pré montagem de joists",
+   "qtd": 11.0,
+   "unidade": "und",
+   "peso": 0.35,
+   "fontes": [
+    "3.3.1-02"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.3.1-03",
+   "item": "3.3.1",
+   "atividade": "Instalação de joists",
+   "qtd": 11.0,
+   "unidade": "und",
+   "peso": 0.3,
+   "fontes": [
+    "3.3.1-03"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.3.1-04",
+   "item": "3.3.1",
+   "atividade": "Instalação de Contraventamento e Mão Francesas",
+   "qtd": 2.0,
+   "unidade": "ruas",
+   "peso": 0.1,
+   "fontes": [
+    "3.3.1-04"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.3.2-01",
+   "item": "3.3.2",
+   "atividade": "Instalação das vigas",
+   "qtd": 26.0,
+   "unidade": "und",
+   "peso": 0.35,
+   "fontes": [
+    "3.3.3-01"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.3.2-02",
+   "item": "3.3.2",
+   "atividade": "Instalação de terças",
+   "qtd": 34.0,
+   "unidade": "und",
+   "peso": 0.45,
+   "fontes": [
+    "3.3.3-02"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.3.2-03",
+   "item": "3.3.2",
+   "atividade": "Instalação de Contraventamento e Mão Francesas",
+   "qtd": 9.0,
+   "unidade": "ruas",
+   "peso": 0.2,
+   "fontes": [
+    "3.3.3-03"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.3.3-01",
+   "item": "3.3.3",
+   "atividade": "Pré montagem de estrutura",
+   "qtd": 1.0,
+   "unidade": "und",
+   "peso": 0.3,
+   "fontes": [
+    "3.3.5-01"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.3.3-02",
+   "item": "3.3.3",
+   "atividade": "Instalação",
+   "qtd": 1.0,
+   "unidade": "und",
+   "peso": 0.7,
+   "fontes": [
+    "3.3.5-02"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.3.4-01",
+   "item": "3.3.4",
+   "atividade": "Pré montagem de estrutura",
+   "qtd": 1.0,
+   "unidade": "und",
+   "peso": 0.3,
+   "fontes": [
+    "3.3.6-01"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.3.4-02",
+   "item": "3.3.4",
+   "atividade": "Instalação",
+   "qtd": 1.0,
+   "unidade": "und",
+   "peso": 0.7,
+   "fontes": [
+    "3.3.6-02"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.3.5-01",
+   "item": "3.3.5",
+   "atividade": "Instalação das vigas",
+   "qtd": 20.0,
+   "unidade": "und",
+   "peso": 0.45,
+   "fontes": [
+    "3.3.7-01"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.3.5-02",
+   "item": "3.3.5",
+   "atividade": "Instalação de terças",
+   "qtd": 72.0,
+   "unidade": "und",
+   "peso": 0.35,
+   "fontes": [
+    "3.3.7-02"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.3.5-03",
+   "item": "3.3.5",
+   "atividade": "Instalação de Contraventamento e Mão Francesas",
+   "qtd": 7.0,
+   "unidade": "ruas",
+   "peso": 0.2,
+   "fontes": [
+    "3.3.7-03"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.3.6-01",
+   "item": "3.3.6",
+   "atividade": "Instalação das vigas",
+   "qtd": 22.0,
+   "unidade": "und",
+   "peso": 0.45,
+   "fontes": [
+    "3.3.8-01"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.3.6-02",
+   "item": "3.3.6",
+   "atividade": "Instalação de terças",
+   "qtd": 84.0,
+   "unidade": "und",
+   "peso": 0.35,
+   "fontes": [
+    "3.3.8-02"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.3.6-03",
+   "item": "3.3.6",
+   "atividade": "Instalação de Contraventamento e Mão Francesas",
+   "qtd": 7.0,
+   "unidade": "ruas",
+   "peso": 0.2,
+   "fontes": [
+    "3.3.8-03"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.3.7-01",
+   "item": "3.3.7",
+   "atividade": "Instalação de vigas principais",
+   "qtd": 20.0,
+   "unidade": "un",
+   "peso": 0.5,
+   "fontes": [
+    "3.3.9-01"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.3.7-02",
+   "item": "3.3.7",
+   "atividade": "Instalação de terçamento e espaçador",
+   "qtd": 14.0,
+   "unidade": "vãos",
+   "peso": 0.4,
+   "fontes": [
+    "3.3.9-02"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.3.7-03",
+   "item": "3.3.7",
+   "atividade": "Instalação de contraventamento",
+   "qtd": 14.0,
+   "unidade": "vãos",
+   "peso": 0.05,
+   "fontes": [
+    "3.3.9-04"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.3.7-04",
+   "item": "3.3.7",
+   "atividade": "Instalação de Mão francesa",
+   "qtd": 14.0,
+   "unidade": "vãos",
+   "peso": 0.05,
+   "fontes": [
+    "3.3.9-05"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.3.8-01",
+   "item": "3.3.8",
+   "atividade": "Instalação das testeiras",
+   "qtd": 119.25,
+   "unidade": "m²",
+   "peso": 1,
+   "fontes": [
+    "3.3.10-01"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.3.9-01",
+   "item": "3.3.9",
+   "atividade": "Instalação das vigas",
+   "qtd": 19.0,
+   "unidade": "und",
+   "peso": 0.45,
+   "fontes": [
+    "3.3.11-01"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.3.9-02",
+   "item": "3.3.9",
+   "atividade": "Instalação de terças",
+   "qtd": 76.0,
+   "unidade": "und",
+   "peso": 0.35,
+   "fontes": [
+    "3.3.11-02"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.3.9-03",
+   "item": "3.3.9",
+   "atividade": "Instalação de Contraventamento e Mão Francesas",
+   "qtd": 2.0,
+   "unidade": "ruas",
+   "peso": 0.2,
+   "fontes": [
+    "3.3.11-03"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.3.10-01",
+   "item": "3.3.10",
+   "atividade": "Instalação das pilares",
+   "qtd": 30.0,
+   "unidade": "und",
+   "peso": 0.35,
+   "fontes": [
+    "3.3.13-01"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.3.10-02",
+   "item": "3.3.10",
+   "atividade": "Instalação de vigas principais",
+   "qtd": 30.0,
+   "unidade": "und",
+   "peso": 0.35,
+   "fontes": [
+    "3.3.13-02"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.3.10-03",
+   "item": "3.3.10",
+   "atividade": "Instalação de terças",
+   "qtd": 36.0,
+   "unidade": "und",
+   "peso": 0.3,
+   "fontes": [
+    "3.3.13-03"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.3.11-01",
+   "item": "3.3.11",
+   "atividade": "Instalação das pilares",
+   "qtd": 28.0,
+   "unidade": "und",
+   "peso": 0.3,
+   "fontes": [
+    "3.3.15-01"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.3.11-02",
+   "item": "3.3.11",
+   "atividade": "Instalação de vigas principais",
+   "qtd": 56.0,
+   "unidade": "und",
+   "peso": 0.3,
+   "fontes": [
+    "3.3.15-02"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.3.11-03",
+   "item": "3.3.11",
+   "atividade": "Instalação de terças",
+   "qtd": 78.0,
+   "unidade": "und",
+   "peso": 0.3,
+   "fontes": [
+    "3.3.15-03"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.3.11-04",
+   "item": "3.3.11",
+   "atividade": "Calhas",
+   "qtd": 150.0,
+   "unidade": "m",
+   "peso": 0.1,
+   "fontes": [],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.3.12-01",
+   "item": "3.3.12",
+   "atividade": "Instalação das pilares",
+   "qtd": 3.0,
+   "unidade": "und",
+   "peso": 0.25,
+   "fontes": [
+    "3.3.17-01"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.3.12-02",
+   "item": "3.3.12",
+   "atividade": "Instalação de vigas principais",
+   "qtd": 5.0,
+   "unidade": "und",
+   "peso": 0.4,
+   "fontes": [
+    "3.3.17-02"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.3.12-03",
+   "item": "3.3.12",
+   "atividade": "Instalação de terças",
+   "qtd": 8.0,
+   "unidade": "und",
+   "peso": 0.35,
+   "fontes": [
+    "3.3.17-03"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.4.1-01",
+   "item": "3.4.1",
+   "atividade": "Instalação de telhas Eclusa",
+   "qtd": 1163.25,
+   "unidade": "m²",
+   "peso": 0.32264248634982107,
+   "fontes": [
+    "3.4.1-01"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.4.1-02",
+   "item": "3.4.1",
+   "atividade": "Instalação de telhas Portaria",
+   "qtd": 517.44,
+   "unidade": "m²",
+   "peso": 0.15463926768695602,
+   "fontes": [
+    "3.4.1-02"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.4.1-03",
+   "item": "3.4.1",
+   "atividade": "Instalação de telhas Passarelas",
+   "qtd": 344.87,
+   "unidade": "m²",
+   "peso": 0.05306594822047099,
+   "fontes": [
+    "3.4.1-03"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.4.1-04",
+   "item": "3.4.1",
+   "atividade": "Instalação de telhas Vestiário",
+   "qtd": 1241.67,
+   "unidade": "m²",
+   "peso": 0.34607865551341704,
+   "fontes": [
+    "3.4.1-04"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.4.1-05",
+   "item": "3.4.1",
+   "atividade": "Instalação de telhas QDF CAD",
+   "qtd": 78.88,
+   "unidade": "m²",
+   "peso": 0.023573642229334956,
+   "fontes": [
+    "3.4.1-05"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.4.1-06",
+   "item": "3.4.1",
+   "atividade": "Costura das telhas",
+   "qtd": 3346.11,
+   "unidade": "m²",
+   "peso": 0.05,
+   "fontes": [
+    "3.4.1-06"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.4.1-07",
+   "item": "3.4.1",
+   "atividade": "Rufos",
+   "qtd": 154.0,
+   "unidade": "m",
+   "peso": 0.05,
+   "fontes": [
+    "3.4.1-07"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.4.2-01",
+   "item": "3.4.2",
+   "atividade": "Instalação das telhas",
+   "qtd": 1404.97,
+   "unidade": "m²",
+   "peso": 0.8,
+   "fontes": [
+    "3.4.2-01"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.4.2-02",
+   "item": "3.4.2",
+   "atividade": "Costura das telhas",
+   "qtd": 1404.97,
+   "unidade": "m²",
+   "peso": 0.1,
+   "fontes": [
+    "3.4.2-02"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.4.2-03",
+   "item": "3.4.2",
+   "atividade": "Rufos",
+   "qtd": 87.0,
+   "unidade": "m",
+   "peso": 0.1,
+   "fontes": [
+    "3.4.2-03"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.4.3-01",
+   "item": "3.4.3",
+   "atividade": "Instalação das telhas",
+   "qtd": 945.71,
+   "unidade": "m²",
+   "peso": 0.8,
+   "fontes": [
+    "3.4.3-01"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.4.3-02",
+   "item": "3.4.3",
+   "atividade": "Costura das telhas",
+   "qtd": 945.71,
+   "unidade": "m²",
+   "peso": 0.1,
+   "fontes": [
+    "3.4.3-02"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.4.3-03",
+   "item": "3.4.3",
+   "atividade": "Rufos",
+   "qtd": 67.0,
+   "unidade": "m",
+   "peso": 0.1,
+   "fontes": [
+    "3.4.3-03"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.4.4-01",
+   "item": "3.4.4",
+   "atividade": "Instalação dos suportes",
+   "qtd": 396.3,
+   "unidade": "m",
+   "peso": 0.4,
+   "fontes": [
+    "3.4.10-01",
+    "3.4.10-02",
+    "3.4.10-03",
+    "3.4.10-04",
+    "3.4.10-05",
+    "3.4.10-06",
+    "3.4.10-07"
+   ],
+   "bm1": 0
+  },
+  {
+   "codigo": "SE-3.4.4-02",
+   "item": "3.4.4",
+   "atividade": "Instalação das calhas",
+   "qtd": 396.3,
+   "unidade": "m",
+   "peso": 0.6,
+   "fontes": [
+    "3.4.10-08",
+    "3.4.10-09",
+    "3.4.10-10",
+    "3.4.10-11",
+    "3.4.10-12",
+    "3.4.10-13",
+    "3.4.10-14"
+   ],
+   "bm1": 0
+  }
+ ],
+ "bms": [
+  {
+   "bm": 1,
+   "corte": "2026-09-03",
+   "competencia": "2026-08"
+  }
+ ]
+}

@@ -54,6 +54,7 @@ const TUT_TOPICOS = [
   { id: 'glossario', mod: 'ini', aba: 'tutorial', titulo: 'Palavras usadas no sistema (glossário)', novo: '2026-11-17',
     resumo: 'O significado, em linguagem simples, das palavras que aparecem nas telas.',
     termos: [
+      ['Fiscalização pelo avanço da obra', 'Forma de medir a ESTRUTURA MONTAGENS. Ela não lança produção. Cada atividade dela vale o avanço da obra nas atividades de montagem ligadas: o que as montadoras já fizeram dividido pelo total delas. % do item = soma de peso × avanço. Valor medido = % do item × valor do item.'],
       ['Checklist mensal de equipamento', 'Inspeção de segurança feita uma vez por mês em cada equipamento da obra (SESMT › Ocorrências › Equipamentos). Cada item é OK, não conforme ou não se aplica, com observação e foto. Com algum item não conforme, o equipamento fica NÃO APTO.'],
       ['Relatório de desvio de segurança', 'Documento de um desvio (SESMT › Desvios e incidentes › Relatório): ficha, registro da ocorrência, medidas adotadas, acompanhamento, assinaturas e anexo fotográfico.'],
       ['Envio confirmado pelo Redmine', 'No RDO › Envio: "Tarefa #N" em verde quando o Redmine criou a tarefa do RDO da gestão (clique para abrir). Se o envio foi recusado aparece "Falha no envio" em vermelho, com o erro.'],
@@ -536,9 +537,12 @@ const TUT_TOPICOS = [
     ],
     dica: 'Equipamento mensal com responsável aparece como "locação mensal" no BM; o uso diário dele não é cobrado em duplicidade.' },
 
-  { id: 'bm', mod: 'fin', aba: 'bm', titulo: 'Medição (BM)', novo: '2026-12-11',
+  { id: 'bm', mod: 'fin', aba: 'bm', titulo: 'Medição (BM)', novo: '2026-12-18',
     resumo: 'O boletim de medição de cada empresa: catálogo de atividades, quantidades, valores e descontos.',
     passos: [
+      { t: 'ESTRUTURA MONTAGENS faz a fiscalização e o apoio técnico à montagem. Ela não lança produção: em Medição (BM), escolha ESTRUTURA MONTAGENS. Cada atividade é medida pelo avanço da obra: o que as montadoras já fizeram dividido pelo total delas. O % do item é a soma de peso × avanço, e o valor medido é esse % × o valor do item.', alvo: '#segBmEmp', novo: '2026-12-18' },
+      { t: 'No Boletim da ESTRUTURA MONTAGENS, o quadro Fórmula de medição mostra, em cada atividade, de onde vem o avanço (código das atividades de montagem), quanto já foi feito na obra e quanto isso dá em reais. O BM1 de 03/09/2026 (R$ 95.762,44) já vem fechado, igual à planilha. O acumulado e o saldo aparecem no Boletim. O quadro também sai no BM baixado.', alvo: '#bmCorpo', novo: '2026-12-18' },
+      { t: 'Para registrar quem entra ou sai da ESTRUTURA MONTAGENS: em Gestão › Pessoal › Colaboradores (ou no SESMT), cadastre a pessoa com a empresa ESTRUTURA MONTAGENS e a data de admissão. Na saída, mude o status e informe a data de desligamento. O efetivo do dia vai em Pessoal › Efetivo diário. Ela também aparece em Consumo (uso de equipamentos) e em Suprimentos › Consumo físico (retiradas de material).', novo: '2026-12-18' },
       { t: 'Administrador da obra: em Períodos e deduções › Descontos e aditivos, clique em Ajustar na transferência. Saldo entre empresas permite definir, adicionar ou deduzir quantidade e valor cedido/recebido nos catálogos. Crédito ou desconto no BM gera um lançamento financeiro separado, por quantidade × valor unitário, na empresa e no BM em aberto escolhidos. Informe o motivo, confira a prévia e confirme. Cancelar não grava; BMs fechados são preservados.', alvo: '[data-bm-transf-editar]', novo: '2026-12-11' },
       { t: 'Em Descontos e valor a faturar, confira cada equipamento: a linha mostra locação mensal ou dias de uso, combustível e o valor correspondente. A soma Total de equipamentos e abastecimento aparece em negrito. O detalhamento é o mesmo usado no PDF. Em BM fechado, o total continua sendo o registrado no fechamento; diferenças nos lançamentos atuais aparecem em Ajuste do fechamento.', alvo: '#bmCorpo', novo: '2026-12-07' },
       { t: 'O cartão Contrato total aparece no início do Catálogo de atividades e do Boletim. Mostra o contrato da empresa selecionada, com centavos. No Catálogo, soma o valor de cada item uma vez. No Boletim fechado, mostra o contrato registrado naquele fechamento; os valores históricos continuam preservados.', alvo: '[data-bm-contrato-total]', novo: '2026-12-07' },

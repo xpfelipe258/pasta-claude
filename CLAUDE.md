@@ -143,6 +143,63 @@ Obra ativa: **OBRA 198** (id=1)
 
 ## Histórico de sessões
 
+### 2026-12-19
+**ESTRUTURA MONTAGENS (SE) — BM DE FISCALIZAÇÃO MEDIDO PELO AVANÇO DA OBRA, COM O BM1 DA PLANILHA JÁ FECHADO (2026-12-19). Pedido: "adicione o BM, identifique como é medido referente a evolução da obra, inclua isso como fórmula de medição a fiscalização, e avanço; mantenha a possibilidade de transferência de atividade catalogadas para esta empresa; não precisa ter registro de produção, apenas financeiro; em suprimentos, gestão e sesmt adicione a possibilidade de incluir integrantes ou saídas da empresa estrutura; inclua a empresa estrutura em consumo". Junto: a planilha `BM_ESTRUTURA_MONTAGENS_..._BM3.xlsx`, com a resposta "SE… utilize a planilha, já inclua os BMs anteriores e o acumulado, com saldo".**
+Arquivos:
+- `maciel/inc/bm_avanco.php` (novo)
+- `maciel/inc/bm_estrutura_se.json` (novo, gerado da planilha)
+- `inc/modelo.php`: `M.bm_avanco_obra`, semente em `montar_modelo` e SE em `estoque_empresas_consumo`
+- `inc/dash_obras.php`
+- `dashboard_admin.php`
+- `app.js`: `bmAvancoCfg`, `bmEhAvanco`, `bmAvancoFontes`, `bmAvancoObra`, `bmAvancoFormulaHtml`, `bmRealizado`, `renderLancServico`, `renderLanc`, Boletim e `bmImprimir`
+- `tutorial.js`: tópico `bm` e glossário
+
+Não houve aumento da versão do esquema.
+
+**(1) Medição.** A empresa listada em `sistema.bm_avanco_obra` não lança produção. O cadastro tem esta forma: `{empresa: {sigla, contrato, fontes: {codigo: [chaves da obra]}}}`.
+- **Avanço da atividade** = executado pelas montadoras ÷ quantidade delas, nas atividades do catálogo ligadas. A ligação é pela chave, que é o código sem o prefixo, por exemplo 3.1.1-01 = EJ + CMM. Empresas no mesmo modo não entram na conta.
+- **Realizado** = quantidade do contrato × avanço da atividade.
+- **% do item** = Σ (peso × avanço).
+- **Medido** = % do item × valor do item.
+- **BM** = acumulado − BMs anteriores.
+
+A fórmula é a mesma do memorial "MC MONTAGEM-BM1". Atividade sem "fontes" usa a própria chave (é o caso de uma atividade recebida por transferência). Lista vazia (escadas 3.1.4 do galpão e calhas 3.3.11) fica em 0%.
+
+**(2) Catálogo SE.** O total é **R$ 950.153,68**, com 79 atividades (prefixo `SE-`, numeração da planilha). Os itens e valores vêm da aba "BM ESTRUTURA MONTAGENS - QPC". As atividades, quantidades e pesos vêm do memorial. A numeração do memorial não é a da obra, por isso existe a tabela de fontes (`MAP` no gerador). Por exemplo, SE 3.2.4 calhas do galpão ↔ obra 3.2.7.
+
+**(3) Semente.** Roda uma vez, em `bm_avanco_semear_estrutura`, e só na obra com `dados_legados = 1`. Marca: `bm_avanco_se_semeado`. Ela cria:
+- a empresa ESTRUTURA MONTAGENS e o catálogo;
+- o corte do BM1 em 03/09/2026, já fechado (competência 2026-08), com o realizado do memorial: vigas 62/276, pré-montagem 193/817, instalação de joist 154/817, contraventamento 23/448. O BM1 dá **R$ 95.762,44**, igual à planilha;
+- a linha "SINAL DE CONTRATO" com 0%, porque a planilha não desconta sinal.
+
+As colunas BM2 a BM13 da planilha estão vazias, por isso só o BM1 entrou. O BM2 em diante é calculado pelo avanço da obra.
+
+**(4) Telas.**
+- **Boletim:** quadro "Fórmula de medição — fiscalização pelo avanço da obra" (fonte, executado na obra, avanço, % no item e R$), sem paginação. O mesmo quadro sai no BM baixado. O acumulado e o saldo aparecem como nas demais empresas.
+- **Lançamentos:** só leitura (células "—"), com faixa FISCALIZAÇÃO; o botão de lançar e o botão "consumo" ficam ocultos. A coluna Semana mostra o avanço da obra na semana.
+- **Meu dashboard:** a SE entra no financeiro, mas fica fora da média do % físico, para não contar duas vezes.
+- **Transferência de saldo:** continua com a SE como destino.
+
+**(5) Integrantes e saídas.** A SE aparece nas listas de empresa de:
+- Consumo (uso de equipamentos);
+- Gestão › Pessoal (efetivo e colaboradores com admissão e desligamento);
+- SESMT;
+- Impactos;
+- Suprimentos › Consumo físico (coluna própria de retiradas).
+
+Atenção: as regras gerais de desconto valem para a SE se houver lançamento: alimentação do efetivo e uso de equipamento.
+
+**Limite:** um usuário restrito à própria SE não recebe o catálogo das montadoras, então o avanço dele aparece 0%. A medição é para ser vista pela gestão.
+
+**Teste:** PHP + SQLite + Chromium com o catálogo real da obra 198 e apontamentos de teste:
+- BM1 = R$ 95.762,44;
+- BM2 em aberto: acumulado R$ 172.630,72, medição R$ 76.868,27, saldo R$ 777.522,96;
+- Lançamentos sem campo editável;
+- listas de Consumo, SESMT e consumo físico com a SE;
+- dashboard com 3 empresas na média;
+- sem erros de JS.
+
+**NÃO PUBLICADO: aguardando a aprovação das imagens.**
 ### 2026-12-18
 **MEU DASHBOARD — TODOS OS GRÁFICOS EM COLUNAS VERTICAIS (2026-12-18, pedido: "coloque todos os gráficos em barras verticais" + "antes de publicar me mostre"; `dsh_vcat` (novo), `dsh_barras` e `dsh_pilha` reescritas e `.g-trilho` em `maciel/dashboard_admin.php`, tutorial `inicio`; só tela):** Produção (% físico por empresa) e Suprimentos (material recebido por tipo) deixaram as barras horizontais: colunas em pé com escala 0–100% (trilho cinza), % em cima e nome embaixo; Qualidade (NC por situação) deixou a barra empilhada: uma coluna por situação na cor dela, quantidade em cima e legenda embaixo. Consumo, Financeiro, Gestão e SESMT já eram colunas (`dsh_colunas`). Teste: PHP + SQLite + Chromium (7 cartões, 7 gráficos SVG, nenhuma barra horizontal; 390 px sem rolagem lateral; sem erros de JS). **PUBLICADO em 2026-12-18** depois da aprovação das imagens (`dashboard_admin.php`, `tutorial.js`; servidor igual a `889adc3` antes do envio, pelo tamanho na listagem; POST + PATCH conferido pelo Upload-Offset).
 **MEU DASHBOARD › PRODUÇÃO — % DA EMPRESA QUE CEDEU SALDO CONTA SOBRE O CONTRATO DE ANTES DA TRANSFERÊNCIA (2026-12-18, pedido: "ajuste a % da EJ, baseada no peso das atividades dela executada, pois o 100% dela joga a produção e % para cima, sendo que ela não fez 40% do contrato inicial, que foi transferido para CMM; considere o que ela fez + o transferido para CMM, e tire a porcentagem dela"; cartão PRODUÇÃO em `maciel/dashboard_admin.php`, `foto_bm` em `por_empresa` de `dashobras_medicao` (`inc/dash_obras.php`), tutorial `inicio` + glossário; só leitura, sem bump de esquema):** depois da transferência de saldo EJ → CMM o catálogo da EJ encolheu e o % dela (medido ÷ contrato atual) subia sem ela ter feito mais. Agora o % de cada empresa que cedeu saldo = medido ÷ (contrato atual + valor cedido pelo preço dela = soma de `valor_de` das linhas, ou `total_de`, de `sistema.bm_transferencias` com `ajustado`); quem recebeu continua sobre o contrato atual (já inclui o recebido). Vale também para o avanço no mês. Data de corte de BM fechado (foto congelada) só soma as transferências feitas depois daquele BM (`foto_bm`), para não contar duas vezes. O ponderado pelo valor continua sobre os contratos atuais (soma = contrato da obra). Linha nova no cartão: "EJ: cedeu R$ X do contrato (transferência de saldo) · contrato considerado R$ Y". Teste: PHP + SQLite + Chromium (EJ medido R$ 54.000,00, contrato atual R$ 600.000,00 + cedido R$ 400.000,00 = 5,4% (antes 9%); CMM 14% igual; média 9,6%; sem erros de JS).

@@ -125,7 +125,8 @@ $T=$M['tabelas']??[];
 if($pode('producao')) try {
   $medP=dashobras_medicao(obra_atual_id(),array_values(array_unique([$ateComp,$fimMesAnt])));
   if(!empty($medP['vazio'])) throw new RuntimeException('sem catálogo');
-  $pe=function($dt) use ($medP,$emp){ $o=[]; foreach(($medP['por_data'][$dt]['por_empresa']??[]) as $k=>$v){ if((float)($v['contrato']??0)<=0) continue; if($emp!=='' && dsh_norm($k)!==dsh_norm($emp)) continue; $o[$k]=$v; } return $o; };
+  $avP=function_exists('bm_avanco_cfg')?bm_avanco_cfg():[];   // fiscalização (ESTRUTURA MONTAGENS) é medida pelo avanço das montadoras: não entra na média do % físico (contaria duas vezes)
+  $pe=function($dt) use ($medP,$emp,$avP){ $o=[]; foreach(($medP['por_data'][$dt]['por_empresa']??[]) as $k=>$v){ if((float)($v['contrato']??0)<=0) continue; if(isset($avP[$k])) continue; if($emp!=='' && dsh_norm($k)!==dsh_norm($emp)) continue; $o[$k]=$v; } return $o; };
   $agoraP=$pe($ateComp); $antP=$pe($fimMesAnt);
   // Empresa que cedeu saldo para outra (Medição › Transferir saldo): o catálogo dela encolheu, então o % sobre o contrato atual sobe sem
   // ela ter feito mais. Vale o contrato dela antes da transferência = contrato atual + valor cedido (pelo preço dela).

@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/impactos_executivo.php';
+require_once __DIR__ . '/bm_avanco.php';   // empresa medida pelo avanço da obra (fiscalização): ESTRUTURA MONTAGENS
 // Monta o modelo de dados no mesmo formato do programa local e importa/exporta pacotes JSON.
 
 function valor_celula($linha)
@@ -111,6 +112,7 @@ function montar_modelo()
 {
     try { garantir_coluna_bm_alim(); garantir_coluna_nc_ressalva(); } catch (Throwable $e) { }
     try { bm_limpar_cortes_importados(); } catch (Throwable $e) { }
+    try { bm_avanco_semear_estrutura(); } catch (Throwable $e) { }
     try { bm_copias_completar_servicos(); } catch (Throwable $e) { }
     $empresas = [];
     $porId = [];
@@ -280,6 +282,7 @@ function montar_modelo()
         'referencia' => sistema_ler('referencia', null),
         'bm_modo' => sistema_ler('bm_modo', 'producao') === 'manual' ? 'manual' : 'producao',   // forma de medição (Administração › Obra)
         'bm_manual' => (object)(json_decode((string)sistema_ler('bm_manual', '{}'), true) ?: []),
+        'bm_avanco_obra' => (object)bm_avanco_cfg(),   // empresas medidas pelo avanço da obra (fiscalização): {empresa: {sigla, contrato, fontes: {codigo: [chaves]}}}
         'bm_transferencias' => json_decode((string)sistema_ler('bm_transferencias', '[]'), true) ?: [],   // saldo transferido entre empresas (Períodos e deduções)   // BM manual: {empresa: {codigo: {nBM: acumulado}}}
         'tabelas' => $tabelas,
         'abas_mensais_equip' => [],
@@ -357,6 +360,9 @@ function estoque_empresas_consumo()
     $l = ['EJ', 'CMM'];
     if (q('SELECT id FROM empresas WHERE nome = ?', ['GLOBO AÇOS'])->fetch()) {   // a Globo Aços também retira material (telhas, fixadores…)
         $l[] = 'GLOBO AÇOS';
+    }
+    foreach (array_keys(bm_avanco_cfg()) as $n) {   // fiscalização (ESTRUTURA MONTAGENS) também registra retiradas de material
+        if (!in_array($n, $l, true) && q('SELECT id FROM empresas WHERE nome = ?', [$n])->fetch()) { $l[] = $n; }
     }
     return $l;
 }

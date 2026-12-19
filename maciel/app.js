@@ -1156,7 +1156,7 @@ function renderLanc() {
     return `<button data-emp="${esc(e.aba)}" class="${e.aba === empSel ? 'ativa' : ''}">${esc(e.nome)}${n ? ` <span class="contador">${n}</span>` : ''}</button>`;
   }).join('');
   const e = M.empresas.find(x => x.aba === empSel);
-  $('#btnLancarProducao').hidden = !lancPodeEditar() || !e || !bmAtiv(e.nome).length;
+  $('#btnLancarProducao').hidden = !lancPodeEditar() || !e || !bmAtiv(e.nome).length || bmEhAvanco(e.nome);   // fiscalização não lança produção
   renderLancCartoes(e);
   if (!e) return;
   $('#tabLanc').className = '';
@@ -6557,7 +6557,57 @@ function bmManualAcum(a, ate) {
   bmPeriodos(a.empresa).forEach(p => { if (p.ini <= ate && vals[p.n] != null) v = Number(vals[p.n]) || 0; });
   return v;
 }
+// ---------------------------------------------------------------- MEDIÇÃO PELO AVANÇO DA OBRA (fiscalização: ESTRUTURA MONTAGENS)
+// A empresa nesse modo não lança produção: realizado da atividade = quantidade contratada × avanço da obra nas atividades de montagem
+// ligadas (Σ executado pelas montadoras ÷ Σ quantidade delas, mesmo código sem o prefixo). Configuração: M.bm_avanco_obra (inc/bm_avanco.php).
+const bmAvancoCfg = () => (M && M.bm_avanco_obra) || {};
+const bmEhAvanco = emp => !!bmAvancoCfg()[emp];
+function bmAvancoFontes(a) {
+  const f = (bmAvancoCfg()[a.empresa] || {}).fontes || {};
+  return Object.prototype.hasOwnProperty.call(f, a.codigo) ? (f[a.codigo] || []) : [bmSufixo(a.codigo)];
+}
+const BM_AV_CACHE = new WeakMap();
+function bmAvancoObra(chaves, ate) {
+  const base = bmTab('bm_atividades');
+  let c = BM_AV_CACHE.get(base); if (!c) { c = new Map(); BM_AV_CACHE.set(base, c); }
+  const k = chaves.join(',') + '|' + ate;
+  if (c.has(k)) return c.get(k);
+  const alvo = new Set(chaves), ativs = [];
+  let real = 0, qtd = 0;
+  base.forEach(x => {
+    if (bmEhAvanco(x.empresa) || !alvo.has(bmSufixo(x.codigo))) return;
+    const q = +x.qtd || 0; if (q <= 0) return;
+    const r = Math.min(q, bmRealCapTransf(x.empresa, x, ate));
+    qtd += q; real += r; ativs.push({ a: x, real: r, qtd: q });
+  });
+  const out = { real, qtd, frac: qtd > 0 ? Math.min(1, real / qtd) : 0, ativs };
+  c.set(k, out);
+  return out;
+}
+// Fórmula de medição da fiscalização (Boletim e BM baixado): por item, cada atividade com o avanço da obra nas atividades ligadas.
+function bmAvancoFormulaHtml(emp, p, r, rel) {
+  const cfg = bmAvancoCfg()[emp] || {}, R = 'RÓTULA', pc = v => nf(v * 100, 2) + '%';
+  const cat = new Map(bmTab('bm_atividades').map(a => [a.codigo, a]));
+  let linhas = '';
+  r.itens.forEach(it => {
+    linhas += `<tr class="${rel ? 'grp' : 'linha-item'}"><td colspan="2"><b>${esc(it.item)}</b> ${esc(cap(it.desc).slice(0, 110))}${it.desc.length > 110 ? '…' : ''}</td><td class="n"><b>${rs2(it.valor[R])}</b></td><td></td><td></td><td class="n"><b>${pc(it.pct)}</b></td><td class="n"><b>${rs2(it.pct * it.valor[R])}</b></td></tr>`;
+    it.ats.forEach(x => {
+      const a = cat.get(x.a.codigo) || x.a, fontes = bmAvancoFontes(a), ob = fontes.length ? bmAvancoObra(fontes, p.fim) : null;
+      const quem = ob && ob.ativs.length ? [...new Set(ob.ativs.map(y => y.a.codigo))].join(', ') : (fontes.length ? fontes.join(', ') + ' (sem atividade na obra)' : 'sem atividade de montagem ligada');
+      const peso = (x.a.peso || 0) / (it.somaPesos || 1);
+      linhas += `<tr><td class="sub-ativ">${esc(x.a.atividade)}</td><td class="nota">${esc(quem)}</td><td class="n">${pc(peso)}</td>
+        <td class="n">${ob ? nf(ob.real, 1) + ' de ' + nf(ob.qtd, 1) + ' ' + esc(x.a.unidade || '') : '—'}</td><td class="n">${ob ? pc(ob.frac) : '0,00%'}</td>
+        <td class="n">${pc(peso * x.pct)}</td><td class="n">${rs2(peso * x.pct * it.valor[R])}</td></tr>`;
+    });
+  });
+  return `<div class="bloco"><div class="bloco-cab"><h2>Fórmula de medição — fiscalização pelo avanço da obra</h2></div>
+    <p class="nota"><b>${esc(emp)}</b>${cfg.contrato ? ' · contrato ' + esc(cfg.contrato) : ''} não lança produção: cada atividade é medida pelo <b>avanço geral da obra</b> nas atividades de montagem correspondentes.
+    <b>Avanço da atividade</b> = executado pelas montadoras ÷ quantidade das montadoras (até ${fdA(p.fim)}); <b>% do item</b> = Σ (peso × avanço); <b>medido</b> = % do item × valor do item;
+    <b>medição do BM</b> = acumulado − o que já foi medido nos BMs anteriores.${p.fechado ? ' Este BM está fechado: a medição usa os valores congelados no fechamento; a tabela mostra o avanço da obra na data do corte.' : ''}</p>
+    <div class="tabela-rolagem"><table class="tabela-bm" data-sem-limite><thead><tr><th>Item / atividade</th><th>Atividades de montagem da obra (fonte)</th><th class="n">Peso / valor</th><th class="n">Executado na obra</th><th class="n">Avanço da obra</th><th class="n">% no item</th><th class="n">Medido (R$)</th></tr></thead><tbody>${linhas}</tbody></table></div></div>`;
+}
 function bmRealizado(a, ate) {
+  if (bmEhAvanco(a.empresa)) return (+a.qtd || 0) * bmAvancoObra(bmAvancoFontes(a), ate).frac;
   if (bmManual()) return bmManualAcum(a, ate);
   if (a.controle) {
     const e = empresa(a.empresa), col = colDe(e, a.controle);
@@ -6947,6 +6997,7 @@ function bmImprimir(r, emp, p) {
       <th class="n">${rs(tot.ant)}</th><th class="n">${rs(tot.per)}</th><th class="n">${rs(tot.acum)}</th><th class="n">${rs(tot.contrato - tot.acum)}</th>
       <th class="n">${rs2(tot.contrato)}</th><th></th>
     </tr></tfoot></table></div>
+    ${bmEhAvanco(emp) ? bmAvancoFormulaHtml(emp, p, r, true).replace(/<div class="bloco"><div class="bloco-cab"><h2>([^<]+)<\/h2><\/div>/, '<h2>$1</h2>').replace(/<div class="tabela-rolagem"><table class="tabela-bm" data-sem-limite>/, '<div class="bm-tab"><table>').replace(/<\/table><\/div><\/div>$/, '</table></div>') : ''}
     <h2>Descontos e valor a faturar</h2>
     <table><thead><tr><th>Descrição</th><th class="n" style="width:170px">Valor (R$)</th></tr></thead>
     <tbody>${linhasDesc}</tbody></table>
@@ -7022,7 +7073,7 @@ function renderBMBoletim(box) {
 
   let h = `<div class="barra-acoes"><label class="rot-sel">Medição <select id="selBmPer">${ps.map(x => `<option value="${x.chave}" ${x.chave === bmPerSel ? 'selected' : ''}>${esc(x.rot)}</option>`).join('')}</select></label>
     <span class="status-bm">${p.fechado ? `<span class="farol f-verde">FECHADO em ${fdA(p.fech.fechado_em)}</span>` : `<span class="farol f-amarelo">EM ABERTO</span>`}</span>
-    <span class="nota">Período de ${p.ini === '0000-01-01' ? 'início da obra' : fdA(p.ini)} a ${fdA(p.fim)}. ${p.fechado ? 'Valores congelados no fechamento (já medido e pago).' : bmManual() ? '<b>BM manual</b>: abra o item e digite o acumulado de cada atividade (a produção lançada não entra na medição).' : 'Acumulado da produção lançada, menos o que já foi medido nos BMs anteriores.'} Descontos (equipamentos, combustível, alimentação): <b>${esc(bmJanelaTxt(p))}</b>.</span>
+    <span class="nota">Período de ${p.ini === '0000-01-01' ? 'início da obra' : fdA(p.ini)} a ${fdA(p.fim)}. ${p.fechado ? 'Valores congelados no fechamento (já medido e pago).' : bmEhAvanco(emp) ? '<b>Fiscalização</b>: acumulado pelo avanço geral da obra (fórmula abaixo), menos o que já foi medido nos BMs anteriores.' : bmManual() ? '<b>BM manual</b>: abra o item e digite o acumulado de cada atividade (a produção lançada não entra na medição).' : 'Acumulado da produção lançada, menos o que já foi medido nos BMs anteriores.'} Descontos (equipamentos, combustível, alimentação): <b>${esc(bmJanelaTxt(p))}</b>.</span>
     <span class="acoes">${!p.cortado ? `<button class="btn" data-novo="bm_periodos" data-preset='${esc(JSON.stringify({ empresa: emp, bm: p.n, corte: p.fim }))}'>Definir corte do BM${p.n}</button>` : ''}${p.cortado && !p.fechado ? `<label class="edit-corte-inline">Corte <input type="date" value="${p.fim}" data-edit-corte="${parseInt(p.chave.slice(1))}" title="Editar data de corte do BM${p.n}"></label>` : ''}${podeFechar ? `<button class="btn primario" data-bm-fechar>Fechar BM${p.n}</button>` : ''}${p.fechado && D?.usuario?.perfil !== "leitura" && (D?.usuario?.papel !== "editor_sistema" || D.usuario.modulos_edicao?.includes("financeiro")) ? `<button class="btn" data-bm-competencia>Editar mês de referência</button>` : ""}${podeReabrir ? `<button class="btn" data-bm-reabrir>Reabrir BM${p.n}</button>` : ''}<button class="btn" data-bm-imprimir>⤓ Baixar BM${p.n}</button>${typeof reRedmineBotoes === 'function' ? reRedmineBotoes('rel_bm') : ''}</span></div>`;
   h += '<div class="tiles bm-contrato-total" data-bm-contrato-total>' + bmTile('Contrato total', rs2(tot.contrato), `${esc(emp)} · ${p.fechado ? 'contrato registrado no fechamento deste BM' : 'valor integral do contrato da empresa'}`, cc) + '</div>';
   h += bmResumoPeriodoHtml(emp, p, r, tot, cc) + '<details class="bloco bm-contrato"><summary><b>Contrato, acumulado e descontos do BM</b></summary><div class="tiles">' +
@@ -7056,6 +7107,7 @@ function renderBMBoletim(box) {
   }
   if (alertas.length) h += `<div class="bloco"><div class="bloco-cab"><h2>Pontos de atenção</h2></div><ul class="alertas">${alertas.map(a => `<li><span class="farol f-amarelo">Atenção</span><span>${esc(a)}</span></li>`).join('')}</ul></div>`;
 
+  if (bmEhAvanco(emp)) h += bmAvancoFormulaHtml(emp, p, r);
   h += `<div class="bloco"><div class="bloco-cab"><h2>Evolução da medição acumulada (RÓTULA)</h2></div><div class="grafico"><canvas id="gBM"></canvas></div></div>`;
 
   const colBms = bmsAteMeusInclusos.map(pm => `<th class="n">BM${pm.n}</th>`).join('');
@@ -7489,19 +7541,23 @@ function renderLancServico(e) {
   const fechados = bmPeriodos(e.nome).filter(p => p.fechado);
   const marca = d => { const f = fechados.find(p => d >= p.ini && d <= p.fim); return f ? `data-fechado="${f.n}" title="Período do BM${f.n}, já fechado: a correção entra como ajuste no BM em aberto"` : ''; };
   $('#tabLanc').className = 'por-servico';
+  const avBanner = bmEhAvanco(e.nome) ? `<tr class="grupo-item"><td class="fixa" colspan="14" style="white-space:normal"><span class="farol f-azul">FISCALIZAÇÃO</span> <b>${esc(e.nome)}</b> não lança produção: o acumulado de cada atividade é o <b>avanço da obra</b> nas atividades de montagem ligadas (executado pelas montadoras ÷ quantidade delas) × a quantidade do contrato. A fórmula completa está em Financeiro › Medição (BM).</td></tr>` : '';
   let h = '<colgroup><col style="width:340px"><col style="width:64px"><col style="width:96px">' + '<col style="width:78px">'.repeat(7) + '<col style="width:84px"><col style="width:90px"><col style="width:70px"><col style="width:84px"></colgroup><thead><tr><th class="fixa">Serviço (atividade do BM)</th><th>Un. BM</th><th class="n">Contratado</th>' +
-    dias.map((d, i) => `<th class="n ${i >= 5 ? 'fds' : ''} ${d === ref ? 'hoje' : ''}">${DIAS[i]}<br>${fd(d)}</th>`).join('') + '<th class="n">Semana</th><th class="n">Acumulado</th><th class="n" title="Avanço da atividade sobre a quantidade contratada">%</th><th class="n" title="Quanto a atividade já representa do valor total do contrato da empresa (igual à planilha de medição)">% do contrato</th></tr></thead><tbody>';
+    dias.map((d, i) => `<th class="n ${i >= 5 ? 'fds' : ''} ${d === ref ? 'hoje' : ''}">${DIAS[i]}<br>${fd(d)}</th>`).join('') + '<th class="n">Semana</th><th class="n">Acumulado</th><th class="n" title="Avanço da atividade sobre a quantidade contratada">%</th><th class="n" title="Quanto a atividade já representa do valor total do contrato da empresa (igual à planilha de medição)">% do contrato</th></tr></thead><tbody>' + avBanner;
   its.forEach(it => {
-    h += `<tr class="grupo-item"><td class="fixa" colspan="3"><b>${esc(it.item)}</b> ${esc(cap(it.desc))} ${it.pesosAjustados ? '<span class="farol f-amarelo" title="Os pesos das atividades não somam 100%">pesos ≠ 100%</span>' : ''}</td><td colspan="9"></td><td class="n" title="Avanço do próprio item">${nf(it.pct * 100, 1)}%</td><td class="n" title="Quanto este item já representa do contrato (soma das atividades × valor)"><b>${pcC(contratoTotal ? it.pct * (it.valor['RÓTULA'] || 0) / contratoTotal : 0)}</b></td></tr>`;
+    h += `<tr class="grupo-item"><td class="fixa" colspan="3" title="${esc(cap(it.desc))}"><b>${esc(it.item)}</b> ${esc(cap(it.desc).length > 110 ? cap(it.desc).slice(0, 110) + '…' : cap(it.desc))} ${it.pesosAjustados ? '<span class="farol f-amarelo" title="Os pesos das atividades não somam 100%">pesos ≠ 100%</span>' : ''}</td><td colspan="9"></td><td class="n" title="Avanço do próprio item">${nf(it.pct * 100, 1)}%</td><td class="n" title="Quanto este item já representa do contrato (soma das atividades × valor)"><b>${pcC(contratoTotal ? it.pct * (it.valor['RÓTULA'] || 0) / contratoTotal : 0)}</b></td></tr>`;
     it.ats.forEach(({ a, real, pct }) => {
       const ctl = a.controle ? colDe(e, a.controle) : null;
       const semanaUnd = ctl ? soma(e, ctl, s, add(s, 6)) : null;
       const acumUnd = ctl ? soma(e, ctl, '0000', ref) : null;
-      const semana = ctl ? bmQtdFinanceira(a, semanaUnd) : bmSomaSemana(a, s, add(s, 6));
+      const av = bmEhAvanco(e.nome);   // fiscalização: sem lançamento próprio, o avanço vem da obra
+      const semana = av ? Math.max(0, bmRealizado(a, add(s, 6)) - bmRealizado(a, add(s, -1))) : ctl ? bmQtdFinanceira(a, semanaUnd) : bmSomaSemana(a, s, add(s, 6));
       const baseFin = bmAtividadeUsaBaseFinanceira(a);
-      h += `<tr><td class="fixa sub-ativ">${esc(a.atividade)}${ctl ? (baseFin ? ' <span class="nota" title="Lançamento na mesma unidade financeira do catálogo">↔ catálogo</span>' : ` <span class="nota" title="Lançamento produtivo em und; financeiro convertido para a unidade do BM">↔ ${esc(bmUnProducao(a))}</span>`) : ''} ${typeof vcConsumoAbrir === 'function' ? `<button type="button" class="link vc-cons-btn" data-cons-ativ="${esc(a.codigo)}" title="Vincular o consumo de material a esta atividade (baixa automática ao lançar a produção)">consumo${vcConsumoResumo(a.codigo)}</button>` : ''}</td><td>${bmLegendaUnidade(a)}</td><td class="n">${bmFmtQtdFinanceira(a, a.qtd, bmQtdContratadaUnd(a))}</td>`;
+      h += `<tr><td class="fixa sub-ativ">${esc(a.atividade)}${ctl ? (baseFin ? ' <span class="nota" title="Lançamento na mesma unidade financeira do catálogo">↔ catálogo</span>' : ` <span class="nota" title="Lançamento produtivo em und; financeiro convertido para a unidade do BM">↔ ${esc(bmUnProducao(a))}</span>`) : ''} ${typeof vcConsumoAbrir === 'function' && !av ? `<button type="button" class="link vc-cons-btn" data-cons-ativ="${esc(a.codigo)}" title="Vincular o consumo de material a esta atividade (baixa automática ao lançar a produção)">consumo${vcConsumoResumo(a.codigo)}</button>` : ''}</td><td>${bmLegendaUnidade(a)}</td><td class="n">${bmFmtQtdFinanceira(a, a.qtd, bmQtdContratadaUnd(a))}</td>`;
       dias.forEach((d, i) => {
-        if (ctl) {
+        if (av) {
+          h += `<td class="n nota" title="Medida pelo avanço da obra: não há lançamento próprio">—</td>`;
+        } else if (ctl) {
           const k = chave(e.aba, d, ctl), v = pend.has(k) ? pend.get(k) : textoSalvo(e, d, ctl);
           h += `<td><input class="num ${pend.has(k) ? 'editado' : ''}" data-d="${d}" data-c="${ctl}" value="${esc(v)}" ${noCal.has(d) ? '' : 'disabled'} ${marca(d)} inputmode="decimal" aria-label="${esc(a.atividade)} ${DIAS[i]} ${fd(d)}"></td>`;
         } else {

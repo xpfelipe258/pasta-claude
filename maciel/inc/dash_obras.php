@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/bm_avanco.php';   // empresa medida pelo avanço da obra (fiscalização)
 // Painel das obras (tela inicial de quem administra mais de uma obra): medição acumulada e avanço de cada obra até a data escolhida.
 // A conta repete a da Medição (BM) do sistema: avanço do item = soma dos avanços das atividades × peso (cada atividade limitada a 100%);
 // valor medido = avanço do item × valor do item no contrato RÓTULA; só entra o catálogo de atividades de cada empresa da obra.
@@ -129,7 +130,7 @@ function dashobras_medicao($obraId, array $datas)
             $sv = !empty($a['controle']) ? dashobras_servico_controle($listaServicos[$empresas[$a['empresa']] ?? 0] ?? [], $a['controle']) : null;
             $cols[$k] = $sv ? ((int)($empresas[$a['empresa']] ?? 0) . '|' . $sv['col']) : null;
         }
-        $realizado = function ($a, $ate) use ($fatores, $espelhos, $cols, $prod, $ap, $somaAte) {
+        $realBase = function ($a, $ate) use ($fatores, $espelhos, $cols, $prod, $ap, $somaAte) {
             $k = $a['empresa'] . '|' . $a['codigo'];
             if (!empty($a['controle'])) { return $cols[$k] && isset($prod[$cols[$k]]) ? $somaAte($prod[$cols[$k]], $ate) * $fatores[$k] : 0.0; }
             $esp = $espelhos[$k];
@@ -143,6 +144,12 @@ function dashobras_medicao($obraId, array $datas)
                 return $t;
             }
             return isset($ap[$a['codigo']]) ? $somaAte($ap[$a['codigo']], $ate) : 0.0;
+        };
+        // empresa medida pelo avanço da obra (fiscalização): quantidade × fração executada pelas montadoras nas atividades ligadas
+        $cfgAv = function_exists('bm_avanco_cfg') ? bm_avanco_cfg() : [];
+        $realizado = function ($a, $ate) use ($realBase, $cfgAv, $ativ) {
+            if (!isset($cfgAv[$a['empresa']])) { return $realBase($a, $ate); }
+            return (float)$a['qtd'] * bm_avanco_fracao(bm_avanco_fontes($cfgAv, $a), $ativ, $realBase, $ate, $cfgAv);
         };
         // itens (empresa + item): valor do contrato e pesos
         $itens = [];
