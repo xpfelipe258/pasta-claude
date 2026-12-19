@@ -7,7 +7,7 @@
 // Configuração em sistema.bm_avanco_obra = {empresa: {fontes: {codigo: [chaves da obra]}}}. Atividade sem "fontes" usa a própria
 // chave (ex.: atividade recebida por transferência de saldo); lista vazia = sem atividade de montagem correspondente (fica em 0%).
 // Primeiro uso: ESTRUTURA MONTAGENS (sigla SE) na obra 198, a partir da planilha "BM ESTRUTURA MONTAGENS - QPC" e do memorial de
-// cálculo "MC MONTAGEM-BM1" (inc/bm_estrutura_se.json), com o BM1 de 03/09/2026 (R$ 95.762,44) já fechado.
+// cálculo "MC MONTAGEM" de cada BM (inc/bm_estrutura_se.json): BM1 03/09, BM2 05/10 e BM3 05/11/2026 já fechados.
 // ====================================================================================================================
 
 function bm_avanco_cfg()
@@ -21,10 +21,15 @@ function bm_avanco_chave($codigo)
     return preg_match('/^[^-]+-(.+)$/', (string)$codigo, $m) ? $m[1] : (string)$codigo;
 }
 
-/** Empresa ESTRUTURA MONTAGENS (SE) na obra 198: catálogo, BM1 fechado e fontes da fórmula. Roda uma vez (marca em sistema). */
+/**
+ * Empresa ESTRUTURA MONTAGENS (SE) na obra 198: catálogo, BMs da planilha fechados e fontes da fórmula.
+ * Roda uma vez por versão do arquivo (sistema.bm_avanco_se_versao). Versão 2: catálogo com o ADT 02D/2026 (Área de Vivência)
+ * e BM1 (03/09), BM2 (05/10) e BM3 (05/11/2026) fechados com o realizado dos memoriais. BM já fechado no sistema não é tocado;
+ * atividade existente é atualizada (quantidade, peso, valor do item); os BMs fechados guardam os valores da época.
+ */
 function bm_avanco_semear_estrutura()
 {
-    if (sistema_ler('dados_legados', '0') !== '1' || sistema_ler('bm_avanco_se_semeado', '') !== '') {
+    if (sistema_ler('dados_legados', '0') !== '1') {
         return;
     }
     $arq = __DIR__ . '/bm_estrutura_se.json';
@@ -32,7 +37,13 @@ function bm_avanco_semear_estrutura()
     if (!is_array($d) || empty($d['atividades'])) {
         return;
     }
+    $ver = (int)($d['versao'] ?? 1);
+    $feita = (int)sistema_ler('bm_avanco_se_versao', sistema_ler('bm_avanco_se_semeado', '') !== '' ? '1' : '0');
+    if ($feita >= $ver) {
+        return;
+    }
     $emp = (string)$d['empresa'];
+    $itemDe = function ($cod) { return preg_match('/^[^-]+-(.+)-\d+$/', (string)$cod, $m) ? $m[1] : ''; };
     $pdo = bd();
     $pdo->beginTransaction();
     try {
@@ -48,10 +59,15 @@ function bm_avanco_semear_estrutura()
             $it = $itens[$a['item']] ?? null;
             if (!$it) { continue; }
             $fontes[$a['codigo']] = array_values($a['fontes']);
-            if (isset($existe[$a['codigo']])) { continue; }
             $obs = $a['fontes'] ? 'Medida pelo avanço da obra em ' . implode(', ', $a['fontes']) : 'Sem atividade de montagem correspondente na obra (avanço 0% até ligar uma fonte)';
-            q('INSERT INTO bm_atividades (codigo, empresa, item, item_desc, atividade, unidade, qtd, peso, valor_qpc, valor_rotula, controle, obs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                [$a['codigo'], $emp, $a['item'], $it['desc'], $a['atividade'], $a['unidade'], $a['qtd'], $a['peso'], $it['valor'], $it['valor'], '', $obs]);
+            $vals = [$a['item'], $it['desc'], $a['atividade'], $a['unidade'], $a['qtd'], $a['peso'], $it['valor'], $it['valor'], $obs];
+            if (isset($existe[$a['codigo']])) {
+                q('UPDATE bm_atividades SET item = ?, item_desc = ?, atividade = ?, unidade = ?, qtd = ?, peso = ?, valor_qpc = ?, valor_rotula = ?, obs = ? WHERE empresa = ? AND codigo = ?',
+                    array_merge($vals, [$emp, $a['codigo']]));
+            } else {
+                q('INSERT INTO bm_atividades (item, item_desc, atividade, unidade, qtd, peso, valor_qpc, valor_rotula, obs, codigo, empresa, controle) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                    array_merge($vals, [$a['codigo'], $emp, '']));
+            }
         }
         // BMs já medidos (planilha): corte, fechamento congelado e sinal de contrato 0% (a planilha não desconta sinal)
         foreach ($d['bms'] as $b) {
@@ -60,22 +76,26 @@ function bm_avanco_semear_estrutura()
             if (!q('SELECT 1 FROM bm_periodos WHERE empresa = ? AND bm = ?', [$emp, $n])->fetchColumn()) {
                 q('INSERT INTO bm_periodos (empresa, bm, corte, obs) VALUES (?, ?, ?, ?)', [$emp, $n, $b['corte'], 'BM' . $n . ' da planilha da Estrutura Montagens']);
             }
-            q('INSERT INTO bm_fechamentos (empresa, bm, fechado_em, competencia, equip, comb, litros, obs) VALUES (?, ?, ?, ?, 0, 0, 0, ?)',
-                [$emp, $n, $b['corte'], $b['competencia'], 'BM' . $n . ' trazido da planilha (memorial de cálculo MC MONTAGEM-BM' . $n . ')']);
-            foreach ($d['atividades'] as $a) {
-                $it = $itens[$a['item']];
+            q('INSERT INTO bm_fechamentos (empresa, bm, fechado_em, competencia, equip, comb, litros, obs, desc_mes) VALUES (?, ?, ?, ?, 0, 0, 0, ?, ?)',
+                [$emp, $n, $b['corte'], $b['competencia'], $b['obs'], $b['competencia']]);
+            foreach ($b['atividades'] as $cod => $x) {
+                $item = $itemDe($cod);
+                $v = (float)($b['itens'][$item] ?? 0);
                 q('INSERT INTO bm_fech_atividades (empresa, bm, codigo, item, realizado, qtd, peso, valor_qpc, valor_rotula) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                    [$emp, $n, $a['codigo'], $a['item'], (float)($a['bm' . $n] ?? 0), $a['qtd'], $a['peso'], $it['valor'], $it['valor']]);
+                    [$emp, $n, $cod, $item, (float)$x[2], (float)$x[0], (float)$x[1], $v, $v]);
             }
-            if ($n === 1 && !q("SELECT 1 FROM bm_deducoes WHERE empresa = ? AND tipo = 'SINAL DE CONTRATO'", [$emp])->fetchColumn()) {
+            if (!q("SELECT 1 FROM bm_deducoes WHERE empresa = ? AND tipo = 'SINAL DE CONTRATO'", [$emp])->fetchColumn()) {
                 q('INSERT INTO bm_deducoes (empresa, bm, data, tipo, descricao, valor, contrato, percentual) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-                    [$emp, 1, $b['corte'], 'SINAL DE CONTRATO', 'Sem sinal de contrato (planilha da Estrutura Montagens)', 0, 'RÓTULA', 0]);
+                    [$emp, $n, $b['corte'], 'SINAL DE CONTRATO', 'Sem sinal de contrato (planilha da Estrutura Montagens)', 0, 'RÓTULA', 0]);
             }
         }
         $cfg = bm_avanco_cfg();
-        $cfg[$emp] = ['sigla' => $d['prefixo'], 'contrato' => $d['contrato'], 'fontes' => (object)array_merge($fontes, (array)($cfg[$emp]['fontes'] ?? []))];
+        $cfg[$emp] = ['sigla' => $d['prefixo'], 'contrato' => $d['contrato'], 'aditivos' => $d['aditivos'] ?? '',
+            'fontes' => (object)array_merge($fontes, (array)($cfg[$emp]['fontes'] ?? []))];
         sistema_gravar('bm_avanco_obra', json_encode($cfg, JSON_UNESCAPED_UNICODE));
-        sistema_gravar('bm_avanco_se_semeado', (new DateTimeImmutable('now', new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d H:i:s'));
+        $agora = (new DateTimeImmutable('now', new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d H:i:s');
+        if (sistema_ler('bm_avanco_se_semeado', '') === '') { sistema_gravar('bm_avanco_se_semeado', $agora); }
+        sistema_gravar('bm_avanco_se_versao', (string)$ver);
         $pdo->commit();
     } catch (Throwable $e) {
         $pdo->rollBack();

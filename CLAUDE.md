@@ -144,6 +144,40 @@ Obra ativa: **OBRA 198** (id=1)
 ## Histórico de sessões
 
 ### 2026-12-19
+**ESTRUTURA MONTAGENS — BM2 E BM3 DA PLANILHA CADASTRADOS E CATÁLOGO COM O ADT 02D/2026 (2026-12-19, pedido: "preciso que cadastre os BMs da estrutura conforme planilha").**
+Arquivos: `inc/bm_estrutura_se.json` (versão 2), `inc/bm_avanco.php` (semente por versão: `sistema.bm_avanco_se_versao`), `app.js` (aviso de medição negativa na fiscalização) e `tutorial.js`. Gerado por `scratchpad/bmest/gen/gen2.py`, fora do repositório.
+
+A planilha também tem as abas BM2 e BM3, que a primeira versão não tinha lido:
+- "BM3 - ESTRUTURA - OUT26": itens e valores com o ADT 02D/2026;
+- "BM2/BM3 - MC MONTAGEM": memoriais.
+
+**Catálogo atualizado (ADT 02D da Área de Vivência)**
+- 3.3.9: 1.071,81 m², R$ 10.901,87.
+- 3.4.3: R$ 3.320,52.
+- 3.4.4: 1.092,3 m, R$ 15.564,12.
+- Itens novos sem fonte na obra (ficam em 0%): 3.3.13 (platibanda, estrutura; R$ 3.695,13) e 3.4.5 (platibanda, telha; R$ 2.047,77).
+- Contrato: **R$ 957.977,90**, com 82 atividades.
+- 3.4.1 ganhou os pesos novos do memorial.
+
+**BMs fechados**
+- BM1 03/09: **R$ 95.762,44**, catálogo original (sem mudança).
+- BM2 05/10 (competência 2026-09): **R$ 76.469,99**.
+- BM3 05/11 (competência 2026-10): **R$ 99.421,79**.
+- Acumulado **R$ 271.654,22**; saldo **R$ 686.323,68**.
+- As três medições batem centavo a centavo com a planilha.
+- BM3: o realizado é anterior + atual do memorial. No contraventamento o memorial diz acumulado 142, mas a medição atual é 0; o BM da planilha usou 105.
+
+**Como a semente atualiza o servidor**
+- Atividades existentes: atualiza quantidade, peso e valor do item.
+- Atividades novas: insere.
+- BM já fechado no sistema: não é tocado.
+- `desc_mes` = competência.
+- O BM4 em aberto é calculado pelo avanço das montadoras. Se ficar negativo, o Boletim avisa que faltam lançamentos.
+
+**Teste:** PHP + SQLite + Chromium sobre o banco que já tinha a versão 1 (mesmo caso do servidor). BM1, BM2 e BM3 iguais à planilha, sem erros de JS.
+
+**PUBLICADO em 2026-12-19.** A versão 2 é aplicada na primeira abertura da obra 198.
+
 **ESTRUTURA MONTAGENS (SE) — BM DE FISCALIZAÇÃO MEDIDO PELO AVANÇO DA OBRA, COM O BM1 DA PLANILHA JÁ FECHADO (2026-12-19). Pedido: "adicione o BM, identifique como é medido referente a evolução da obra, inclua isso como fórmula de medição a fiscalização, e avanço; mantenha a possibilidade de transferência de atividade catalogadas para esta empresa; não precisa ter registro de produção, apenas financeiro; em suprimentos, gestão e sesmt adicione a possibilidade de incluir integrantes ou saídas da empresa estrutura; inclua a empresa estrutura em consumo". Junto: a planilha `BM_ESTRUTURA_MONTAGENS_..._BM3.xlsx`, com a resposta "SE… utilize a planilha, já inclua os BMs anteriores e o acumulado, com saldo".**
 Arquivos:
 - `maciel/inc/bm_avanco.php` (novo)

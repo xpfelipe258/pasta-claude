@@ -7093,6 +7093,10 @@ function renderBMBoletim(box) {
     const its = r.itens.filter(it => Math.abs(it.pctAjuste) > 1e-9).map(it => it.item).join(', ');
     alertas.push(`A produção lançada até o corte do ${r.prev ? 'BM' + r.prev.n : 'BM anterior'} (${r.prev ? fdA(r.prev.fim) : ''}) difere do que foi medido nele em ${rs(tot.ajuste)} (itens ${its}). Essa diferença entra neste BM, porque a medição é o acumulado menos o que já foi medido.`);
   }
+  if (bmEhAvanco(emp) && !p.fechado && tot.per < -0.5) {
+    const its = r.itens.filter(it => it.pctPer < -1e-9).map(it => it.item).join(', ');
+    alertas.push(`Fiscalização: o avanço lançado na obra está abaixo do que já foi medido nos BMs anteriores (itens ${its}), por isso a medição deste BM ficou negativa (${rs(tot.per)}). Confira se as montadoras lançaram toda a produção até ${fdA(p.fim)} em Lançamentos.`);
+  }
   if (p.cortado && !p.fechado && !podeFechar) alertas.push(`Para fechar o BM${p.n}, feche antes os BMs anteriores.`);
   if (!p.fechado && p.regraMes) {
     // uso de equipamento e efetivo do período do BM que não cai na janela de descontos de NENHUM BM (mês sem BM de referência)
