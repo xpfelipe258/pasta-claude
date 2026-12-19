@@ -55,6 +55,7 @@ const TUT_TOPICOS = [
     resumo: 'O significado, em linguagem simples, das palavras que aparecem nas telas.',
     termos: [
       ['Fiscalização pelo avanço da obra', 'Forma de medir a ESTRUTURA MONTAGENS. Ela não lança produção. Cada atividade dela vale o avanço da obra nas atividades de montagem ligadas: o que as montadoras já fizeram dividido pelo total delas. % do item = soma de peso × avanço. Valor medido = % do item × valor do item.'],
+      ['Evidências da frente', 'Fotos vinculadas à frente inspecionada. O relatório reúne as imagens no tópico correspondente, inclusive antes e depois das correções, sem misturar empresas ou tratar foto sem avaliação como aprovação.'],
       ['Checklist mensal de equipamento', 'Inspeção de segurança feita uma vez por mês em cada equipamento da obra (SESMT › Ocorrências › Equipamentos). Cada item é OK, não conforme ou não se aplica, com observação e foto. Com algum item não conforme, o equipamento fica NÃO APTO.'],
       ['Relatório de desvio de segurança', 'Documento de um desvio (SESMT › Desvios e incidentes › Relatório): ficha, registro da ocorrência, medidas adotadas, acompanhamento, assinaturas e anexo fotográfico.'],
       ['Envio confirmado pelo Redmine', 'No RDO › Envio: "Tarefa #N" em verde quando o Redmine criou a tarefa do RDO da gestão (clique para abrir). Se o envio foi recusado aparece "Falha no envio" em vermelho, com o erro.'],
@@ -264,10 +265,11 @@ const TUT_TOPICOS = [
       { t: 'No relatório, cada ficha tem contorno VERMELHO no lado "Antes" (a não conformidade e as fotos do registro) e contorno VERDE no lado "Depois" só quando a empresa já enviou a resposta (texto e fotos da correção). NC aguardando resposta fica com o lado "Depois" CINZA, com o título "aguardando resposta".', novo: '2026-12-16' },
     ] },
 
-  { id: 'inspecao', mod: 'qua', aba: 'sesmtocorr', titulo: 'Inspeção de frentes de serviço (SESMT)', novo: '2026-12-16',
+  { id: 'inspecao', mod: 'qua', aba: 'sesmtocorr', titulo: 'Inspeção de frentes de serviço (SESMT)', novo: '2026-12-18',
     quem: 'Técnico de segurança (SESMT) e engenharia', quando: 'Todo dia, antes de liberar as frentes de içamento e montagem.',
     resumo: 'O técnico marca cada item da inspeção como OK, não conforme ou não se aplica, anexa as fotos e o relatório técnico de SST e liberação das frentes sai pronto.',
     passos: [
+      { t: 'As fotos anexadas a cada frente aparecem no tópico de liberação dessa mesma frente/empresa. Fotos gerais da frente, fotos dos itens e registros de antes e depois ficam juntos, com legenda e número de evidência. Uma foto de item ainda sem avaliação também aparece, identificada como tal; ela não libera a frente automaticamente. Na seção de intervenções, consulte a referência às fotos da frente.', novo: '2026-12-18', alvo: '[data-i=gerar]' },
       { t: 'Na lista Colaborador responsável da inspeção, escolha Adicionar novo colaborador. Informe somente o nome e a empresa e clique em Salvar e selecionar. O cadastro fica guardado em Colaboradores para os próximos lançamentos; documentos e demais dados são complementados depois. Se o mesmo nome já existir na empresa, o sistema seleciona o cadastro existente.', novo: '2026-12-16', alvo: '[data-p$=colaborador_id]' },
       { t: 'Ao adicionar Desvio ou Não conformidade, selecione a empresa responsável (Rótula, CMM Construtora ou Globo Aços) e depois o colaborador dessa empresa. Esses campos também aparecem nos itens não conformes do checklist. Cada ocorrência usa a sua atribuição, independentemente da empresa do cabeçalho. Para trocar a empresa, selecione novamente o colaborador. O relatório mostra os dois. Registros anteriores mantêm seu histórico.', novo: '2026-12-16', alvo: '[data-i=add-reg]' },
       { t: 'Na lista e na barra da inspeção há "Enviar ao Redmine": envia o relatório daquela inspeção. A engrenagem ⚙ configura o envio automático (destino salvo, um clique) ou define o envio só desta vez.', novo: '2026-12-04' },

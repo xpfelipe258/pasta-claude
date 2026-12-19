@@ -710,20 +710,43 @@
     return lista(out.join(', ').split(', '));
   }
 
+  // Toda foto vinculada ao UID da frente permanece no tópico dessa frente,
+  // inclusive itens sem marcação, não conformidades e itens retirados do catálogo.
+  function fotosFrenteRelatorio(frente, fotos, itens) {
+    const base = 'f-' + frente.uid, vistos = new Set(), out = [];
+    const incluir = (alvo, item, tipo) => fotos.filter(f => f.alvo === alvo).forEach(foto => {
+      if (vistos.has(String(foto.id))) return;
+      vistos.add(String(foto.id)); out.push({ foto, item, tipo });
+    });
+    incluir(base, null, 'geral');
+    itens.forEach(item => {
+      const alvo = base + '-' + item.k;
+      incluir(alvo + '-a', item, 'antes');
+      incluir(alvo + '-d', item, 'depois');
+      incluir(alvo, item, 'item');
+    });
+    fotos.filter(f => typeof f.alvo === 'string' && f.alvo.startsWith(base + '-') && !vistos.has(String(f.id))).forEach(foto => {
+      vistos.add(String(foto.id)); out.push({ foto, item: null, tipo: 'complementar' });
+    });
+    return out;
+  }
+
   async function gerarRelatorio(insp, fotos, ncInfo = {}) {
     const d = insp.dados || {}, eqs = d.equipamentos || [], frs = d.frentes || [], data = br(insp.data), NRS = ST.apoio.nrs || {};
     const frPorUid = Object.fromEntries(frs.map(f => [f.uid, f]));
-    // numeração das evidências na ordem em que aparecem no relatório
+    const fotosFrentes = new Map(frs.map(f => [f.uid, fotosFrenteRelatorio(f, fotos, cat('frente'))]));
+    // Numeração na ordem de exibição: equipamentos, intervenções dos equipamentos,
+    // registros avulsos, cada frente (com suas NCs), complementares.
     const ordem = [], num = new Map();
     const pegar = alvo => fotos.filter(f => f.alvo === alvo);
     const registrar = arr => arr.forEach(f => { if (!num.has(f.id)) { num.set(f.id, ordem.length + 1); ordem.push(f); } });
     const ncs = [];
     eqs.forEach(e => { registrar(pegar('e-' + e.uid)); cat('equipamento').forEach(it => { const v = e.itens[it.k]; if (v && v.st === 'nc') ncs.push({ tipo: 'e', b: e, it, v }); else registrar(pegar(`e-${e.uid}-${it.k}`)); }); });
     frs.forEach(f => cat('frente').forEach(it => { const v = f.itens[it.k]; if (v && v.st === 'nc') ncs.push({ tipo: 'f', b: f, it, v }); }));
-    ncs.forEach(n => { const a = `${n.tipo}-${n.b.uid}-${n.it.k}`; registrar(pegar(a + '-a')); registrar(pegar(a + '-d')); registrar(pegar(a)); });
-    frs.forEach(f => { registrar(pegar('f-' + f.uid)); cat('frente').forEach(it => { const v = f.itens[it.k]; if (!v || v.st !== 'nc') registrar(pegar(`f-${f.uid}-${it.k}`)); }); });
+    ncs.filter(n => n.tipo === 'e').forEach(n => { const a = `${n.tipo}-${n.b.uid}-${n.it.k}`; registrar(pegar(a + '-a')); registrar(pegar(a + '-d')); registrar(pegar(a)); });
     const regs = d.registros || [];
     regs.forEach(r => registrar(pegar('r-' + r.uid + '-a')));
+    frs.forEach(f => registrar(fotosFrentes.get(f.uid).map(x => x.foto)));
     registrar(pegar('geral'));
     const imgs = await fotosData(ordem.map(f => f.id));
     const faltou = ordem.filter(f => !imgs.get(f.id)).length;
@@ -800,7 +823,7 @@
       corpo += `<h3>${sNc}.${i + 1} ${esc(n.it.nome)} — ${esc(onde)}</h3>${fr && equipe(fr) ? `<p class="in-eq"><b>Frente de serviço:</b> ${esc(fr.nome)} • ${esc(equipe(fr))}</p>` : ''}
         <ul class="in-ul"><li><b>Identificação de condição insegura${n.v.paralisou ? ' e paralisação imediata pelo SESMT' : ''} (${esc(nrs)}):</b> ${esc(ponto(n.v.descricao || 'Item "' + n.it.nome + '" não conforme'))}${n.v.hora ? ` Registro às ${esc(n.v.hora)} do dia ${data}.` : ''}${n.v.paralisou ? ' O serviço foi formalmente interrompido pelo SESMT até a correção.' : ''}</li>
         <li><b>Ação corretiva${n.v.corrigida === 'sim' ? ' e liberação condicionada' : ''} (${esc(nrs)}):</b> ${n.v.acao ? esc(ponto(n.v.acao)) : 'ação corretiva não informada.'} ${n.v.corrigida === 'sim' ? 'Após nova inspeção visual e validação das condições pelo SESMT, a atividade foi liberada para continuidade segura.' : '<span class="in-vm">PENDENTE: a atividade permanece NÃO LIBERADA até a correção e nova inspeção pelo SESMT.</span>'}</li></ul>
-        ${grade([...pegar(alvo + '-a').map(f => fig(f, 'Não conformidade identificada', f.legenda || n.v.descricao || n.it.nome)), ...pegar(alvo + '-d').map(f => fig(f, 'Ação corretiva executada', f.legenda || n.v.acao || 'correção executada.')), ...pegar(alvo).map(f => fig(f, n.it.nome, f.legenda || 'registro da não conformidade.'))])}`;
+        ${n.tipo === 'f' ? '<p class="in-ref-fotos">Evidências fotográficas: ver o tópico de liberação da frente ' + esc(n.b.nome) + (evid([...pegar(alvo + '-a'), ...pegar(alvo + '-d'), ...pegar(alvo)].map(f => num.get(f.id))) ? ' (' + evid([...pegar(alvo + '-a'), ...pegar(alvo + '-d'), ...pegar(alvo)].map(f => num.get(f.id))) + ')' : '') + '.</p>' : grade([...pegar(alvo + '-a').map(f => fig(f, 'Não conformidade identificada', f.legenda || n.v.descricao || n.it.nome)), ...pegar(alvo + '-d').map(f => fig(f, 'Ação corretiva executada', f.legenda || n.v.acao || 'correção executada.')), ...pegar(alvo).map(f => fig(f, n.it.nome, f.legenda || 'registro da não conformidade.'))])}`;
     });
 
     // ---- desvios e não conformidades lançados (checklist + avulsos)
@@ -838,9 +861,22 @@
       }).join('')}</ul>` : '<p>Itens da frente ainda não avaliados.</p>';
       const nAb = cat('frente').filter(it => (f.itens[it.k] || {}).st === 'nc' && f.itens[it.k].corrigida !== 'sim').length + eqsDaFrente.reduce((t, e) => t + cat('equipamento').filter(it => (e.itens[it.k] || {}).st === 'nc' && e.itens[it.k].corrigida !== 'sim').length, 0);
       corpo += its.length ? `<p class="${nAb ? 'in-st vm' : 'in-st vd'}">${nAb ? `FRENTE NÃO LIBERADA — ${nAb} não conformidade(s) pendente(s).` : `FRENTE LIBERADA para execução segura em ${data}${f.hora ? ' às ' + esc(f.hora) : ''}.`}</p>` : '';
-      const figs = pegar('f-' + f.uid).map(x => fig(x, f.nome + (f.atividade ? ' – ' + f.atividade : ''), x.legenda || 'frente de serviço inspecionada.'));
-      cat('frente').forEach(it => { const v = f.itens[it.k]; if (!v || v.st === 'nc') return; pegar(`f-${f.uid}-${it.k}`).forEach(x => figs.push(fig(x, it.nome, x.legenda || (v.st === 'ok' ? ponto(it.txt) : 'item não aplicável.')))); });
-      corpo += grade(figs);
+      const figs = fotosFrentes.get(f.uid).map(({ foto, item, tipo }) => {
+        const v = item ? (f.itens[item.k] || {}) : {};
+        const titulo = f.nome + (item ? ' – ' + item.nome : (f.atividade ? ' – ' + f.atividade : '')) +
+          (tipo === 'antes' ? ' · Antes da correção' : tipo === 'depois' ? ' · Após a correção' : '');
+        const padrao = tipo === 'antes' ? (v.descricao || 'Registro da condição identificada.') :
+          tipo === 'depois' ? (v.acao || 'Registro anexado à correção.') :
+          item && v.st === 'ok' ? ponto(item.txt) :
+          item && v.st === 'nc' ? (v.descricao || 'Registro do item não conforme.') :
+          item && v.st === 'na' ? 'Registro anexado ao item marcado como não aplicável.' :
+          item ? 'Evidência anexada ao item, ainda sem avaliação.' : 'Frente de serviço inspecionada.';
+        return fig(foto, titulo, foto.legenda || padrao);
+      });
+      corpo += '<section class="in-frente-fotos" data-frente-uid="' + esc(f.uid) + '">' +
+        (figs.length ? '<p class="in-legev">Evidências fotográficas da frente ' + esc(f.nome) + ':</p>' : '') +
+        grade(figs) + '</section>';
+
     });
     const gerais = pegar('geral');
     if (gerais.length) corpo += `<h2>${s++}. Registro fotográfico complementar</h2>${grade(gerais.map(f => fig(f, 'Registro complementar', f.legenda || `registro da inspeção de ${data}.`)))}`;
@@ -874,6 +910,7 @@
       figure.in-ev img{display:block;width:100%;max-height:330px;object-fit:contain;background:#fff;border-radius:4px}
       figure.in-ev figcaption{font-size:10.5px;line-height:1.4;margin-top:6px;color:#334155}
       figure.in-ev figcaption b{color:var(--tae)}
+      .in-frente-fotos{break-inside:auto}.in-frente-fotos .in-legev{break-after:avoid}.in-ref-fotos{font-size:11px;color:#475569}
       .in-semfoto{height:120px;display:flex;align-items:center;justify-content:center;color:#b91c1c;font-weight:700}
       .in-nr td.in-vd{color:#15803d}.in-nr td.in-am{color:#b45309}.in-nr td.in-vm{color:#b91c1c}
       .in-ass{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin:46px 10px 10px}
