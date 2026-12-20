@@ -54,6 +54,7 @@ const TUT_TOPICOS = [
   { id: 'glossario', mod: 'ini', aba: 'tutorial', titulo: 'Palavras usadas no sistema (glossário)', novo: '2026-11-17',
     resumo: 'O significado, em linguagem simples, das palavras que aparecem nas telas.',
     termos: [
+      ['Caixa da gestão', 'E-mail da gestão (gestao@mtecengenharia.net) que recebe cópia de todos os envios do sistema, um aviso a cada evento de não conformidade e de tarefa, e o resumo diário de prazos vencidos.'],
       ['Fiscalização pelo avanço da obra', 'Forma de medir a ESTRUTURA MONTAGENS. Ela não lança produção. Cada atividade dela vale o avanço da obra nas atividades de montagem ligadas: o que as montadoras já fizeram dividido pelo total delas. % do item = soma de peso × avanço. Valor medido = % do item × valor do item.'],
       ['Evidências da frente', 'Fotos vinculadas à frente inspecionada. O relatório reúne as imagens no tópico correspondente, inclusive antes e depois das correções, sem misturar empresas ou tratar foto sem avaliação como aprovação.'],
       ['Checklist mensal de equipamento', 'Inspeção de segurança feita uma vez por mês em cada equipamento da obra (SESMT › Ocorrências › Equipamentos). Cada item é OK, não conforme ou não se aplica, com observação e foto. Com algum item não conforme, o equipamento fica NÃO APTO.'],
@@ -151,7 +152,7 @@ const TUT_TOPICOS = [
     ],
     dica: 'Se algo não aparecer como esperado depois de uma atualização do sistema, recarregue a página com Ctrl+F5.' },
 
-  { id: 'tarefas', mod: 'ini', aba: 'tarefas', titulo: 'Tarefas e mural da equipe',
+  { id: 'tarefas', mod: 'ini', aba: 'tarefas', titulo: 'Tarefas e mural da equipe', novo: '2026-12-20',
     resumo: 'A primeira tela do sistema. Cada pessoa tem suas tarefas e lembretes; o administrador pode atribuir tarefas a qualquer usuário.',
     passos: [
       { t: 'Clique em "+ Nova tarefa" (ou use o lembrete rápido). Toda tarefa exige data de início e de conclusão.', alvo: '#btnNovaTarefa' },
@@ -160,6 +161,7 @@ const TUT_TOPICOS = [
       { t: 'No "Mural da equipe" todos os usuários conversam e trocam arquivos (até 10 MB). Cada tarefa salva também tem a sua conversa, só para quem participa dela.', alvo: '#tfAbas' },
       { t: 'O ícone 💬 "Mensagens" no topo mostra as conversas não lidas. Clique numa mensagem para ir direto à conversa e responder.', alvo: '#tfChatBtn' },
       { t: '"Relatório de tarefas" gera o PDF por responsável, situação e período.', alvo: '#btnRelTarefas' },
+      { t: 'Tudo o que o sistema envia por e-mail chega também na caixa da gestão (gestao@mtecengenharia.net): resposta de não conformidade, reprovação e aprovação, mudança de situação, tarefas, mensagens das conversas e do Mural, RDO e solicitações. Todo dia de manhã chega também o resumo dos prazos vencidos. A caixa é escolhida pelo administrador geral em Painel administrativo › Configurações.', novo: '2026-12-20' },
     ],
     dica: 'O número vermelho ao lado de "Tarefas a fazer" no menu mostra que existe tarefa atrasada ou vencendo hoje.' },
 

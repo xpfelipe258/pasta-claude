@@ -30,5 +30,5 @@ function verificacao_reenviar($email)
     $sistema = global_ler('nome_sistema', 'Núcleo de Obras');
     $link = url_base_sistema() . '/verificar_email.php?token=' . urlencode($token);
     enviar_email_sistema($u['email'], 'Confirme seu e-mail no ' . $sistema,
-        cadastro_email_reenvio_verificacao(['sistema' => $sistema, 'admin_nome' => $u['nome'], 'link_verificacao' => $link]), true);
+        cadastro_email_reenvio_verificacao(['sistema' => $sistema, 'admin_nome' => $u['nome'], 'link_verificacao' => $link]), false);   // link de confirmação nunca vai em cópia
 }

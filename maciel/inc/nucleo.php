@@ -332,8 +332,9 @@ function tarefa_notificar(array $t, array $autor, $evento, array $extra, array $
     $ids = $ids ?? [(int)$t['criado_por'], (int)$t['responsavel_id']];
     $ids = array_values(array_unique(array_filter(array_map('intval', $ids), function ($i) use ($autor) { return $i && $i !== (int)$autor['id']; })));
     if (!$ids) {
-        return $avisos;
+        return $avisos;   // lembrete pessoal: ninguém recebe, nem a gestão
     }
+    $avisados = [];
     garantir_preferencias_usuario();
     $sistema = config() ? global_ler('nome_sistema', 'Núcleo de Obras') : 'Núcleo de Obras';
     $link = url_base_sistema() . '/index.php?aba=tarefas';
@@ -360,12 +361,26 @@ function tarefa_notificar(array $t, array $autor, $evento, array $extra, array $
         register_shutdown_function(function () use ($para, $assunto, $msg, $nomeDest, $evento, $t) {
             if (function_exists('fastcgi_finish_request')) { @fastcgi_finish_request(); }
             try {
-                $ok = enviar_email_sistema($para, $assunto, $msg);
+                $ok = enviar_email_sistema($para, $assunto, $msg, false);   // a gestão recebe o aviso próprio abaixo
                 registrar_global('email_tarefa', ['evento' => $evento, 'tarefa' => $t['codigo'] ?? null, 'para' => $nomeDest, 'ok' => (bool)$ok]);
             } catch (Throwable $e) { /* falha de e-mail nunca atrapalha a tarefa */ }
         });
         $avisos[] = 'e-mail enviado para ' . $d['nome'];
+        $avisados[] = $d['nome'];
     }
+    // caixa da gestão: um aviso por evento, mesmo que ninguém mais tenha recebido
+    $nomes = [];
+    foreach (array_unique([(int)$t['criado_por'], (int)$t['responsavel_id']]) as $i) {
+        $nomes[$i] = (string)q_global('SELECT nome FROM usuarios WHERE id = ?', [$i])->fetchColumn();
+    }
+    $gl = [str_replace(' para você', '', sprintf($intros[$evento], $autor['nome'])), '', 'Código: ' . ($t['codigo'] ?: '—'), 'Tarefa: ' . $t['titulo'],
+        'Criada por: ' . ($nomes[(int)$t['criado_por']] ?: '—') . ' · responsável: ' . ($nomes[(int)$t['responsavel_id']] ?: '—')];
+    foreach ($extra as $l) { $gl[] = $l; }
+    $gl[] = 'Prazo: ' . tarefa_data_br($t['data_inicio']) . ' a ' . tarefa_data_br($t['data_fim']) . ' · prioridade ' . ($t['prioridade'] ?: 'normal');
+    $gl[] = '';
+    $gl[] = $avisados ? 'Avisados por e-mail: ' . implode(', ', $avisados) : 'Ninguém mais recebeu este aviso por e-mail.';
+    $gl[] = 'Abrir no sistema: ' . $link;
+    if (function_exists('email_gestao_evento')) { email_gestao_evento((['enviada' => 'Tarefa enviada', 'resposta' => 'Tarefa respondida', 'mensagem' => 'Mensagem na tarefa'][$evento] ?? 'Tarefa') . ' ' . ($t['codigo'] ?: '') . ' · ' . $autor['nome'], $gl, 'tarefa'); }
     return $avisos;
 }
 
@@ -1545,15 +1560,17 @@ function url_base_sistema()
     return $scheme . '://' . $host . ($dir ? $dir : '');
 }
 
-function enviar_email_sistema($para, $assunto, $mensagem)
+function enviar_email_sistema($para, $assunto, $mensagem, $copiaGestao = true)
 {
     $para = trim((string)$para);
     if (!filter_var($para, FILTER_VALIDATE_EMAIL)) { return false; }
     $arqTeste = getenv('GESTAO_EMAIL_ARQUIVO');   // só nos testes automáticos: grava o e-mail num arquivo em vez de enviar
     if ($arqTeste) {
-        return file_put_contents($arqTeste, "PARA: $para\nASSUNTO: $assunto\n$mensagem\n=====\n", FILE_APPEND) !== false;
+        $copia = '';
+        if ($copiaGestao && function_exists('email_gestao_endereco') && ($g = email_gestao_endereco()) !== '' && strtolower($para) !== $g && !email_gestao_copiado($assunto, true)) { $copia = "BCC: $g\n"; }
+        return file_put_contents($arqTeste, "PARA: $para\n{$copia}ASSUNTO: $assunto\n$mensagem\n=====\n", FILE_APPEND) !== false;
     }
-    $r = email_enviar([$para], [], $assunto, ['Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64'], chunk_split(base64_encode((string)$mensagem)));
+    $r = email_enviar([$para], [], $assunto, ['Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64'], chunk_split(base64_encode((string)$mensagem)), '', '', '', $copiaGestao);
     return !empty($r['ok']);
 }
 
@@ -1576,7 +1593,7 @@ function enviar_link_redefinicao(array $u)
     $link = url_base_sistema() . '/redefinir_senha.php?token=' . urlencode($token);
     $nome = config() ? global_ler('nome_sistema', 'Núcleo de Obras') : 'Núcleo de Obras';
     $msg = "Olá, {$u['nome']}.\n\nRecebemos uma solicitação para redefinir sua senha no {$nome}.\n\nSeu login de acesso: {$u['login']}\n\nAcesse o link abaixo para criar uma nova senha. O link expira em 2 horas:\n{$link}\n\nSe você não solicitou essa redefinição, ignore esta mensagem.";
-    return enviar_email_sistema($u['email'], 'Redefinição de senha - ' . $nome, $msg);
+    return enviar_email_sistema($u['email'], 'Redefinição de senha - ' . $nome, $msg, false);   // link de senha nunca vai em cópia
 }
 
 function cor_segura($cor, $padrao)
@@ -1610,6 +1627,7 @@ require_once __DIR__ . '/contas_pagar.php';   // contas a pagar da obra (imposto
 require_once __DIR__ . '/modelo3d.php';   // modelo 3D / planejamento 4D (IFC)
 require_once __DIR__ . '/identidade_empresa.php';
 require_once __DIR__ . '/email_smtp.php';   // envio de e-mail por SMTP autenticado (caixa real do domínio)
+require_once __DIR__ . '/email_gestao.php';   // cópia de todo e-mail para a caixa da gestão + resumo diário de prazos
 require_once __DIR__ . '/rdo_email.php';   // envio do RDO do cliente por e-mail
 require_once __DIR__ . '/planos_assinatura.php';   // planos, limites de obras e assinaturas (comercialização)
 

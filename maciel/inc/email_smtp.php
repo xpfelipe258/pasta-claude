@@ -48,9 +48,9 @@ function email_dominio_de($email)
  * Envia uma mensagem MIME completa ($cabecalhos = linhas de cabeçalho SEM To/Subject; $corpo já codificado) por SMTP.
  * $para e $cc são listas de e-mails. Devolve ['ok' => bool, 'aceitos' => [...], 'recusados' => [email => motivo], 'erro' => texto].
  */
-function email_smtp_enviar(array $c, array $para, array $cc, $assuntoCodificado, array $cabecalhos, $corpo)
+function email_smtp_enviar(array $c, array $para, array $cc, $assuntoCodificado, array $cabecalhos, $corpo, array $bcc = [])
 {
-    $res = ['ok' => false, 'aceitos' => [], 'recusados' => [], 'erro' => ''];
+    $res = ['ok' => false, 'aceitos' => [], 'recusados' => [], 'erro' => '', 'copia' => null];
     $seg = $c['porta'] === 465 ? 'ssl://' : 'tcp://';
     $inseguro = getenv('GESTAO_SMTP_TESTE_INSEGURO') === '1';   // só nos testes automáticos (servidor falso com certificado próprio)
     $ctx = stream_context_create(['ssl' => ['verify_peer' => !$inseguro, 'verify_peer_name' => !$inseguro, 'allow_self_signed' => $inseguro, 'SNI_enabled' => true, 'peer_name' => $c['host']]]);
@@ -94,6 +94,11 @@ function email_smtp_enviar(array $c, array $para, array $cc, $assuntoCodificado,
             if ($cod === 250 || $cod === 251) { $res['aceitos'][] = $r; } else { $res['recusados'][$r] = $txt; }
         }
         if (!$res['aceitos']) { throw new RuntimeException('nenhum destinatário foi aceito'); }
+        foreach (array_diff($bcc, $para, $cc) as $r) {   // cópia oculta (caixa da gestão): não aparece no cabeçalho nem conta como destinatário
+            fwrite($s, 'RCPT TO:<' . $r . ">\r\n");
+            [$cod, $txt] = $ler();
+            $res['copia'] = ($cod === 250 || $cod === 251) ? $r : null;
+        }
         $cmd('DATA', 354);
         $hdr = $cabecalhos;
         $hdr[] = 'To: ' . implode(', ', $para);
@@ -120,12 +125,18 @@ function email_smtp_enviar(array $c, array $para, array $cc, $assuntoCodificado,
  * com o remetente como envelope (-f). $tipoConteudo/$corpo: corpo já pronto (ex.: multipart com anexo).
  * Devolve ['ok' => bool, 'aceitos' => [...], 'recusados' => [email => motivo], 'erro' => texto, 'via' => 'smtp'|'mail'|'teste'].
  */
-function email_enviar(array $para, array $cc, $assunto, array $cabExtras, $corpo, $replyTo = '', $nomeDeExtra = '', $nomeReply = '')
+function email_enviar(array $para, array $cc, $assunto, array $cabExtras, $corpo, $replyTo = '', $nomeDeExtra = '', $nomeReply = '', $copiaGestao = true)
 {
     $valido = fn($e) => filter_var($e, FILTER_VALIDATE_EMAIL) !== false;
     $para = array_values(array_unique(array_filter(array_map('trim', $para), $valido)));
     $cc = array_values(array_diff(array_unique(array_filter(array_map('trim', $cc), $valido)), $para));
     if (!$para) { return ['ok' => false, 'aceitos' => [], 'recusados' => [], 'erro' => 'sem destinatário válido', 'via' => '']; }
+    $bcc = [];   // cópia oculta para a caixa da gestão (uma por assunto em cada pedido; senha e confirmação de e-mail ficam de fora)
+    $gest = $copiaGestao && function_exists('email_gestao_endereco') ? email_gestao_endereco() : '';
+    if ($gest !== '') {
+        if (in_array($gest, array_map('strtolower', array_merge($para, $cc)), true)) { email_gestao_copiado($assunto, true); }
+        elseif (!email_gestao_copiado($assunto, true)) { $bcc = [$gest]; }
+    }
     [$de, $nomeDe] = email_remetente();
     $nomeDeExtra = trim(preg_replace('/[\r\n<>"]+/', ' ', (string)$nomeDeExtra));
     if ($nomeDeExtra !== '') { $nomeDe = mb_substr($nomeDeExtra, 0, 90); }   // ex.: "Felipe Maciel · RÓTULA" — o endereço continua a caixa de envio
@@ -138,15 +149,16 @@ function email_enviar(array $para, array $cc, $assunto, array $cabExtras, $corpo
     $arqTeste = getenv('GESTAO_EMAIL_ARQUIVO');
     $smtp = email_smtp_cfg();
     if ($arqTeste && !getenv('GESTAO_EMAIL_SMTP_REAL')) {   // só nos testes automáticos: grava num arquivo em vez de enviar
-        $ok = file_put_contents($arqTeste, "VIA: " . ($smtp ? 'smtp ' . $smtp['host'] : 'mail') . "\nDE: $de\nPARA: " . implode(', ', $para) . "\nCC: " . ($cc ? implode(', ', $cc) : '-') . "\nDE-NOME: $nomeDe\nREPLY-TO: $nomeReply <$replyTo>\nASSUNTO: $assunto\n=====\n", FILE_APPEND) !== false;
+        $ok = file_put_contents($arqTeste, "VIA: " . ($smtp ? 'smtp ' . $smtp['host'] : 'mail') . "\nDE: $de\nPARA: " . implode(', ', $para) . "\nCC: " . ($cc ? implode(', ', $cc) : '-') . "\nBCC: " . ($bcc ? implode(', ', $bcc) : '-') . "\nDE-NOME: $nomeDe\nREPLY-TO: $nomeReply <$replyTo>\nASSUNTO: $assunto\n=====\n", FILE_APPEND) !== false;
         return ['ok' => $ok, 'aceitos' => $ok ? array_merge($para, $cc) : [], 'recusados' => [], 'erro' => '', 'via' => 'teste'];
     }
     if ($smtp) {
-        $r = email_smtp_enviar($smtp, $para, $cc, $assCod, $cab, $corpo);
+        $r = email_smtp_enviar($smtp, $para, $cc, $assCod, $cab, $corpo, $bcc);
         $r['via'] = 'smtp';
         return $r;
     }
     if ($cc) { $cab[] = 'Cc: ' . implode(', ', $cc); }
+    if ($bcc) { $cab[] = 'Bcc: ' . implode(', ', $bcc); }
     $ok = @mail(implode(', ', $para), $assCod, (string)$corpo, implode("\r\n", $cab), '-f' . $de);
     return ['ok' => (bool)$ok, 'aceitos' => $ok ? array_merge($para, $cc) : [], 'recusados' => [], 'erro' => $ok ? '' : 'o servidor recusou o envio', 'via' => 'mail'];
 }

@@ -35,6 +35,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$via_token) {
 }
 if (!$via_token) {
     session_write_close();
+    email_gestao_resumo_agendar();   // resumo diário de prazos vencidos para a caixa da gestão (uma vez por dia, depois das 07:00)
 }
 
 $rota = isset($_GET['r']) ? (string)$_GET['r'] : '';
@@ -478,6 +479,9 @@ function acao_tarefas_msgs(array $corpo, array $usuario)
         if ($tarefaId > 0) {   // conversa da tarefa avisa a outra ponta por e-mail; o mural (todos os usuários) não manda e-mail
             $tt = q_global('SELECT * FROM tarefas WHERE id = ?', [$tarefaId])->fetch();
             if ($tt) { $avisosMsg = tarefa_notificar($tt, $usuario, 'mensagem', ['Mensagem: ' . mb_substr($texto, 0, 600) . (mb_strlen($texto) > 600 ? '…' : '')]); }
+        } else {   // mural da equipe: não avisa todos os usuários, mas a caixa da gestão recebe cada mensagem
+            email_gestao_evento('Mensagem no Mural da equipe de ' . $usuario['nome'], ['Mural da equipe (aba Tarefas)', 'De: ' . $usuario['nome'] . ($empresaMsg['nome'] ? ' · ' . $empresaMsg['nome'] : ''), '',
+                mb_substr($texto, 0, 2000) . (mb_strlen($texto) > 2000 ? '…' : ''), '', 'Abrir no sistema: ' . url_base_sistema() . '/index.php?aba=tarefas'], 'mural');
         }
     } elseif ($acao === 'excluir') {
         $m = q_global('SELECT * FROM tarefas_msgs WHERE id = ? AND tarefa_id = ?', [(int)($corpo['id'] ?? 0), $tarefaId])->fetch();
@@ -1417,6 +1421,7 @@ function qualidade_notificar(array $nc, $evento, array $autor)
     $assuntos = ['nova' => 'Nova não conformidade para responder', 'devolvida' => 'Não conformidade reprovada - corrigir', 'respondida' => 'Não conformidade RESPONDIDA - aprovar ou reprovar', 'concluida' => 'Não conformidade aprovada e concluída'];
     $intros = ['nova' => '%s registrou uma não conformidade da sua empresa. Responda no sistema, com texto e foto, até o prazo.', 'devolvida' => '%s reprovou a sua resposta. Veja a ressalva e corrija.', 'respondida' => '%s respondeu a não conformidade (status RESPONDIDA). Analise no sistema: aprovar ou reprovar, com ressalva.', 'concluida' => '%s aprovou a sua resposta: a não conformidade está concluída.'];
     $n = 0;
+    $avisados = [];
     foreach ($dest as $d) {
         if ((int)$d['id'] === (int)$autor['id'] || ($d['email_tarefas'] ?? '') === '0' || !filter_var((string)$d['email'], FILTER_VALIDATE_EMAIL)) {
             continue;
@@ -1439,13 +1444,39 @@ function qualidade_notificar(array $nc, $evento, array $autor)
         register_shutdown_function(function () use ($para, $assunto, $msg, $nomeDest, $evento, $nc) {
             if (function_exists('fastcgi_finish_request')) { @fastcgi_finish_request(); }
             try {
-                $ok = enviar_email_sistema($para, $assunto, $msg);
+                $ok = enviar_email_sistema($para, $assunto, $msg, false);   // a gestão recebe o aviso próprio abaixo (sem cópia repetida)
                 registrar_global('email_qualidade', ['evento' => $evento, 'nc' => $nc['codigo'], 'para' => $nomeDest, 'ok' => (bool)$ok]);
             } catch (Throwable $e) { /* falha de e-mail nunca atrapalha a Qualidade */ }
         });
+        $avisados[] = $d['nome'];
         $n++;
     }
+    qualidade_aviso_gestao($nc, $evento, $autor, $avisados);
     return $n;
+}
+
+/** Aviso da Qualidade para a caixa da gestão: vai em todo evento, mesmo que ninguém mais tenha recebido. */
+function qualidade_aviso_gestao(array $nc, $evento, array $autor, array $avisados = [])
+{
+    $titulos = ['nova' => 'Não conformidade registrada', 'respondida' => 'Não conformidade RESPONDIDA pela empresa', 'devolvida' => 'Não conformidade reprovada / reaberta',
+        'concluida' => 'Não conformidade aprovada e concluída', 'situacao' => 'Situação da não conformidade alterada', 'parcial' => 'Empresa respondeu a sua parte da não conformidade'];
+    $sit = ['aberta' => 'Aguardando resposta', 'andamento' => 'Em andamento', 'respondida' => 'Respondida (aguardando aprovação)', 'concluida' => 'Concluída'];
+    $l = [($titulos[$evento] ?? 'Não conformidade') . ' por ' . $autor['nome'] . '.', '', 'Código: ' . ($nc['codigo'] ?? '—'),
+        'Empresa: ' . implode(' + ', nc_empresas_da($nc['empresa'] ?? '')), 'Não conformidade: ' . ($nc['titulo'] ?? ''), 'Local: ' . ($nc['local'] ?? '—'),
+        'Situação agora: ' . ($sit[$nc['situacao'] ?? ''] ?? ($nc['situacao'] ?? '—'))];
+    if (!empty($nc['prazo'])) {
+        $l[] = 'Prazo para responder: ' . tarefa_data_br($nc['prazo']) . ((($nc['situacao'] ?? '') !== 'concluida' && $nc['prazo'] < date('Y-m-d')) ? ' (VENCIDO)' : '');
+    }
+    if (!empty($nc['_resposta'])) {
+        $l[] = '';
+        $l[] = 'Resposta' . (!empty($nc['_empresa_resp']) ? ' da ' . $nc['_empresa_resp'] : '') . ': ' . mb_substr((string)$nc['_resposta'], 0, 2000);
+    }
+    if ($evento === 'devolvida' && !empty($nc['devolucao'])) { $l[] = 'Ressalva: ' . $nc['devolucao']; }
+    if ($evento === 'concluida' && !empty($nc['ressalva'])) { $l[] = 'Aprovada com ressalva: ' . $nc['ressalva']; }
+    $l[] = '';
+    $l[] = $avisados ? 'Avisados por e-mail: ' . implode(', ', $avisados) : 'Ninguém mais recebeu este aviso por e-mail (sem destinatário com e-mail ou avisos desligados).';
+    $l[] = 'Abrir no sistema: ' . url_base_sistema() . '/index.php?aba=qualidade';
+    email_gestao_evento(($titulos[$evento] ?? 'Não conformidade') . ' ' . ($nc['codigo'] ?? ''), $l, 'qualidade');
 }
 
 function acao_qualidade(array $corpo, array $usuario)
@@ -1566,6 +1597,7 @@ function acao_qualidade_exec(array $corpo, array $usuario, string $minhaEmp)
         if ($multi && $respDe($emp)['respondida_em']) {
             throw new ErroValidacao('A empresa ' . $emp . ' já respondeu. Aguarde a validação ou a devolução do administrador.');
         }
+        $faltam = 0;
         if (!$multi) {
             gravar_linha('nao_conformidades', $id, ['acao' => $resp, 'situacao' => 'respondida', 'respondida_em' => $carimbo, 'respondida_por' => (string)$usuario['nome']]);
         } else {
@@ -1581,7 +1613,12 @@ function acao_qualidade_exec(array $corpo, array $usuario, string $minhaEmp)
                 gravar_linha('nao_conformidades', $id, ['situacao' => 'respondida', 'respondida_em' => $carimbo, 'respondida_por' => (string)$usuario['nome']]);
             }
         }
-        qualidade_notificar($nc(1), 'respondida', $usuario);
+        $linhaNc = array_merge($nc(1), ['_resposta' => $resp, '_empresa_resp' => $multi ? $emp : '']);
+        if ($multi && $faltam > 0) {   // ainda faltam empresas: só a gestão fica sabendo da resposta parcial
+            qualidade_aviso_gestao($linhaNc, 'parcial', $usuario);
+        } else {
+            qualidade_notificar($linhaNc, 'respondida', $usuario);
+        }
         return ['id' => $id, 'codigo' => $atual['codigo'], 'empresa' => $emp];
     }
 
@@ -1599,6 +1636,7 @@ function acao_qualidade_exec(array $corpo, array $usuario, string $minhaEmp)
             gravar_linha('nao_conformidades', $id, ['situacao' => $nova, 'encerrada_em' => null, 'validada_por' => null, 'respondida_em' => null, 'respondida_por' => null, 'ressalva' => null]);
             q('UPDATE nc_respostas SET respondida_em = NULL, respondida_por = NULL WHERE nc_id = ?', [$id]);   // cada empresa volta a poder responder (o texto fica)
         }
+        if ($nova !== $atual['situacao']) { qualidade_aviso_gestao($nc(1), 'situacao', $usuario); }   // sem e-mail para a empresa; a gestão fica sabendo
         return ['id' => $id, 'codigo' => $atual['codigo'], 'situacao' => $nova];
     }
 

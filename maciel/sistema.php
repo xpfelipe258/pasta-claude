@@ -47,12 +47,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $c = email_smtp_salvar($_POST);
             registrar_global('smtp_envio', $c ? ['usuario' => $c['usuario'], 'host' => $c['host'], 'porta' => $c['porta']] : ['removido' => 1]);
             $msg = $c ? 'E-mail de envio salvo: os e-mails do sistema (RDO, tarefas, senhas) passam a sair por ' . $c['usuario'] . '. Use “Enviar e-mail de teste” para conferir.' : 'E-mail de envio removido: o sistema volta ao envio simples do servidor.';
+        } elseif ($acao === 'gestao_salvar') {
+            $g = email_gestao_salvar($_POST);
+            registrar_global('email_gestao_config', $g);
+            $msg = $g['email'] !== '' ? 'Caixa da gestão salva: ' . $g['email'] . ' recebe cópia de todos os envios' . ($g['resumo'] ? ' e o resumo diário de prazos.' : '.') : 'Cópias para a caixa da gestão desligadas.';
+        } elseif ($acao === 'gestao_resumo_agora') {
+            $hojeBr = (new DateTimeImmutable('now', new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d');
+            if (email_gestao_endereco() === '') { throw new InvalidArgumentException('Informe primeiro a caixa da gestão.'); }
+            $rr = email_gestao_resumo_enviar($hojeBr, true);
+            if (!$rr || empty($rr['ok'])) { throw new InvalidArgumentException('O resumo não foi enviado (confira o e-mail de envio do sistema e tente de novo).'); }
+            $msg = 'Resumo de prazos enviado para ' . email_gestao_endereco() . ' (' . $rr['total'] . ' pendência(s)).';
         } elseif ($acao === 'smtp_testar') {
             $para = trim((string)($_POST['smtp_teste_para'] ?? ''));
             if (!filter_var($para, FILTER_VALIDATE_EMAIL)) { throw new InvalidArgumentException('Informe um e-mail válido para o teste.'); }
             $nomeSis = global_ler('nome_sistema', 'Núcleo de Obras');
             $txt = "Este é um e-mail de teste do $nomeSis.\n\nSe ele chegou na caixa de entrada (e não no spam), o envio do RDO e dos avisos está funcionando.\n\nEnviado em " . (new DateTimeImmutable('now', new DateTimeZone('America/Sao_Paulo')))->format('d/m/Y H:i') . ' (horário de Brasília).';
-            $r = email_enviar([$para], [], 'Teste de envio — ' . $nomeSis, ['Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64'], chunk_split(base64_encode($txt)));
+            $r = email_enviar([$para], [], 'Teste de envio — ' . $nomeSis, ['Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64'], chunk_split(base64_encode($txt)), '', '', '', false);
             registrar_global('smtp_teste', ['para' => $para, 'ok' => $r['ok'] ? 1 : 0, 'via' => $r['via'], 'erro' => $r['erro']]);
             if (!$r['ok']) { throw new InvalidArgumentException('O teste falhou (' . ($r['via'] === 'smtp' ? 'SMTP' : 'envio simples') . '): ' . ($r['erro'] ?: 'recusado') . ($r['recusados'] ? ' · ' . implode('; ', array_map(fn($k, $v) => "$k: $v", array_keys($r['recusados']), $r['recusados'])) : '')); }
             $msg = 'E-mail de teste aceito ' . ($r['via'] === 'smtp' ? 'pelo servidor de e-mail (SMTP)' : 'pelo envio simples do servidor') . ' para ' . $para . '. Confira a caixa de entrada e o spam.';
@@ -308,6 +318,15 @@ if ($v === 'config') {
     <form method="post" class="ce-form" style="margin-top:10px"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="acao" value="smtp_testar">
       <label>Enviar um e-mail de teste para<input name="smtp_teste_para" type="email" maxlength="120" value="<?= h($eu['email'] ?? '') ?>" required></label>
       <div class="full"><button class="btn">Enviar e-mail de teste</button></div></form>
+    <?php $gc = email_gestao_cfg(); ?>
+    <h3 id="gestao" style="margin:18px 0 6px">Caixa da gestão (cópia de todos os envios)</h3>
+    <p class="nota">Esta caixa recebe <b>cópia oculta de todo e-mail</b> que o sistema manda (RDO, solicitações, cadastros) e <b>um aviso próprio a cada evento</b>: não conformidade registrada, respondida pela empresa, reprovada, aprovada ou com a situação alterada; tarefas enviadas e respondidas; mensagens das conversas e do Mural. E-mails de senha e de confirmação de e-mail nunca vão em cópia. Com o resumo ligado, todo dia (primeiro acesso depois das 07:00) chega o <b>resumo de prazos vencidos</b>: NCs com prazo vencido e aguardando aprovação, tarefas atrasadas, ações de segurança atrasadas e documentos de equipamento vencidos.</p>
+    <form method="post" class="ce-form"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="acao" value="gestao_salvar">
+      <label>E-mail da caixa da gestão<input name="gestao_email" type="email" maxlength="120" value="<?= h($gc['email']) ?>" placeholder="<?= h(EMAIL_GESTAO_PADRAO) ?>"></label>
+      <label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" name="gestao_resumo" value="1" <?= $gc['resumo'] ? 'checked' : '' ?>> Enviar o resumo diário de prazos vencidos</label>
+      <div class="full"><button class="btn primario">Salvar caixa da gestão</button></div></form>
+    <form method="post" class="ce-form" style="margin-top:10px"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="acao" value="gestao_resumo_agora">
+      <div class="full"><button class="btn">Enviar o resumo de prazos agora</button> <span class="nota"><?= $gc['email'] !== '' ? 'Último resumo automático: ' . h(tarefa_data_br(global_ler('email_gestao_resumo_dia', ''))) : 'Cópias desligadas (caixa em branco).' ?></span></div></form>
     <?php if ($sm): ?><form method="post" class="ce-form" style="margin-top:10px" onsubmit="return confirm('Remover o e-mail de envio? O sistema volta ao envio simples do servidor.')"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="acao" value="smtp_salvar"><input type="hidden" name="smtp_remover" value="1"><div class="full"><button class="btn">Remover e-mail de envio</button></div></form><?php endif; ?>
   </section>
   <section class="ce-bloco"><h2>Regras de plano e assinatura</h2><p>Valem para todas as empresas clientes. Com “Exigir plano” desligado, nada é limitado (comportamento de sempre).</p>
