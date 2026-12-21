@@ -230,6 +230,7 @@ function qualAcoesHtml(gestao, ro) {
     <div class="qual-topbar-acoes">
       <button class="btn" id="qualRelGeral" title="Relatório completo: checklist (três mapas e pendências), não conformidades tratadas com antes × depois e pendentes">Relatório de qualidade geral</button>
       <button class="btn" id="qualRel" title="Relatório de não conformidades (antes × depois, com fotos)">Relatório de não conformidades</button>
+      ${typeof reRedmineVisivel === 'function' && reRedmineVisivel() ? '<details class="pl-doc-menu qual-email-menu"><summary class="btn" title="Envia o relatório em PDF anexo por e-mail">Enviar por e-mail ▾</summary><div class="pl-doc-opcoes"><button type="button" class="btn" id="qualEmailGeral">Relatório de qualidade geral</button><button type="button" class="btn" id="qualEmailNC">Relatório de não conformidades</button></div></details>' : ''}
       ${gestao && !ro ? '<button class="btn primario" id="qualNova">+ Nova não conformidade</button>' : ''}
     </div>
   </div>
@@ -769,12 +770,19 @@ document.addEventListener('keydown', ev => {
   }
 });
 document.addEventListener('click', ev => {
-  const t = ev.target.closest && ev.target.closest('#qualNova, #qualRel, #qualRelGeral, #qualRelSel, #qualSelLimpar, #qualFechar, #qualExcluir, #qualRelFechar, [data-qual-rel-cancelar], #qualResponder, #qualSalvarResp, [data-qual-resp-enviar], [data-qual-resp-salvar], #qualValidar, #qualDevolver, #qualReabrir, [data-qual-sub], [data-qual-status], [data-qual-emp], [data-qual-abrir], [data-qual-rnc], [data-qual-fdel], [data-qual-pdel]');
+  const t = ev.target.closest && ev.target.closest('#qualNova, #qualRel, #qualRelGeral, #qualEmailGeral, #qualEmailNC, #qualRelSel, #qualSelLimpar, #qualFechar, #qualExcluir, #qualRelFechar, [data-qual-rel-cancelar], #qualResponder, #qualSalvarResp, [data-qual-resp-enviar], [data-qual-resp-salvar], #qualValidar, #qualDevolver, #qualReabrir, [data-qual-sub], [data-qual-status], [data-qual-emp], [data-qual-abrir], [data-qual-rnc], [data-qual-fdel], [data-qual-pdel]');
   if (!t) return;
   const d = document.getElementById('dlgNC');
   if (t.id === 'qualNova') qualAbrir(null);
   else if (t.id === 'qualRel') qualRelAbrir();
   else if (t.id === 'qualRelGeral') qualGeralGerar(t);
+  else if (t.id === 'qualEmailGeral' || t.id === 'qualEmailNC') {   // mesmo relatório, mas abre a janela de e-mail em vez da visualização
+    t.closest('details')?.removeAttribute('open');
+    if (typeof reEmailIniciar !== 'function') return toast('Atualize a página (Ctrl+F5) e tente de novo.', true);
+    reEmailIniciar('qualidade', () => {});
+    if (t.id === 'qualEmailGeral') qualGeralGerar(document.getElementById('qualRelGeral'));
+    else { qualRelAbrir(); const ok = document.querySelector('#dlgNCRel .qual-rodape [type=submit]'); if (ok) ok.textContent = 'Continuar para o e-mail'; }
+  }
   else if (t.id === 'qualRelSel') { if (QUAL.sel.size) qualGerar({ ids: [...QUAL.sel], emp: qualMinhaEmpresa(), fotos: !QUAL.selSemFotos }, t); }
   else if (t.id === 'qualSelLimpar') { QUAL.sel.clear(); document.querySelectorAll('#tabQual [data-qual-sel]').forEach(c => { c.checked = false; }); qualSelBarra(); }
   else if (t.id === 'qualFechar') { QUAL.fotosPend.forEach(p => URL.revokeObjectURL(p.url)); QUAL.fotosPend = []; d.close(); }
@@ -789,7 +797,7 @@ document.addEventListener('click', ev => {
   else if (t.id === 'qualValidar') qualAcao({ acao: 'validar', id: d._id, campos: { ressalva: (d.querySelector('#qualMotivo') || {}).value || '' } }, j => `${j.codigo} aprovada${j.ressalva ? ' com ressalva' : ''} e concluída.`);
   else if (t.id === 'qualDevolver') qualAcao({ acao: 'devolver', id: d._id, campos: { motivo: (d.querySelector('#qualMotivo') || {}).value || '', empresa: (d.querySelector('#qualDevEmp') || {}).value || '' } }, j => `${j.codigo} reprovada — voltou para a empresa corrigir.`);
   else if (t.id === 'qualReabrir') { if (confirm('Reabrir esta não conformidade? Ela volta para a empresa responder de novo.')) qualAcao({ acao: 'reabrir', id: d._id }, j => `${j.codigo} reaberta.`); }
-  else if (t.id === 'qualRelFechar' || t.dataset.qualRelCancelar !== undefined) document.getElementById('dlgNCRel').close();
+  else if (t.id === 'qualRelFechar' || t.dataset.qualRelCancelar !== undefined) { if (typeof reEmailCancelarPendente === 'function') reEmailCancelarPendente(); document.getElementById('dlgNCRel').close(); }
   else if (t.dataset.qualSub !== undefined) {
     QUAL.sub = ['nc','checklist'].includes(t.dataset.qualSub) ? t.dataset.qualSub : 'dashboard';
     renderQualidade();

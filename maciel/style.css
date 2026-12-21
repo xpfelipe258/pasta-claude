@@ -2302,3 +2302,7 @@ tr.sol-det table { margin: 6px 0 10px; }
 #dlgNCRel .qual-rel-datas .data-br-caixa{width:100%;min-width:0}
 #dlgNCRel .qual-rel-datas .data-br-txt{flex:1 1 0;width:0;min-width:0;text-align:left}
 #dlgNCRel .qual-rel-datas .data-br-bt{flex:0 0 auto}
+/* Enviar por e-mail (relatórios) */
+.sol-dlg-f label.re-email-copia { display:flex; flex-direction:row; align-items:center; justify-content:flex-start; gap:8px; font-weight:500; text-align:left; }
+.sol-dlg-f label.re-email-copia input { width:auto; margin:0; }
+.re-email-dlg textarea, .re-email-dlg input[name=assunto] { width:100%; box-sizing:border-box; }

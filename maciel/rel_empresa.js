@@ -1144,6 +1144,12 @@ function reAbrirPrevia(html, nomeArq, titulo, opcoes = {}) {   // opcoes: { rotu
   if (!opcoes.semTemplate && typeof tplAdaptarRelatorio === 'function') html = tplAdaptarRelatorio(html, titulo);   // todo relatório sai no template Rótula × QPC
   if (typeof htmlSemG200 === 'function') html = htmlSemG200(html);   // obra nova: sem os nomes da G200
   // Botão "Enviar ao Redmine" de uma aba: o relatório montado vai direto para o Redmine, sem abrir a visualização.
+  const mail = RE_EMAIL; RE_EMAIL = null;   // botão "Enviar por e-mail" de uma aba: abre direto a janela do e-mail com este relatório
+  if (mail && Date.now() - mail.t < 5 * 60e3 && mail.aba === (typeof abaAtual !== 'undefined' ? abaAtual : '')) {
+    RE_ENVIO = null;
+    reUltimo = { html, nomeArq, titulo, baixar: opcoes.baixar || null, bruto, opcoes, modulo: mail.modulo };
+    return reEmailAbrir(reUltimo);
+  }
   const env = RE_ENVIO; RE_ENVIO = null;
   if (env && Date.now() - env.t < 5 * 60e3 && env.aba === (typeof abaAtual !== 'undefined' ? abaAtual : '')) {
     reUltimo = { html, nomeArq, titulo, baixar: opcoes.baixar || null };
@@ -1152,11 +1158,11 @@ function reAbrirPrevia(html, nomeArq, titulo, opcoes = {}) {   // opcoes: { rotu
   const dlg = document.createElement('dialog');
   dlg.id = 'reDlgPrevia'; dlg.className = 're-previa';
   dlg.innerHTML = `<div class="re-previa-topo"><b>${esc(titulo)}</b><span class="nota">Visualização do relatório — confira antes de baixar</span>
-      <span class="re-previa-acoes"><button type="button" class="btn primario" data-re-baixar>${esc(opcoes.rotuloBaixar || 'Baixar PDF')}</button><button type="button" class="btn" data-re-imprimir>Imprimir</button>${reRedmineVisivel() ? '<button type="button" class="btn re-btn-redmine" data-re-redmine title="Cria uma tarefa no Redmine com este relatório em PDF anexo">Enviar ao Redmine</button>' : ''}<button type="button" class="btn" data-re-fechar>Fechar</button></span></div>
+      <span class="re-previa-acoes"><button type="button" class="btn primario" data-re-baixar>${esc(opcoes.rotuloBaixar || 'Baixar PDF')}</button><button type="button" class="btn" data-re-imprimir>Imprimir</button>${reRedmineVisivel() ? '<button type="button" class="btn" data-re-email title="Envia este relatório em PDF anexo por e-mail">Enviar por e-mail</button>' : ''}${reRedmineVisivel() ? '<button type="button" class="btn re-btn-redmine" data-re-redmine title="Cria uma tarefa no Redmine com este relatório em PDF anexo">Enviar ao Redmine</button>' : ''}<button type="button" class="btn" data-re-fechar>Fechar</button></span></div>
     <iframe class="re-previa-quadro" title="Visualização do relatório"></iframe>`;
   document.body.appendChild(dlg);
   dlg.querySelector('iframe').srcdoc = typeof tplProtegerImpressao === 'function' ? tplProtegerImpressao(html) : html;
-  reUltimo = { html, nomeArq, titulo, baixar: opcoes.baixar || null };
+  reUltimo = { html, nomeArq, titulo, baixar: opcoes.baixar || null, bruto, opcoes };
   dlg.addEventListener('close', () => dlg.remove());
   dlg.showModal();
 }
@@ -1371,6 +1377,77 @@ async function reRedmineEnviarPronto(env, u) {
   } catch (e) { st.className = 'sol-aviso erro'; st.textContent = e.message; }
   finally { ocupado = false; fechar.disabled = false; ver.hidden = false; }
 }
+// ---------------------------------------------------------------- Enviar por e-mail (Planejamento, Qualidade e toda visualização de relatório)
+// O PDF é o mesmo do "Baixar PDF"; sai pela caixa de envio do sistema em nome de quem envia (relatorio_email.php).
+let RE_EMAIL = null;
+/** Botão de uma aba: monta o relatório (disparar) e, quando ele fica pronto, abre a janela do e-mail em vez da visualização. */
+function reEmailIniciar(modulo, disparar) {
+  RE_EMAIL = { modulo, t: Date.now(), aba: typeof abaAtual !== 'undefined' ? abaAtual : '' };
+  try { const r = disparar(); if (r && r.catch) r.catch(e => { RE_EMAIL = null; toast(e.message || String(e), true); }); }
+  catch (e) { RE_EMAIL = null; toast('Não foi possível montar o relatório: ' + (e.message || e), true); }
+}
+function reEmailCancelarPendente() { RE_EMAIL = null; }
+function reEmailLembrar(chave, v) { try { if (v === undefined) return JSON.parse(localStorage.getItem('reEmail:' + chave) || '{}') || {}; localStorage.setItem('reEmail:' + chave, JSON.stringify(v)); } catch (e) { return {}; } }
+function reEmailAbrir(u) {
+  if (!u) return;
+  document.getElementById('reDlgPrevia')?.close();
+  document.getElementById('reDlgEmail')?.remove();
+  const chave = u.modulo || (typeof abaAtual !== 'undefined' ? abaAtual : 'geral');
+  const mem = reEmailLembrar(chave);
+  const obra = (typeof D !== 'undefined' && D && D.obra && D.obra.nome) || '';
+  const quem = (typeof D !== 'undefined' && D && D.usuario && D.usuario.nome) || '';
+  const dlg = document.createElement('dialog'); dlg.id = 'reDlgEmail'; dlg.className = 'sol-dlg re-email-dlg';
+  dlg.innerHTML = `<form method="dialog" class="sol-dlg-f" novalidate><h3>Enviar por e-mail</h3>
+    <p class="nota"><b>Relatório:</b> ${esc(u.titulo || 'Relatório')} · vai em <b>PDF anexo</b> (o mesmo do "Baixar PDF").</p>
+    <label>Para (até 10 e-mails, separados por vírgula ou um por linha)<textarea name="para" rows="2" required placeholder="cliente@empresa.com.br">${esc(mem.para || '')}</textarea></label>
+    <label>Cópia (opcional)<textarea name="cc" rows="1">${esc(mem.cc || '')}</textarea></label>
+    <label class="re-email-copia"><input type="checkbox" name="copia" ${mem.copia === false ? '' : 'checked'}> Receber uma cópia no meu e-mail</label>
+    <label>Assunto<input name="assunto" maxlength="180" value="${esc((u.titulo || 'Relatório') + (obra ? ' · ' + obra : ''))}"></label>
+    <label>Mensagem<textarea name="mensagem" rows="7" maxlength="3000">${esc(`Prezados,\n\nSegue em anexo o relatório "${u.titulo || 'Relatório'}"${obra ? ' da obra ' + obra : ''}.\n\nAtenciosamente,\n${quem}`)}</textarea></label>
+    <p class="nota">Sai pela caixa de envio do sistema em seu nome; quem responder fala direto com você. A caixa da gestão recebe cópia oculta.</p>
+    <p data-em-st class="sol-aviso" hidden></p>
+    <div class="sol-acoes"><button type="button" class="btn" data-em-ver>Ver o relatório</button><button type="button" class="btn" data-em-fechar>Fechar</button><button type="submit" class="btn primario re-email-ok" data-em-enviar>Enviar e-mail</button></div></form>`;
+  document.body.appendChild(dlg);
+  const f = dlg.querySelector('form'), st = dlg.querySelector('[data-em-st]'), btn = dlg.querySelector('[data-em-enviar]');
+  let ocupado = false;
+  const aviso = (txt, tipo) => { st.hidden = false; st.className = 'sol-aviso' + (tipo ? ' ' + tipo : ''); st.innerHTML = txt; };
+  dlg.oncancel = ev => { if (ocupado) ev.preventDefault(); };
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.querySelector('[data-em-fechar]').onclick = () => { if (!ocupado) dlg.close(); };
+  dlg.querySelector('[data-em-ver]').onclick = () => { if (ocupado) return; dlg.close(); RE_EMAIL = null; RE_ENVIO = null; reAbrirPrevia(u.bruto || u.html, u.nomeArq, u.titulo, u.opcoes || {}); };
+  f.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    if (ocupado) return;
+    const lista = t => String(t || '').split(/[\s,;]+/).filter(Boolean);
+    const ruim = [...lista(f.para.value), ...lista(f.cc.value)].filter(e => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e));
+    if (!lista(f.para.value).length) return aviso('Informe ao menos um e-mail de destino.', 'erro');
+    if (ruim.length) return aviso('E-mail inválido: ' + esc(ruim.slice(0, 3).join(', ')) + '. Confira os endereços.', 'erro');
+    if (lista(f.para.value).length > 10 || lista(f.cc.value).length > 10) return aviso('No máximo 10 destinatários e 10 cópias.', 'erro');
+    ocupado = true; btn.disabled = true;
+    try {
+      aviso('Gerando o PDF…');
+      const { blob } = await relPdfGerar(u.html, u.nomeArq, u.titulo, (n, t) => aviso(`Gerando o PDF… página ${n} de ${t}`), { blob: true });
+      if (!(blob instanceof Blob) || blob.size < 100) throw new Error('Não foi possível gerar o PDF do relatório.');
+      if (blob.size > 14 * 1024 * 1024) throw new Error('O PDF passou de 14 MB. Escolha menos seções ou um período menor.');
+      aviso('Enviando o e-mail…');
+      const fd = new FormData();
+      fd.set('modulo', u.modulo || ''); fd.set('titulo', u.titulo || 'Relatório'); fd.set('arquivo', u.nomeArq || u.titulo || 'relatorio');
+      fd.set('para', f.para.value); fd.set('cc', f.cc.value); fd.set('copia', f.copia.checked ? '1' : '');
+      fd.set('assunto', f.assunto.value); fd.set('mensagem', f.mensagem.value);
+      fd.set('pdf', blob, String(u.nomeArq || 'relatorio').replace(/\.(html?|png|pdf)$/i, '') + '.pdf');
+      const r = await fetch('relatorio_email.php', { method: 'POST', headers: { 'X-CSRF-Token': window.CSRF_TOKEN || '' }, body: fd });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok) throw new Error(j.erro || 'Falha ao enviar o e-mail (' + r.status + ').');
+      reEmailLembrar(chave, { para: f.para.value, cc: f.cc.value, copia: f.copia.checked });
+      aviso(`✔ E-mail enviado para ${esc(j.enviados.join(', '))}${j.cc && j.cc.length ? ' · cópia: ' + esc(j.cc.join(', ')) : ''}${j.falhas && j.falhas.length ? ` · <b>não aceito:</b> ${esc(j.falhas.join(', '))}` : ''}${j.responder ? `<br>Respostas vão para ${esc(j.responder)}.` : '<br><b>Atenção:</b> seu usuário não tem e-mail cadastrado; as respostas vão para a caixa de envio.'}`, 'ok');
+      toast('Relatório enviado por e-mail.');
+      btn.hidden = true;
+    } catch (e) { aviso(esc(e.message || String(e)), 'erro'); }
+    finally { ocupado = false; btn.disabled = false; }
+  });
+  dlg.showModal();
+  (f.para.value ? f.assunto : f.para).focus();
+}
 function reRedmineCancelarPendente() { RE_ENVIO = null; }   // usado pela inspeção de frentes (quadro interno)
 function reRRPreencher() { document.querySelectorAll('[data-rr-slot]').forEach(el => { if (!el.dataset.rrFeito) { el.innerHTML = reRedmineBotoes(el.dataset.rrSlot); el.dataset.rrFeito = '1'; } }); }
 { const t = setInterval(() => { if (typeof D !== 'undefined' && D && D.usuario) { clearInterval(t); reRRPreencher(); } }, 400); }
@@ -1378,7 +1455,7 @@ document.addEventListener('click', ev => {
   const t = ev.target;
   if (!t.closest) return;
   // clique de verdade no botão de relatório da aba = relatório para ver na tela (cancela um envio que ficou pendente)
-  if (ev.isTrusted && t.closest('#btnRelEquip, #btnRelImp, #btnRelDP, [data-bm-imprimir], #btnRelLanc, #btnRelEmpresas, [data-rel-suprim]')) RE_ENVIO = null;
+  if (ev.isTrusted && t.closest('#btnRelEquip, #btnRelImp, #btnRelDP, [data-bm-imprimir], #btnRelLanc, #btnRelEmpresas, [data-rel-suprim], #qualRel, #qualRelGeral, [data-pl-doc]')) { RE_ENVIO = null; RE_EMAIL = null; }
   const e = t.closest('[data-rr-envio]'), o = t.closest('[data-rr-opcoes]');
   if (e) { ev.preventDefault(); reRedmineClique(e.dataset.rrEnvio); }
   else if (o) { ev.preventDefault(); reRedmineOpcoes(o.dataset.rrOpcoes); }
@@ -1468,6 +1545,7 @@ document.addEventListener('click', ev => {
   if (t.closest && t.closest('#btnRelEmpresas')) return reGerar();
   if (t.closest && t.closest('[data-re-baixar]') && reUltimo) { if (reUltimo.baixar) { reUltimo.baixar(); return; } return reBaixarPdf(t.closest('[data-re-baixar]')); }
   if (t.closest && t.closest('[data-re-redmine]') && reUltimo) return reRedmineEnviar(t.closest('[data-re-redmine]'));
+  if (t.closest && t.closest('[data-re-email]') && reUltimo) return reEmailAbrir(reUltimo);
   if (t.closest && t.closest('[data-re-imprimir]')) { const f = document.querySelector('#reDlgPrevia iframe'); return f && f.contentWindow && f.contentWindow.print(); }
   if (t.closest && t.closest('#reDlgPrevia [data-re-fechar]')) return document.getElementById('reDlgPrevia')?.close();
 });

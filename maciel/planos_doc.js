@@ -982,13 +982,21 @@ function plBaixarDoc(pl) {
 
 let PLDC_GERANDO=false;
 document.addEventListener('click',async ev=>{
-  const b=ev.target.closest&&ev.target.closest('[data-pl-doc]');
+  const b=ev.target.closest&&ev.target.closest('[data-pl-doc], [data-pl-email]');
   document.querySelectorAll('.pl-doc-menu[open]').forEach(m=>{if(b||!m.contains(ev.target))m.open=false;});
   if(!b||PLDC_GERANDO)return;
   const pl=plPlano(PL.sel);if(!pl)return;
   PLDC_GERANDO=true;b.disabled=true;
-  try{if(b.dataset.plDoc==='cliente')await plBaixarDocCliente(pl);else plBaixarDoc(pl);}
-  catch(e){toast('Não foi possível gerar o documento: '+(e.message||e),true);}
+  const tipo=b.dataset.plDoc||b.dataset.plEmail;
+  const gerar=()=>tipo==='cliente'?plBaixarDocCliente(pl):plBaixarDoc(pl);
+  try{
+    if(b.dataset.plEmail){   // mesmo documento, mas abre a janela de e-mail em vez da visualização
+      if(typeof reEmailIniciar!=='function')throw new Error('Atualize a página (Ctrl+F5) e tente de novo.');
+      reEmailIniciar('planejamento',()=>{});
+    }
+    await gerar();
+  }
+  catch(e){if(typeof reEmailCancelarPendente==='function')reEmailCancelarPendente();toast('Não foi possível gerar o documento: '+(e.message||e),true);}
   finally{PLDC_GERANDO=false;b.disabled=false;}
 });
 document.addEventListener('keydown',ev=>{
