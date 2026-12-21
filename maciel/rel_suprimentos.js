@@ -785,12 +785,11 @@ async function rsGerarItemRemessas(btn, tag) {
   } finally { RS_GERANDO = false; btn.disabled = false; btn.textContent = rot; }
 }
 // Remessas › itens selecionados: as remessas em que cada TAG marcada chegou (quantidades, datas e prazos).
-async function rsHtmlItensRemessas(tags) {
+async function rsHtmlItensRemessas(tags, filtro) {
   const chaves = new Set(tags.map(matChaveTag));
-  if (chaves.size === 1) return rsHtmlItemRemessas(tags[0]);
   const D = await rsDados(null);
   await tplLogosCarregar();
-  const remsAll = D.rems.map(r => ({ ...r, sel: r.itens.filter(i => chaves.has(matChaveTag(i.tag))) })).filter(r => r.sel.length);
+  const remsAll = D.rems.filter(r => rsRemessaPassaFiltro(r,filtro,D.ref)).map(r => ({ ...r, sel: r.itens.filter(i => chaves.has(matChaveTag(i.tag))) })).filter(r => r.sel.length);
   // um registro por TAG selecionada (dados do cadastro + o que veio nas remessas)
   const porTag = new Map();
   tags.forEach(t => {
@@ -813,39 +812,39 @@ async function rsHtmlItensRemessas(tags) {
     card('Itens selecionados', nf(lista.length), semRem.length ? `${nf(semRem.length)} sem nenhuma remessa` : 'todos com remessa', semRem.length ? 'am' : 'vd'),
     card('Remessas envolvidas', nf(remsAll.length), `${nf(nCh)} chegaram · ${nf(nVenc)} vencidas · ${nf(nAch)} a chegar/sem data`, nVenc ? 'vm' : 'az'),
     card('Quantidade nas remessas', nf(totRem), kgRem ? `${rsT(kgRem)} (itens com peso cadastrado)` : 'soma das TAGs selecionadas', 'nd'),
-    card('Planejado × recebido', `${nf(totCh)} de ${nf(totPlan)}`, totPlan ? `${rsPct(Math.min(totCh, totPlan) / totPlan, 0)} recebido` : 'sem planejado', totPlan && totCh >= totPlan ? 'vd' : 'am'),
-    card('Saldo a receber', nf(totFalta), totFalta ? 'falta chegar' : 'nada a receber', totFalta ? 'vm' : 'vd'),
+    card('Planejado × recebido (global)', `${nf(totCh)} de ${nf(totPlan)}`, totPlan ? `${rsPct(Math.min(totCh, totPlan) / totPlan, 0)} recebido` : 'sem planejado', totPlan && totCh >= totPlan ? 'vd' : 'am'),
+    card('Pendente a receber (global)', nf(totFalta), totFalta ? 'falta chegar' : 'nada a receber', totFalta ? 'vm' : 'vd'),
   ].join('');
   const farolSt = { COMPLETO: 'vd', PARCIAL: 'am', 'NÃO CHEGOU': 'vm', 'SEM PLANEJADO': 'nd' };
   const linhasItens = lista.map(o => `<tr><td><b>${esc(o.tag)}</b></td><td>${esc(o.nome || '—')}${o.produto && o.produto !== o.nome ? `<div class="nota">${esc(o.produto)}</div>` : ''}</td><td>${esc(o.etapa || '—')}</td>
     <td class="n">${o.plan == null ? '—' : nf(o.plan)}</td><td class="n">${nf(o.nRem)}</td><td class="n"><b>${nf(o.qRem)}</b></td><td class="n">${o.chegou == null ? '—' : nf(o.chegou)}</td>
     <td class="n ${o.falta ? 'neg' : ''}">${o.falta == null ? '—' : o.falta ? nf(o.falta) : o.exc ? '+' + nf(o.exc) : '0'}</td><td>${o.ultima ? fdA(o.ultima) : '—'}</td><td>${o.st ? rsFr(farolSt[o.st] || 'nd', o.st) : '—'}</td></tr>`);
-  const tabItens = rsTabela(['TAG', 'Material / produto', 'Etapa', 'n:Planejado', 'n:Remessas', 'n:Nas remessas', 'n:Recebido', 'n:Saldo', 'Última chegada', 'Situação'], linhasItens, 'Nenhum item.');
+  const tabItens = rsTabela(['TAG', 'Material / produto', 'Etapa', 'n:Planejado', 'n:Remessas', 'n:Nas remessas', 'n:Recebido (global)', 'n:Pendente (global)', 'Última chegada (recorte)', 'Situação'], linhasItens, 'Nenhum item.');
   const linhasRem = remsAll.map(r => `<tr><td><b>${esc(r.nome)}</b></td><td>${r.prev ? fdA(r.prev) : '—'}</td><td>${r.nf ? fdA(r.nf) : '—'}</td><td>${r.ch ? fdA(r.ch) : '—'}</td><td>${rsFr(r.status, r.rotulo)}</td>
     <td class="n">${nf(r.sel.length)}</td><td class="n"><b>${nf(soma0(r.sel, i => i.qtd))}</b></td><td class="n">${soma0(r.sel, i => i.kg || 0) ? rsT(soma0(r.sel, i => i.kg || 0)) : '—'}</td></tr>`);
   const tabRem = rsTabela(['Remessa', 'Prevista', 'Emissão NF', 'Chegada na obra', 'Situação do prazo', 'n:TAGs selecionadas', 'n:Quantidade', 'n:Peso'], linhasRem, 'Nenhum dos itens selecionados está em alguma remessa.');
   const cabDet = `<tr class="rs-cab"><th>TAG</th><th>Material / produto</th><th>Etapa</th><th class="n">Quantidade</th><th class="n">Peso</th></tr>`;
   const det = remsAll.map(r => `<tr class="grupo"><td colspan="5"><b>${esc(r.nome)}</b> — prevista ${r.prev ? fdA(r.prev) : '—'} · NF ${r.nf ? fdA(r.nf) : '—'} · chegada ${r.ch ? fdA(r.ch) : '—'} · ${rsFr(r.status, r.rotulo)}</td></tr>${cabDet}`
     + r.sel.slice().sort((a, b) => a.tag.localeCompare(b.tag, 'pt', { numeric: true })).map(i => `<tr><td><b>${esc(i.tag)}</b></td><td>${esc(i.material || i.produto)}</td><td>${esc(i.etapa || '—')}</td><td class="n"><b>${nf(i.qtd)}</b></td><td class="n">${i.kg ? rsT(i.kg) : '—'}</td></tr>`).join('')).join('');
-  const corpo = `<div class="cards">${cards}</div>
+  const corpo = `<p class="nota"><b>Filtros aplicados:</b> ${esc(rsItensFiltroTexto(filtro))}. Situação na referência ${fdA(D.ref)}.</p><div class="cards">${cards}</div>
     <h2>1. Itens selecionados</h2>${tabItens}
-    ${semRem.length ? `<p class="nota"><b>Sem remessa:</b> ${semRem.map(o => esc(o.tag)).join(', ')}.</p>` : ''}
+    ${semRem.length ? `<p class="nota"><b>Sem remessa nos filtros selecionados:</b> ${semRem.map(o => esc(o.tag)).join(', ')}.</p>` : ''}
     <h2>2. Remessas destes itens</h2>${tabRem}
     ${remsAll.length ? `<h2>3. Quantidade de cada item em cada remessa</h2><table><tbody>${det}</tbody></table>` : ''}
-    <p class="nota">Só entram as TAGs marcadas na aba Remessas. As datas e o farol são da remessa inteira; as quantidades e o peso são apenas das TAGs selecionadas. <b>Planejado</b> e <b>recebido</b> vêm do cadastro de Materiais (recebido = soma de todas as remessas da TAG); <b>saldo</b> = planejado − recebido (recebido acima do planejado aparece com +). Posição em ${fdA(D.ref)}.</p>`;
+    <p class="nota">Só entram as TAGs marcadas na aba Remessas e as remessas que atendem aos filtros. Quantidades nas remessas, pesos e última chegada respeitam o recorte. Planejado, recebido global e pendente global mostram a posição total do cadastro, independentemente do recorte. As datas e o farol são da remessa inteira; as quantidades e o peso são apenas das TAGs selecionadas. <b>Planejado</b> e <b>recebido</b> vêm do cadastro de Materiais (recebido = soma de todas as remessas da TAG); <b>saldo</b> = planejado − recebido (recebido acima do planejado aparece com +). Posição em ${fdA(D.ref)}.</p>`;
   return tplDocumento({ titulo: 'Relatório de remessas — itens selecionados', subtitulo: `${nf(lista.length)} TAG(s) · ${nf(remsAll.length)} remessa(s) · posição em ${fdA(D.ref)}`,
     meta: 'TAGs selecionadas · remessas · quantidades, datas e prazos', corpo, css: RS_CSS });
 }
-async function rsGerarItensRemessas(btn) {
+async function rsGerarItensRemessas(btn, filtro) {
   const tags = typeof REM_SEL !== 'undefined' ? [...REM_SEL] : [];
   if (!tags.length) return toast('Selecione ao menos um item na tabela de Remessas.', true);
-  if (tags.length === 1) return rsGerarItemRemessas(btn, tags[0]);
+  if (!filtro) return rsItensFiltroAbrir(btn);
   if (RS_GERANDO) return;
   RS_GERANDO = true;
   const rot = btn.textContent;
   btn.disabled = true; btn.textContent = 'Gerando…';
   try {
-    const html = await rsHtmlItensRemessas(tags);
+    const html = await rsHtmlItensRemessas(tags, filtro);
     reAbrirPrevia(html, `Relatorio-Remessas-itens-selecionados-${ref}.html`, `Remessas · ${tags.length} itens selecionados`);
   } catch (e) {
     console.error('Relatório de Remessas dos itens selecionados', e);
@@ -877,3 +876,26 @@ async function rsAbrir(btn) {
   rsFiltroAbrir();
 }
 document.addEventListener('click', e => { const bs = e.target.closest && e.target.closest('[data-rs-itens]'); if (bs) { rsGerarItensRemessas(bs); return; } const b = e.target.closest && e.target.closest('[data-rs-item]'); if (b) { rsGerarItemRemessas(b, b.dataset.rsItem); return; } const geral = e.target.closest && e.target.closest('[data-rel-suprim]'); if (geral) rsAbrir(geral); });
+
+let RS_ITENS_FILTRO = null;
+function rsRemessaSituacao(r, corte) { return r.ch ? 'recebidas' : r.prev && r.prev < corte ? 'atrasadas' : 'pendentes'; }
+function rsRemessaPassaFiltro(r, f, corte) {
+  if (!f) return true;
+  if (!f.situacoes.includes(rsRemessaSituacao(r,corte))) return false;
+  const data = f.base === 'nf' ? r.nf : f.base === 'prev' ? r.prev : f.base === 'ch' ? r.ch : (r.ch || r.prev);
+  if ((f.inicio || f.fim) && !data) return false;
+  return (!f.inicio || data >= f.inicio) && (!f.fim || data <= f.fim);
+}
+function rsItensFiltroTexto(f) {
+  if (!f) return 'Todas as datas e situações';
+  const bases = {movimento:'recebimento (recebidas) / previsão (não recebidas)',nf:'emissão da NF',prev:'previsão de chegada',ch:'recebimento na obra'};
+  return (f.inicio ? fdA(f.inicio) : 'Sem início') + ' até ' + (f.fim ? fdA(f.fim) : 'sem fim') + ' · Data: ' + bases[f.base] + ' · Situações: ' + f.situacoes.join(', ');
+}
+function rsItensFiltroAbrir(btn) {
+  document.getElementById('rsItensFiltro')?.remove();
+  const f = RS_ITENS_FILTRO || {inicio:'',fim:'',base:'movimento',situacoes:['recebidas','pendentes','atrasadas']};
+  const dlg = document.createElement('dialog');dlg.id='rsItensFiltro';dlg.style.cssText='width:min(620px,94vw);max-height:90vh;overflow:auto;border:1px solid var(--linha);border-radius:12px;padding:20px;background:var(--card,#fff);color:var(--fg)';
+  dlg.innerHTML='<form><h2>Remessas dos itens selecionados</h2><p class="nota">Escolha o período e as situações. Sem datas = todo o histórico.</p><div style="display:flex;gap:12px;flex-wrap:wrap"><label>Data inicial<input type="date" name="inicio" value="'+esc(f.inicio)+'"></label><label>Data final<input type="date" name="fim" value="'+esc(f.fim)+'"></label></div><label>Data usada no período<select name="base" style="display:block;width:100%;margin:8px 0">'+[['movimento','Recebimento / previsão de chegada'],['prev','Previsão de chegada'],['nf','Emissão da NF'],['ch','Recebimento na obra']].map(o=>'<option value="'+o[0]+'"'+(f.base===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></label><fieldset><legend>Situações (pode marcar mais de uma)</legend>'+[['recebidas','Recebidas'],['pendentes','Pendentes'],['atrasadas','Atrasadas']].map(o=>'<label style="display:inline-flex;gap:6px;margin:8px"><input type="checkbox" name="situacao" value="'+o[0]+'"'+(f.situacoes.includes(o[0])?' checked':'')+'>'+o[1]+'</label>').join('')+'</fieldset><p class="nota">Recebidas: têm chegada registrada. Pendentes: ainda no prazo ou sem previsão. Atrasadas: não recebidas com previsão anterior à data de referência do relatório. Remessas sem a data escolhida ficam fora quando há período.</p><p data-rs-filtro-erro role="alert"></p><div class="acoes" style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn" data-rs-filtro-cancelar>Cancelar</button><button type="submit" class="btn primario">Visualizar relatório</button></div></form>';
+  document.body.appendChild(dlg);dlg.addEventListener('close',()=>dlg.remove());dlg.querySelector('[data-rs-filtro-cancelar]').onclick=()=>dlg.close();
+  dlg.querySelector('form').onsubmit=ev=>{ev.preventDefault();const form=ev.currentTarget, novo={inicio:form.elements.inicio.value,fim:form.elements.fim.value,base:form.elements.base.value,situacoes:[...form.querySelectorAll('[name="situacao"]:checked')].map(e=>e.value)};const erro=novo.inicio&&novo.fim&&novo.fim<novo.inicio?'A data final não pode ser anterior à inicial.':!novo.situacoes.length?'Marque ao menos uma situação.':'';if(erro){dlg.querySelector('[data-rs-filtro-erro]').textContent=erro;return;}RS_ITENS_FILTRO=novo;dlg.close();rsGerarItensRemessas(btn,novo);};dlg.showModal();
+}

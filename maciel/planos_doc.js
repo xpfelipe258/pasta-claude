@@ -652,6 +652,7 @@ ${pldSecaoEmpresas(pl, c)}
 
 <section><h2>3. Quadro das atividades</h2><div class="rolagem"><table class="tab"><thead><tr><th>Etapa do fluxo</th><th>Atividade</th><th>Empresa(s)</th><th>Período</th><th class="n">Quantidade</th><th class="n">Real / previsto</th><th class="n">Falta</th><th>Término projetado</th><th>Situação</th></tr></thead><tbody>${linhasTab}</tbody></table></div></section>
 
+${typeof plEfetivoDocumento === 'function' ? plEfetivoDocumento(pl) : ''}
 <section><h2>4. Se o plano não for cumprido</h2>
   <div class="fc"><div class="fc-linha fc-wrap">${pldNo('vm fc-principal', 'PLANO NÃO CUMPRIDO', atrasoPlano ? `+${atrasoPlano} d.u. no ritmo atual (termina ${fdA(c.terminaEm)})` : 'atraso das etapas a montante')}${pldSeta('', 'ruim')}
     ${pldNo('vm', '⏱ PRAZO E CONTRATO', 'atraso repassado às etapas seguintes; multa e pressão do cliente nos marcos de cobertura e fechamento')}
@@ -849,9 +850,9 @@ function pldcQuadroHtml(d){
     const etapa=fech[pldcFechamento(x)]||(m.ids.length?pldEtapa(m.fluxo,m.ids[0])?.nome:'');
     const empresas=d.emp?[d.emp]:pldEmpresas(x);
     const fim=Object.prototype.hasOwnProperty.call(x,'terminaMeta')?x.terminaMeta:it.fim;
-    return `<tr><td>${esc(etapa||'—')}</td><td><b>${esc(it.atividade)}</b><small>${esc(cap(it.frente))}</small></td><td>${empresas.map(esc).join(' · ')||'—'}</td><td>${fdA(it.inicio)} a ${fdA(it.fim)}</td><td class="pldc-num">${Number.isFinite(Number(it.qtd))?plFmt(Number(it.qtd),it.unidade):'—'} ${esc(it.unidade||'un')}</td><td>${fim?fdA(fim):'—'}</td></tr>`;
+    return `<tr><td>${esc(etapa||'—')}</td><td><b>${esc(it.atividade)}</b><small>${esc(cap(it.frente))}</small></td><td>${empresas.map(esc).join(' · ')||'—'}</td><td>${fdA(it.inicio)} a ${fdA(it.fim)}</td><td class="pldc-num">${Number.isFinite(Number(it.qtd))?plFmt(Number(it.qtd),it.unidade):'—'} ${esc(it.unidade||'un')}</td><td>${fim?fdA(fim):'—'}</td><td>${it.pessoas == null || it.pessoas === '' ? 'Não informado' : nf(Number(it.pessoas),0)}</td></tr>`;
   }).join('');
-  return `<section class="pldc-quadro"><h2>Quadro das atividades</h2><div class="pldc-quadro-rolagem"><table><thead><tr><th>Etapa do fluxo</th><th>Atividade</th><th>Empresa(s)</th><th>Período planejado</th><th class="pldc-num">Quantidade</th><th>Término previsto</th></tr></thead><tbody>${linhas}</tbody></table></div></section>`;
+  return `<section class="pldc-quadro"><h2>Quadro das atividades</h2><div class="pldc-quadro-rolagem"><table><thead><tr><th>Etapa do fluxo</th><th>Atividade</th><th>Empresa(s)</th><th>Período planejado</th><th class="pldc-num">Quantidade</th><th>Término previsto</th><th>Pessoas/dia</th></tr></thead><tbody>${linhas}</tbody></table></div></section>`;
 }
 
 const PLDC_CSS=`<style>

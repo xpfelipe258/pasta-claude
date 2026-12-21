@@ -8,7 +8,7 @@
 // ganBmAtividadesEspecificas, diaUtil, add, contarDiasUteis, trocarGrafico, eixos, cor, nf, fd, fdA, esc, cap, toast, postar.
 // ------------------------------------------------------------------------------------------------
 const PL = { dados: null, carregando: false, sub: 'sug', qual: { tipo: '' }, sug: { preset: 'semana', ini: null, fim: null, grupo: 'atividade', concl: false, sel: null }, sel: null, vista: 'resumo', atv: '', dia: 'original', wiz: null, _atv: null };
-const PL_ABAS = [['resumo', 'Resumo'], ['dia', 'Dia a dia'], ['gantt', 'Gantt'], ['linha', 'Linha do tempo'], ['w5', '5W2H'], ['lib', 'Liberação do fluxo']];
+const PL_ABAS = [['resumo', 'Resumo'], ['dia', 'Dia a dia'], ['gantt', 'Gantt'], ['linha', 'Linha do tempo'], ['w5', '5W2H'], ['efetivo', 'Efetivo'], ['lib', 'Liberação do fluxo']];
 const PL_COR_STATUS = { 'CONCLUÍDO': 'verde', 'NO PRAZO': 'verde', 'ADIANTADO': 'verde', 'NO LIMITE': 'amarelo', 'ATRASADO': 'vermelho', 'A INICIAR': 'pendente' };
 const PL_HEX = { verde: '--verde', amarelo: '--amarelo', vermelho: '--vermelho', pendente: '--fg3' };
 
@@ -846,7 +846,7 @@ function plVistaDoPlano(pl) {
 function plRenderCorpo(pl, c) {
   const box = $('#plCorpo');
   if (!box) return;
-  ({ resumo: plResumo, dia: plDiaADia, gantt: plGantt, linha: plLinha, w5: plW5, lib: plLiberacao })[PL.vista](pl, c, box);
+  ({ resumo: plResumo, dia: plDiaADia, gantt: plGantt, linha: plLinha, w5: plW5, efetivo: plEfetivoVista, lib: plLiberacao })[PL.vista](pl, c, box);
   requestAnimationFrame(syncScrollTopo);
 }
 
@@ -999,7 +999,7 @@ function plW5(pl, c, box) {
     <div class="tabela-rolagem"><table class="pl-tab pl-w5"><thead><tr><th>Atividade</th><th>O quê <span class="nota">(What)</span></th><th>Por quê <span class="nota">(Why)</span></th><th>Onde <span class="nota">(Where)</span></th><th>Quando <span class="nota">(When)</span></th>
       <th>Quem <span class="nota">(Who)</span></th><th>Como <span class="nota">(How)</span></th><th class="n">Quanto <span class="nota">(How much)</span></th><th>Situação</th></tr></thead><tbody>` +
     c.itens.map(x => { const it = x.it; return `<tr><td><b>${esc(it.atividade)}</b></td><td>${esc(it.o_que || '—')}</td><td>${esc(it.por_que || '—')}</td><td>${esc(it.onde || it.frente || '—')}</td>
-      <td>${fdA(it.inicio)} a ${fdA(it.fim)}<div class="nota">${plDias(it.inicio, it.fim).length} dias úteis</div></td><td>${esc(it.quem || it.empresa || '—')}${Array.isArray(it.divisao) && it.divisao.length >= 2 ? it.divisao.map(d => `<div class="nota"><b>${esc(d.empresa)}</b>: ${plFmt(d.qtd, it.unidade)} ${esc(it.unidade)}${d.valor != null ? ' · ' + rs(d.valor) : ''}<br>${fdA(d.inicio || it.inicio)} a ${fdA(d.fim || it.fim)}${d.como ? ' · ' + esc(d.como) : ''}</div>`).join('') : ''}</td><td>${esc(it.como || '—')}</td>
+      <td>${fdA(it.inicio)} a ${fdA(it.fim)}<div class="nota">${plDias(it.inicio, it.fim).length} dias úteis</div></td><td>${esc(it.quem || it.empresa || '—')}<div class="nota">Pessoas/dia: ${it.pessoas == null || it.pessoas === '' ? 'não informado' : nf(Number(it.pessoas),0)}</div>${Array.isArray(it.divisao) && it.divisao.length >= 2 ? it.divisao.map(d => `<div class="nota"><b>${esc(d.empresa)}</b>: ${plFmt(d.qtd, it.unidade)} ${esc(it.unidade)}${d.valor != null ? ' · ' + rs(d.valor) : ''}<br>${fdA(d.inicio || it.inicio)} a ${fdA(d.fim || it.fim)}${d.como ? ' · ' + esc(d.como) : ''}</div>`).join('') : ''}</td><td>${esc(it.como || '—')}</td>
       <td class="n"><b>${plFmt(it.qtd, it.unidade)} ${esc(it.unidade)}</b><div class="nota">${plFmt(it.qtd / plDias(it.inicio, it.fim).length, it.unidade)} ${esc(it.unidade)}/dia útil${it.custo ? ' · ' + rs(it.custo) : ''}</div></td><td>${plFarol(x.status)}</td></tr>`; }).join('') +
     '</tbody></table></div></div>';
 }
@@ -1031,7 +1031,7 @@ function plItemPadrao(a, w) {
     meta_dia: meta * dias >= q - 1e-9 ? null : +(q / dias).toFixed(3),   // em branco = acompanha a meta atual do cronograma
     o_que: `Executar ${a.nome}`,
     por_que: `Cronograma previa ${plFmt(sg.prevPerRef, a.unidade)} ${a.unidade} de ${fd(w.inicio)} até ${fd(minD(w.fim, sg.base))}; realizado no período ${plFmt(sg.realPeriodo, a.unidade)} (desvio ${sg.desvioPer >= 0 ? '+' : ''}${plFmt(sg.desvioPer, a.unidade)}${sg.atraso > 1e-9 ? '; atraso anterior ao período ' + plFmt(sg.atraso, a.unidade) : ''}). Previsto no período todo: ${plFmt(sg.previstoPeriodo, a.unidade)}.`,
-    onde: cap(a.frente), quem, como: '', custo: null, obs: '' };
+    onde: cap(a.frente), quem, como: '', custo: null, obs: '', pessoas: null };
 }
 function plWizRender() {
   const w = PL.wiz;
@@ -1074,7 +1074,7 @@ function plWizRender() {
             <button class="btn-link" data-pl-remover="${k}" title="Tirar do planejamento">remover</button></div>
           <div class="pl-form5">${campo('o_que', '<span><b>What</b> — O quê</span>')}${campo('por_que', '<span><b>Why</b> — Por quê</span>')}${campo('onde', '<span><b>Where</b> — Onde</span>')}
             <div class="pl-quando"><label><span><b>When</b> — Início</span><input type="date" data-pl-i="inicio" data-k="${k}" value="${it.inicio}"></label><label><span>Fim</span><input type="date" data-pl-i="fim" data-k="${k}" value="${it.fim}"></label></div>
-            ${plQuemSelect(it, a, k)}<div data-pl-div-slot="${k}">${plDivisaoHtml(it, it.chave)}</div>${campo('como', '<span><b>How</b> — Como</span>')}
+            ${plQuemSelect(it, a, k)}<label><span>Pessoas necessárias por dia</span><input type="number" min="0" max="10000" step="1" data-pl-i="pessoas" data-k="${k}" value="${it.pessoas ?? ''}" placeholder="Não informado"><small>Equipe total desta atividade, durante suas datas. Em branco = efetivo ainda não definido.</small></label><div data-pl-div-slot="${k}">${plDivisaoHtml(it, it.chave)}</div>${campo('como', '<span><b>How</b> — Como</span>')}
             <div class="pl-quanto"><label><span><b>How much</b> — Quantidade (${esc(it.unidade)})</span><input type="number" step="any" min="0" data-pl-i="qtd" data-k="${k}" value="${it.qtd}"></label>
               <label><span>Custo estimado (R$)</span><input type="number" step="any" min="0" data-pl-i="custo" data-k="${k}" value="${it.custo ?? ''}"></label><label><span>Meta/dia (${esc(it.unidade)}) <span class="nota">em branco = meta atual${a?.it?.meta_dia ? ': ' + plFmtTaxa(a.it.meta_dia) : ''}</span></span><input type="number" step="any" min="0" data-pl-i="meta_dia" data-k="${k}" value="${it.meta_dia ?? ''}"></label>${plTaxaSelect(it, a, k)}<label><span>Peso na curva S</span><input type="number" step="any" min="0.1" data-pl-i="peso" data-k="${k}" value="${it.peso ?? 1}"></label></div></div>
           <div class="pl-prev nota" data-pl-prev="${k}">${plPrevTexto(it)}</div></div>`; }).join('') + '</div>';
@@ -1263,6 +1263,7 @@ function plWizValidar(passo) {
   if (passo >= 2 && !w.sel.size) return 'Marque ao menos uma atividade.';
   if (passo >= 3) {
     for (const it of w.sel.values()) {
+      if (it.pessoas !== '' && it.pessoas != null && (!Number.isInteger(Number(it.pessoas)) || Number(it.pessoas) < 0 || Number(it.pessoas) > 10000)) return `${it.atividade}: informe pessoas em número inteiro entre 0 e 10000.`;
       if (!(Number(it.qtd) > 0)) return `${it.atividade}: informe a quantidade (How much).`;
       if (!ehISO(it.inicio) || !ehISO(it.fim) || it.fim < it.inicio) return `${it.atividade}: confira o início e o fim (When).`;
       if (!String(it.empresa || '').trim()) return `${it.atividade}: selecione a empresa que irá executar (Who).`;
@@ -1286,7 +1287,7 @@ async function plWizSalvar(rascunho) {
   if (erro) return plWizMsg(erro, true);
   const status = rascunho ? 'rascunho' : (w.status === 'rascunho' ? 'ativo' : w.status);   // publicar um rascunho o torna ativo
   const plano = { id: w.id || '', nome: w.nome.trim(), inicio: w.inicio, fim: w.fim, responsavel: w.responsavel.trim(), objetivo: w.objetivo.trim(), status, empresas: plWizEmps().slice(),
-    itens: [...w.sel.values()].map(i => ({ ...i, qtd: Number(i.qtd) || 0, peso: Number(i.peso) > 0 ? Number(i.peso) : 1, custo: i.custo === '' || i.custo == null ? null : Number(i.custo), meta_dia: Number(i.meta_dia) > 0 ? Number(i.meta_dia) : null,
+    itens: [...w.sel.values()].map(i => ({ ...i, pessoas: i.pessoas === '' || i.pessoas == null ? null : Number(i.pessoas), qtd: Number(i.qtd) || 0, peso: Number(i.peso) > 0 ? Number(i.peso) : 1, custo: i.custo === '' || i.custo == null ? null : Number(i.custo), meta_dia: Number(i.meta_dia) > 0 ? Number(i.meta_dia) : null,
       divisao: Array.isArray(i.divisao) && i.divisao.length >= 2 ? i.divisao.map(d => ({ empresa: d.empresa, qtd: Number(d.qtd) || 0, valor: d.valor === '' || d.valor == null ? null : Number(d.valor), valor_manual: !!d.valor_manual, como: d.como || '', inicio: d.inicio || i.inicio || '', fim: d.fim || i.fim || '', quando_manual: !!d.quando_manual })) : [] })) };
   try {
     const r = await postar(API + 'planos', { plano });
@@ -1302,8 +1303,8 @@ async function plWizSalvar(rascunho) {
 function plCsv(pl) {
   const c = plCalc(pl), q = v => `"${String(v ?? '').replace(/"/g, '""')}"`, linhas = [];
   linhas.push(['Planejamento', pl.nome, 'Período', `${fdA(pl.inicio)} a ${fdA(pl.fim)}`, 'Referência', fdA(c.baseRef)].map(q).join(';'));
-  linhas.push(['Atividade', 'Frente', 'O quê', 'Por quê', 'Onde', 'Início', 'Fim', 'Quem', 'Como', 'Un', 'Qtd plano', 'Realizado', 'Falta', 'Custo (R$)', 'Situação'].map(q).join(';'));
-  c.itens.forEach(x => { const it = x.it; linhas.push([it.atividade, it.frente, it.o_que, it.por_que, it.onde, fdA(it.inicio), fdA(it.fim), it.quem, it.como, it.unidade, nf(it.qtd, 2), nf(x.realAc, 2), nf(x.falta, 2), it.custo ?? '', x.status].map(q).join(';')); });
+  linhas.push(['Atividade', 'Frente', 'O quê', 'Por quê', 'Onde', 'Início', 'Fim', 'Quem', 'Como', 'Un', 'Qtd plano', 'Realizado', 'Falta', 'Custo (R$)', 'Situação', 'Pessoas/dia'].map(q).join(';'));
+  c.itens.forEach(x => { const it = x.it; linhas.push([it.atividade, it.frente, it.o_que, it.por_que, it.onde, fdA(it.inicio), fdA(it.fim), it.quem, it.como, it.unidade, nf(it.qtd, 2), nf(x.realAc, 2), nf(x.falta, 2), it.custo ?? '', x.status, it.pessoas ?? ''].map(q).join(';')); });
   linhas.push('');
   linhas.push(['Divisão por dia útil', ...c.diasPlano.map(fdA)].map(q).join(';'));
   c.itens.forEach(x => {
@@ -2015,3 +2016,40 @@ document.addEventListener('click', ev => {
   if (ver) { const id = ver.dataset.plVer; plMarcarVisto([id]); PL.sub = 'planos'; PL.sel = id; mudarAba('plan'); }
   else if (vis) { plMarcarVisto(plNovosDaEmpresa().map(p => p.id)); if (typeof renderTarefas === 'function') renderTarefas(); }
 });
+
+// Efetivo necessário: soma de alocações simultâneas, sem inventar equipe para itens antigos.
+function plEfetivoNumero(v) { return v === '' || v == null || !Number.isInteger(Number(v)) || Number(v) < 0 ? null : Number(v); }
+function plEfetivoDados(pl, ini, fim) {
+  if (!ehISO(ini) || !ehISO(fim) || fim < ini || (Date.parse(fim) - Date.parse(ini)) / 86400000 > 3660) throw new Error('Escolha um período válido de até 10 anos.');
+  const itens = (pl.itens || []).filter(it => it.inicio <= fim && it.fim >= ini);
+  const dias = plDias(ini, fim).filter(d => diaUtil(d)).map(data => {
+    const ativos = itens.filter(it => it.inicio <= data && it.fim >= data);
+    return { data, pessoas: ativos.reduce((s,it) => s + (plEfetivoNumero(it.pessoas) || 0), 0), pendentes: ativos.filter(it => plEfetivoNumero(it.pessoas) == null).length, atividades: ativos.length };
+  });
+  return { itens, dias, pico: Math.max(0, ...dias.map(d => d.pessoas)), pessoasDias: dias.reduce((s,d) => s + d.pessoas, 0), semEquipe: itens.filter(it => plEfetivoNumero(it.pessoas) == null).length };
+}
+function plEfetivoHtml(pl, ini, fim, semanal) {
+  const e = plEfetivoDados(pl, ini, fim), grupos = [];
+  if (semanal) {
+    const mapa = new Map();
+    e.dias.forEach(d => { const k = plSegunda(d.data); let g = mapa.get(k); if (!g) { g = {data:d.data, fim:d.data, pessoas:0, pendentes:0, atividades:0}; mapa.set(k,g); } g.fim=d.data; g.pessoas=Math.max(g.pessoas,d.pessoas); g.pendentes=Math.max(g.pendentes,d.pendentes); g.atividades=Math.max(g.atividades,d.atividades); });
+    grupos.push(...mapa.values());
+  } else grupos.push(...e.dias);
+  return '<section class="bloco"><h2>Efetivo necessário por período</h2><p><b>Pico diário: ' + nf(e.pico,0) + ' pessoas</b> · ' + nf(e.pessoasDias,0) + ' pessoas-dia · ' + nf(e.semEquipe,0) + ' atividade(s) sem equipe informada.</p>' +
+    '<p class="nota">' + fdA(ini) + ' a ' + fdA(fim) + '. Soma das equipes das atividades simultâneas deste plano, de segunda a sexta, conforme os dias úteis do planejamento. Não representa pessoas únicas: ajuste as alocações se uma equipe for compartilhada. Campos em branco ficam como pendentes; os totais são parciais enquanto houver pendências. A semana mostra o maior total diário, sem somar pessoas de dias diferentes.</p>' +
+    '<div class="tabela-rolagem"><table class="pl-tab"><thead><tr><th>Período</th><th>Pessoas/dia' + (semanal ? ' (pico)' : '') + '</th><th>Atividades simultâneas' + (semanal ? ' (máximo)' : '') + '</th><th>Sem equipe' + (semanal ? ' (máximo)' : '') + '</th></tr></thead><tbody>' +
+    grupos.map(d => '<tr><td>' + fdA(d.data) + (d.fim ? ' a ' + fdA(d.fim) : '') + '</td><td><b>' + nf(d.pessoas,0) + '</b></td><td>' + nf(d.atividades,0) + '</td><td>' + (d.pendentes ? nf(d.pendentes,0) + ' pendente(s)' : '—') + '</td></tr>').join('') + '</tbody></table></div>' +
+    '<h3>Alocação por atividade</h3><div class="tabela-rolagem"><table class="pl-tab"><thead><tr><th>Atividade / local</th><th>Empresa</th><th>Início</th><th>Fim</th><th>Pessoas/dia</th></tr></thead><tbody>' +
+    e.itens.map(it => '<tr><td><b>' + esc(it.atividade) + '</b><div class="nota">' + esc(it.frente || it.onde || '') + '</div></td><td>' + esc(it.empresa || it.quem || '—') + '</td><td>' + fdA(it.inicio) + '</td><td>' + fdA(it.fim) + '</td><td>' + (plEfetivoNumero(it.pessoas) == null ? 'Não informado' : nf(Number(it.pessoas),0)) + '</td></tr>').join('') + '</tbody></table></div></section>';
+}
+function plEfetivoDocumento(pl) {
+  try { return plEfetivoHtml(pl, pl.inicio, pl.fim, true); }
+  catch(e) { return '<p class="nota">Efetivo: '+esc(e.message)+'</p>'; }
+}
+function plEfetivoVista(pl, c, box) {
+  if (PL.efetivoPlano !== pl.id) { PL.efetivoPlano = pl.id; PL.efetivoFiltro = {inicio:pl.inicio,fim:pl.fim,semanal:true}; }
+  const f = PL.efetivoFiltro;
+  let html; try { html = plEfetivoHtml(pl,f.inicio,f.fim,f.semanal); } catch(e) { html='<p class="aviso">'+esc(e.message)+'</p>'; }
+  box.innerHTML = '<div class="bloco"><div class="barra-acoes"><label>De <input type="date" data-pl-ef-inicio value="' + esc(f.inicio) + '"></label><label>Até <input type="date" data-pl-ef-fim value="' + esc(f.fim) + '"></label><label>Agrupar <select data-pl-ef-grupo><option value="semana"' + (f.semanal?' selected':'') + '>Semana (pico diário)</option><option value="dia"' + (!f.semanal?' selected':'') + '>Dia</option></select></label><button class="btn" data-pl-ef-aplicar>Aplicar período</button><button class="btn" data-pl-editar>Editar equipes</button></div></div>' + html;
+  box.querySelector('[data-pl-ef-aplicar]').onclick = () => { PL.efetivoFiltro = {inicio:box.querySelector('[data-pl-ef-inicio]').value,fim:box.querySelector('[data-pl-ef-fim]').value,semanal:box.querySelector('[data-pl-ef-grupo]').value==='semana'}; plEfetivoVista(pl,c,box); };
+}

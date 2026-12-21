@@ -5039,6 +5039,16 @@ function plano_propagar_empresas()
     }
 }
 
+function plano_pessoas($v)
+{
+    if ($v === null || $v === '') return null;
+    $n = numero($v);
+    if ($n === null || !is_finite((float)$n) || $n < 0 || $n > 10000 || floor($n) != $n) {
+        throw new ErroValidacao('Pessoas por atividade: informe um número inteiro entre 0 e 10000, ou deixe em branco.');
+    }
+    return (int)$n;
+}
+
 function acao_planos(array $corpo, array $usuario)
 {
     $doc = planos_ler();
@@ -5125,6 +5135,7 @@ function acao_planos(array $corpo, array $usuario)
         $itens[] = [
             'chave' => $chave, 'atividade' => plano_texto($it['atividade'] ?? $chave, 200), 'frente' => plano_texto($it['frente'] ?? '', 150),
             'empresa' => plano_texto($it['empresa'] ?? '', 150), 'unidade' => plano_texto($it['unidade'] ?? '', 12),
+            'pessoas' => plano_pessoas($it['pessoas'] ?? null),
             'qtd_contrato' => numero($it['qtd_contrato'] ?? null), 'qtd' => $qtd, 'peso' => ($peso !== null && $peso > 0) ? $peso : 1,
             'inicio' => $iIni, 'fim' => $iFim,
             'o_que' => plano_texto($it['o_que'] ?? ''), 'por_que' => plano_texto($it['por_que'] ?? ''), 'onde' => plano_texto($it['onde'] ?? ''),
