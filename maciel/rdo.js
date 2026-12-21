@@ -488,6 +488,27 @@ function rdoInspecoesHtml(r) {
     ${r.fotos.length ? '<p class="nota">As fotos das inspeções estão no Registro fotográfico, com o código de cada uma.</p>' : ''}`;
 }
 
+/** Checklist de montagem (Qualidade › Checklist) executado no dia: onde, o que e por quem (RDO da gestão e do cliente). */
+async function rdoChecklistDia(dia) {
+  try {
+    const r = await fetch(`checklist.php?rdo=1&dia=${encodeURIComponent(dia)}`, { cache: 'no-store' });
+    const j = await r.json().catch(() => null);
+    if (!r.ok || !j) return { lista: [], erro: j?.erro || 'não foi possível ler o checklist do dia' };
+    return { lista: j.lista || [] };
+  } catch (e) { return { lista: [], erro: 'não foi possível ler o checklist do dia' }; }
+}
+function rdoChecklistHtml(r) {
+  const tit = '<h2>Checklist montagem</h2>';
+  if (r.erro) return tit + `<p class="rdo-sem">Checklist não consultado: ${esc(r.erro)}.</p>`;
+  if (!r.lista.length) return tit + '<p class="rdo-sem">Nenhuma execução de checklist de montagem registrada neste dia.</p>';
+  const sit = s => s === 'liberado' ? '<span class="farol f-verde">LIBERADO</span>' : s === 'andamento' ? '<span class="farol f-amarelo">EM ANDAMENTO</span>' : '<span class="farol f-vermelho">NÃO INICIADO</span>';
+  const linhas = r.lista.map(x => `<tr><td><b>${esc(x.local_nome)}</b><br><small>${esc(x.mapa)}${x.grupo_desc ? ' · ' + esc(x.grupo + ' ' + x.grupo_desc) : ''}</small></td>
+    <td>${x.itens.map(i => `<b>${esc(i.item)}</b> — ${esc(i.evento)}`).join('<br>')}</td>
+    <td>${esc(x.executor || '—')}${x.resposta_empresa ? `<br><small>resposta da ${esc(x.resposta_empresa)}</small>` : ''}</td><td>${sit(x.situacao)}</td><td>${esc(x.observacao || '—')}</td></tr>`).join('');
+  return tit + `<table><thead><tr><th>Onde (local)</th><th>O que foi executado no dia</th><th>Executado por</th><th>Situação do local</th><th>Observação</th></tr></thead><tbody>${linhas}</tbody></table>
+    <p class="nota">Fixação, torque e pintura registrados em Qualidade › Checklist, pelas datas reais de cada item. A rua é liberada quando os três itens estão OK nos quatro limites.</p>`;
+}
+
 /** Solicitações de material/fixadores ENVIADAS ao Redmine no dia (só para o RDO da gestão). */
 async function rdoSolicitacoesEnviadas(dia) {
   try {
@@ -565,7 +586,7 @@ async function rdoHtml(dia, modo) {
 
   // 4. fotos (embutidas)
   const uris = await Promise.all(fotos.map(f => rdoFotoDataUri(f.linha).catch(() => '')));
-  const insp = await rdoInspecoesDia(dia), nFotos = fotos.length + insp.fotos.length;
+  const chk = await rdoChecklistDia(dia), insp = await rdoInspecoesDia(dia), nFotos = fotos.length + insp.fotos.length;
   const tFotos = fotos.map((f, i) => `<figure><div class="rdo-quadro">${uris[i] ? `<img src="${uris[i]}" alt="Foto ${i + 1}">` : '<div class="rdo-sem" style="padding:30px">foto indisponível</div>'}</div><figcaption><b>Foto ${i + 1} de ${nFotos}</b><span>${f.legenda ? esc(f.legenda) : '<i class="rdo-sem">sem comentário</i>'}</span></figcaption></figure>`).join('')
     + insp.fotos.map((f, k) => `<figure><div class="rdo-quadro">${f.uri ? `<img src="${f.uri}" alt="Foto ${fotos.length + k + 1}">` : '<div class="rdo-sem" style="padding:30px">foto indisponível</div>'}</div><figcaption><b>Foto ${fotos.length + k + 1} de ${nFotos}</b><span>Inspeção de frentes ${esc(f.codigo)}${f.legenda || f.desc ? ' · ' + esc(f.legenda || f.desc) : ''}</span></figcaption></figure>`).join('');
 
@@ -604,6 +625,7 @@ async function rdoHtml(dia, modo) {
     <p class="nota">Equipamento de cobrança MENSAL conta sempre como em uso; só os de cobrança diária ou por hora aparecem como parados. A perfiladeira conta como em uso quando a perfilagem de telhas teve avanço no dia e como parada quando não teve.${gestao ? ' A locação mensal não é rateada por dia: só entram os usos e abastecimentos lançados no dia.' : ''}</p>
     <h2>Chegada de material</h2>
     ${rem.length ? `<p>Remessa(s) que chegaram na obra neste dia: <b>${rem.map(esc).join('</b>, <b>')}</b>.</p>` : '<p class="rdo-sem">Nenhuma remessa chegou na obra neste dia.</p>'}
+    ${rdoChecklistHtml(chk)}
     ${rdoInspecoesHtml(insp)}
     ${gestao ? rdoSolicitacoesHtml(sols) : ''}
     ${gestao ? `<h2>Impactos em aberto</h2>

@@ -26,6 +26,27 @@ function qc_records(array $rows){return array_map(static function($r){$d=json_de
 function qc_data(array $u){qc_access($u);qc_schema();$recs=qc_consolidar_ruas(qc_records(qc_rows()));$novas=qc_nc_sincronizar($u,$recs);
 return ['ok'=>true,'obra_id'=>obra_atual_id(),'editar'=>!usuario_so_leitura($u,'qualidade'),'validar'=>usuario_admin_da_obra($u),'catalogo'=>qc_catalogo(),'fontes'=>qc_fontes(),'registros'=>qc_nc_anexar($recs),'ncs_abertas'=>$novas,'hoje'=>qc_hoje(),'empresa'=>usuario_empresa_restrita($u),'empresas_exec'=>qc_empresas($u)];}
 
+function qc_local_titulo($l,array $cat){
+ if(strpos($l,'V-')===0)return 'Eixo '.substr($l,2).' · trecho A–F';
+ if(strpos($l,'H-')===0){$p=explode('-',$l);return 'Eixo '.$p[1].' · entre eixos '.$p[2].'–'.$p[3];}
+ if(strpos($l,'AF-')===0){$p=explode('-',$l);return 'Rua '.$p[1].'–'.$p[2].' (faixa A–F)';}
+ foreach($cat as$a)if('LOCAL-'.$a['item']===$l)return $a['item_desc'];return $l;
+}
+/** Execução do checklist num dia (RDO › Checklist montagem): onde, o quê e por quem. Só leitura, sem abrir NC. */
+function qc_rdo_dia(array $u,string $dia){
+ $emp=usuario_empresa_restrita($u);if($emp!==''&&!qc_cmm($emp))return ['ok'=>true,'lista'=>[]];
+ qc_schema();$cat=qc_catalogo();$hoje=qc_hoje();$nomes=['fixacao'=>'Fixação','torque'=>'Torque','pintura'=>'Pintura'];$grupos=[];foreach($cat as$a)$grupos[$a['item']]=$a['item_desc'];
+ $mapa=['vertical'=>'Eixos verticais','horizontal'=>'Eixos horizontais','ruas'=>'Ruas'];$out=[];
+ foreach(qc_consolidar_ruas(qc_records(qc_rows())) as$r){
+  $itens=[];
+  if(!empty($r['auto_limites'])){if(($r['fim']??'')===$dia)$itens[]=['item'=>'Fixação, torque e pintura','evento'=>'Rua liberada (3 itens OK nos 4 limites)'];}
+  else foreach($r['itens']??[] as$t){$c=$t['inicio']??'';$d=$t['fim']??'';if($c==='')continue;$fim=$d!==''?$d:($t['situacao']==='andamento'?$hoje:$c);if($dia<$c||$dia>$fim)continue;
+   $ev=$c===$dia&&$d===$dia?'Executado e concluído no dia':($d===$dia?'Concluído no dia':($c===$dia?'Iniciado no dia':'Em execução'));$itens[]=['item'=>$nomes[$t['id']]??$t['id'],'evento'=>$ev];}
+  if(!$itens)continue;
+  $out[]=['grupo'=>$r['grupo'],'grupo_desc'=>$grupos[$r['grupo']]??'','mapa'=>$mapa[$r['mapa']??'']??'','local'=>$r['local'],'local_nome'=>qc_local_titulo($r['local'],$cat),'executor'=>$r['executor']??'','itens'=>$itens,'situacao'=>$r['situacao']??'','observacao'=>empty($r['auto_limites'])?($r['observacao']??''):'','resposta_empresa'=>$r['resposta_empresa']??''];
+ }
+ usort($out,fn($a,$b)=>strcmp($a['mapa'].$a['local'],$b['mapa'].$b['local']));return ['ok'=>true,'lista'=>$out];
+}
 function qc_text($v,$max){if(!is_string($v))throw new InvalidArgumentException('Texto inválido.');$v=trim($v);if(mb_strlen($v)>$max)throw new InvalidArgumentException('Texto excede o limite.');return $v;}
 function qc_date($v,$required=false){$v=qc_text($v,10);if($v===''){if($required)throw new InvalidArgumentException('Informe as datas planejadas.');return '';}$p=explode('-',$v);if(!preg_match('/^\d{4}-\d{2}-\d{2}$/D',$v)||!checkdate((int)$p[1],(int)$p[2],(int)$p[0]))throw new InvalidArgumentException('Data inválida.');return $v;}
 function qc_status(array $itens){$s=array_column($itens,'situacao');return count(array_filter($s,fn($x)=>$x==='ok'))===3?'liberado':(count(array_filter($s,fn($x)=>$x!=='pendente'))?'andamento':'pendente');}
@@ -69,6 +90,7 @@ function qc_save(array $in,array $u){
   $rows=qc_rows();$old=null;foreach($rows as$r)if($r['grupo']===($in['grupo']??'')&&$r['local']===($in['local']??''))$old=$r;
   if((int)($in['versao']??-1)!==(int)($old['versao']??0))throw new UnexpectedValueException('Este local foi atualizado por outra pessoa. Recarregue antes de salvar.');
   if($old&&!empty(json_decode($old['documento'],true)['auto_limites']))throw new InvalidArgumentException('Esta rua é consolidada automaticamente pelos quatro limites. Registre a execução nos mapas horizontal e vertical.');
+  if(empty($in['codigos'])){$pv0=$old?json_decode($old['documento'],true):null;$in['codigos']=!empty($pv0['codigos'])?$pv0['codigos']:array_column(array_filter(qc_catalogo(),fn($a)=>$a['item']===($in['grupo']??'')),'codigo');}
   $emp=usuario_empresa_restrita($u);
   if($emp!==''&&$old){$pv=json_decode($old['documento'],true);if(!empty($pv['inicio_previsto'])){
    // resposta da empresa (CMM): o planejado e o escopo são da gestão; valem os já gravados
