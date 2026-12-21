@@ -16,10 +16,15 @@ function qc_catalogo(){
 function qc_fontes(){
  $out=[];foreach(q('SELECT id,nome FROM empresas')->fetchAll() as $emp){if(!qc_cmm($emp['nome']))continue;foreach(q('SELECT col,nome,frente FROM servicos WHERE empresa_id=? ORDER BY ordem,id',[$emp['id']])->fetchAll() as $s){$v=(float)q('SELECT COALESCE(SUM(valor_num),0) FROM producao WHERE empresa_id=? AND col=?',[$emp['id'],$s['col']])->fetchColumn();$out[]=['key'=>$emp['id'].':'.$s['col'],'nome'=>$s['nome'],'frente'=>$s['frente'],'total'=>$v,'unidade'=>''];}}return $out;
 }
+function qc_empresas(array $u=[]){ // empresas com catálogo de atividades (BM) na obra, sem as inativas; usuário de empresa vê só a dele
+ $emp=$u?usuario_empresa_restrita($u):'';if($emp!=='')return [$emp];
+ $in=json_decode((string)sistema_ler('empresas_inativas',''),true);$in=is_array($in)?array_map('qc_norm',$in):(sistema_ler('dados_legados','0')==='1'?['EJ']:[]);
+ $out=[];foreach(q('SELECT DISTINCT empresa FROM bm_atividades ORDER BY empresa')->fetchAll() as $r){$n=trim((string)$r['empresa']);if($n===''||in_array(qc_norm($n),$in,true))continue;$out[]=$n;}return $out;
+}
 function qc_rows(){return q_global('SELECT * FROM qualidade_checklist_locais WHERE obra_id=? ORDER BY local,grupo',[obra_atual_id()])->fetchAll();}
 function qc_records(array $rows){return array_map(static function($r){$d=json_decode($r['documento'],true,512,JSON_THROW_ON_ERROR);$d['versao']=(int)$r['versao'];return $d;},$rows);}
 function qc_data(array $u){qc_access($u);qc_schema();$recs=qc_consolidar_ruas(qc_records(qc_rows()));$novas=qc_nc_sincronizar($u,$recs);
-return ['ok'=>true,'obra_id'=>obra_atual_id(),'editar'=>!usuario_so_leitura($u,'qualidade'),'validar'=>usuario_admin_da_obra($u),'catalogo'=>qc_catalogo(),'fontes'=>qc_fontes(),'registros'=>qc_nc_anexar($recs),'ncs_abertas'=>$novas,'hoje'=>qc_hoje(),'empresa'=>usuario_empresa_restrita($u)];}
+return ['ok'=>true,'obra_id'=>obra_atual_id(),'editar'=>!usuario_so_leitura($u,'qualidade'),'validar'=>usuario_admin_da_obra($u),'catalogo'=>qc_catalogo(),'fontes'=>qc_fontes(),'registros'=>qc_nc_anexar($recs),'ncs_abertas'=>$novas,'hoje'=>qc_hoje(),'empresa'=>usuario_empresa_restrita($u),'empresas_exec'=>qc_empresas($u)];}
 
 function qc_text($v,$max){if(!is_string($v))throw new InvalidArgumentException('Texto inválido.');$v=trim($v);if(mb_strlen($v)>$max)throw new InvalidArgumentException('Texto excede o limite.');return $v;}
 function qc_date($v,$required=false){$v=qc_text($v,10);if($v===''){if($required)throw new InvalidArgumentException('Informe as datas planejadas.');return '';}$p=explode('-',$v);if(!preg_match('/^\d{4}-\d{2}-\d{2}$/D',$v)||!checkdate((int)$p[1],(int)$p[2],(int)$p[0]))throw new InvalidArgumentException('Data inválida.');return $v;}
@@ -33,12 +38,14 @@ function qc_validate(array $in,array $cat,string $today){
  if(!$vertical&&!$horizontal&&!$rua)throw new InvalidArgumentException('Local inválido: escolha um eixo vertical 1–20, trecho horizontal A/F ou rua entre eixos consecutivos.');
  $map=$vertical?'vertical':($horizontal?'horizontal':'ruas');
  }elseif($l!=='LOCAL-'.$group)throw new InvalidArgumentException('O local não corresponde ao grupo.');
- $who=qc_text($in['executor']??'',160);if($who==='')throw new InvalidArgumentException('Informe quem está executando.');
+ $ee=qc_text($in['executor_empresa']??'',80);$en=qc_text($in['executor_nome']??'',120);
+ if($ee===''&&$en===''){$who=qc_text($in['executor']??'',160);}else{$who=trim($en.($en!==''&&$ee!==''?' · ':'').$ee);}
+ if($who==='')throw new InvalidArgumentException('Informe a empresa e/ou o colaborador que está executando.');
  $pi=qc_date($in['inicio_previsto']??'',true);$pf=qc_date($in['fim_previsto']??'',true);$ri=qc_date($in['inicio']??'');$rf=qc_date($in['fim']??'');if($pf<$pi)throw new InvalidArgumentException('Término planejado anterior ao início.');
  $tasks=$in['itens']??null;if(!is_array($tasks)||count($tasks)!==3)throw new InvalidArgumentException('Informe exatamente fixação, torque e pintura.');$out=[];
  foreach(['fixacao','torque','pintura']as$id){$matches=array_values(array_filter($tasks,fn($t)=>is_array($t)&&($t['id']??'')===$id));if(count($matches)!==1)throw new InvalidArgumentException('Item ausente ou repetido.');$t=$matches[0];$s=$t['situacao']??'';if(!in_array($s,['pendente','andamento','ok'],true))throw new InvalidArgumentException('Situação inválida.');
   $a=qc_date($t['inicio_previsto']??$pi,true);$b=qc_date($t['fim_previsto']??$pf,true);$c=qc_date($t['inicio']??'');$d=qc_date($t['fim']??'');
-  if($a<$pi||$b>$pf||$b<$a)throw new InvalidArgumentException('As datas planejadas dos itens devem estar dentro do período do local.');
+  if($b<$a)throw new InvalidArgumentException('O término previsto de '.$id.' não pode ser antes do início previsto.');
   if($s==='pendente'&&($c!==''||$d!==''))throw new InvalidArgumentException('Item não iniciado não pode ter datas reais.');
   if($s!=='pendente'&&$c==='')throw new InvalidArgumentException('Informe o início real de '.$id.'.');
   if($s==='ok'&&($d===''||$d<$c))throw new InvalidArgumentException('Informe um término válido para '.$id.' OK.');
@@ -47,13 +54,15 @@ function qc_validate(array $in,array $cat,string $today){
   if($c!==''&&($ri===''||$c<$ri))throw new InvalidArgumentException('O início do item não pode anteceder o início real do local.');
   $out[]=['id'=>$id,'situacao'=>$s,'inicio_previsto'=>$a,'fim_previsto'=>$b,'inicio'=>$c,'fim'=>$d];
  }
+ // o período planejado do local passa a cobrir os itens (item previsto fora do período alarga o local, em vez de recusar)
+ foreach($out as$t){if($t['inicio_previsto']<$pi)$pi=$t['inicio_previsto'];if($t['fim_previsto']>$pf)$pf=$t['fim_previsto'];}
  $status=qc_status($out);if($status==='pendente'&&($ri!==''||$rf!==''))throw new InvalidArgumentException('Sem item iniciado, deixe as datas reais do local em branco.');
  if($status!=='pendente'&&$ri==='')throw new InvalidArgumentException('Informe a data de início da execução no local.');
  if($status==='liberado'){if($rf===''||$rf<$ri)throw new InvalidArgumentException('Informe a data de conclusão do local ao finalizar os três itens.');foreach($out as$t)if($t['fim']>$rf)throw new InvalidArgumentException('A conclusão do local não pode anteceder a conclusão de seus itens.');}
  elseif($rf!=='')throw new InvalidArgumentException('O local só recebe data de conclusão quando os três itens estão OK.');
  if(($ri!==''&&$ri>$today)||($rf!==''&&$rf>$today))throw new InvalidArgumentException('Datas reais não podem estar no futuro.');
  $scope=$in['codigos']??[];if(!is_array($scope)||!count($scope))throw new InvalidArgumentException('Vincule ao menos uma atividade do catálogo CMM.');foreach($scope as$c)if(!is_string($c)||!in_array($c,$codes,true))throw new InvalidArgumentException('Atividade fora do grupo/escopo CMM.');$scope=array_values(array_unique($scope));sort($scope);
- return ['grupo'=>$group,'local'=>$l,'mapa'=>$map,'executor'=>$who,'inicio_previsto'=>$pi,'fim_previsto'=>$pf,'inicio'=>$ri,'fim'=>$rf,'itens'=>$out,'situacao'=>$status,'codigos'=>$scope,'observacao'=>qc_text($in['observacao']??'',2000),'evidencia'=>qc_text($in['evidencia']??'',240)];
+ return ['grupo'=>$group,'local'=>$l,'mapa'=>$map,'executor'=>$who,'executor_empresa'=>$ee,'executor_nome'=>$en,'inicio_previsto'=>$pi,'fim_previsto'=>$pf,'inicio'=>$ri,'fim'=>$rf,'itens'=>$out,'situacao'=>$status,'codigos'=>$scope,'observacao'=>qc_text($in['observacao']??'',2000),'evidencia'=>qc_text($in['evidencia']??'',240)];
 }
 function qc_save(array $in,array $u){
  qc_access($u);qc_schema();$db=bd();$db->beginTransaction();try{
@@ -71,7 +80,7 @@ $now=(new DateTimeImmutable('now',new DateTimeZone('America/Bahia')))->format('Y
   if($prior){$oldScope=$prior['codigos'];sort($oldScope);if($oldScope!==$doc['codigos']&&$doc['situacao']!=='pendente')throw new InvalidArgumentException('Ao mudar as atividades do escopo, reinicie os três itens para nova conferência.');}
   if($prior&&isset($prior['cronograma'])){
    $doc['cronograma']=$prior['cronograma'];$doc['responsavel']=$prior['responsavel']??'CMM';if(isset($prior['equipe']))$doc['equipe']=$prior['equipe'];
-   foreach($rows as$other){if($other['grupo']!==$doc['grupo']||$other['local']===$doc['local'])continue;$o=json_decode($other['documento'],true);if(($o['cronograma']['id']??'')!==$doc['cronograma']['id']||($o['mapa']??'')!==$doc['mapa']||!empty($o['auto_limites']))continue;if($doc['inicio_previsto']<=$o['fim_previsto']&&$doc['fim_previsto']>=$o['inicio_previsto'])throw new InvalidArgumentException('A equipe já está programada no local '.$o['local'].' nesse período. Ajuste as datas para evitar sobreposição.');}
+   foreach($rows as$other){if($other['grupo']!==$doc['grupo']||$other['local']===$doc['local'])continue;$o=json_decode($other['documento'],true);if(($o['cronograma']['id']??'')!==$doc['cronograma']['id']||($o['mapa']??'')!==$doc['mapa']||!empty($o['auto_limites']))continue;$empD=qc_norm($doc['executor_empresa']!==''?$doc['executor_empresa']:($prior['responsavel']??'CMM'));$empO=qc_norm(($o['executor_empresa']??'')!==''?$o['executor_empresa']:($o['responsavel']??'CMM'));if($empD===$empO&&($doc['inicio_previsto']!==($prior['inicio_previsto']??'')||$doc['fim_previsto']!==($prior['fim_previsto']??''))&&$doc['inicio_previsto']<=$o['fim_previsto']&&$doc['fim_previsto']>=$o['inicio_previsto'])throw new InvalidArgumentException('A mesma equipe já está programada no local '.$o['local'].' nesse período. Ajuste as datas para evitar sobreposição.');}
   }
   $doc['por']=$u['nome'];
 if($emp!=='')$doc['resposta_empresa']=$emp;$doc['em']=$now;$doc['historico']=$prior['historico']??[];$h=$doc;unset($h['historico']);$doc['historico'][]=$h;$json=json_encode($doc,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
