@@ -562,10 +562,12 @@ function mudarAba(nome) {
   document.querySelectorAll('main > section').forEach(s => s.hidden = s.id !== 'aba-' + nome);
   const emPeriodo = ABAS_PERIODO.has(nome) || (nome === 'plan' && !$('#aba-metas').hidden);
   const emProducao = ABAS_PRODUCAO.has(nome);
-  $('#barraPeriodo').hidden = !(emPeriodo || emProducao);
+  // a Fase 2 do galpão saiu das linhas (2026-10-31): o filtro Total/Fase 1/Fase 2 não tem mais uso e a faixa só aparece nas abas com período
+  void emProducao; faseFiltro = '';
+  $('#barraPeriodo').hidden = !emPeriodo;
   const pc = $('#perControles');
   if (pc) pc.style.display = emPeriodo ? 'contents' : 'none';
-  $('#faseCaixa').hidden = !emProducao;
+  $('#faseCaixa').hidden = true;
   try { localStorage.setItem('obra198_aba', nome); } catch { }
   renderAba();
 }
