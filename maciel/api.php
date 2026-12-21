@@ -5039,6 +5039,35 @@ function plano_propagar_empresas()
     }
 }
 
+function plano_equipamentos($lista, $inicio, $fim)
+{
+    if ($lista === null) return null;
+    if (!is_array($lista) || count($lista) > 30) throw new ErroValidacao('Equipamentos: informe até 30 recursos por atividade.');
+    $r = []; $vistos = [];
+    foreach ($lista as $e) {
+        if (!is_array($e)) throw new ErroValidacao('Equipamento inválido.');
+        $nome = plano_texto($e['equipamento'] ?? '', 120);
+        $q = numero($e['quantidade'] ?? null);
+        if ($nome === '' || $q === null || !is_finite((float)$q) || $q < 1 || $q > 999 || floor($q) != $q) throw new ErroValidacao('Informe o equipamento e uma quantidade inteira entre 1 e 999.');
+        $chave = mb_strtoupper($nome, 'UTF-8');
+        if (isset($vistos[$chave])) throw new ErroValidacao('Não repita o mesmo equipamento na atividade; ajuste sua quantidade.');
+        $vistos[$chave] = true;
+        $manual = !empty($e['periodo_manual']);
+        $ini = $manual ? plano_data($e['inicio'] ?? '', 'o início do uso do equipamento', true) : $inicio;
+        $fin = $manual ? plano_data($e['fim'] ?? '', 'o fim do uso do equipamento', true) : $fim;
+        if ($ini < $inicio || $fin > $fim || $fin < $ini) throw new ErroValidacao('O período do equipamento precisa ficar dentro das datas da atividade.');
+        $r[] = ['equipamento' => $nome, 'quantidade' => (int)$q, 'inicio' => $ini, 'fim' => $fin, 'periodo_manual' => $manual];
+    }
+    return $r;
+}
+
+function plano_prioridade($v)
+{
+    if ($v === null || $v === '') return 'normal';
+    if (!is_string($v) || !in_array($v, ['baixa', 'normal', 'alta', 'urgente'], true)) throw new ErroValidacao('Prioridade inválida.');
+    return $v;
+}
+
 function plano_pessoas($v)
 {
     if ($v === null || $v === '') return null;
@@ -5135,7 +5164,7 @@ function acao_planos(array $corpo, array $usuario)
         $itens[] = [
             'chave' => $chave, 'atividade' => plano_texto($it['atividade'] ?? $chave, 200), 'frente' => plano_texto($it['frente'] ?? '', 150),
             'empresa' => plano_texto($it['empresa'] ?? '', 150), 'unidade' => plano_texto($it['unidade'] ?? '', 12),
-            'pessoas' => plano_pessoas($it['pessoas'] ?? null),
+            'prioridade' => plano_prioridade($it['prioridade'] ?? null), 'pessoas' => plano_pessoas($it['pessoas'] ?? null), 'equipamentos' => plano_equipamentos($it['equipamentos'] ?? null, $iIni, $iFim),
             'qtd_contrato' => numero($it['qtd_contrato'] ?? null), 'qtd' => $qtd, 'peso' => ($peso !== null && $peso > 0) ? $peso : 1,
             'inicio' => $iIni, 'fim' => $iFim,
             'o_que' => plano_texto($it['o_que'] ?? ''), 'por_que' => plano_texto($it['por_que'] ?? ''), 'onde' => plano_texto($it['onde'] ?? ''),

@@ -196,7 +196,7 @@ const pldFluxoDe = frente => (/^GALPAO/.test(ganNorm(frente)) ? 'galpao' : 'anex
 function pldEtapasDe(x) {
   const it = x.it, fluxo = pldFluxoDe(it.frente);
   // atividade do catálogo ("Instalação de vigas principais · 3.1.3-01"): a frente (marquise, fechamento lateral) entra no texto para achar a etapa certa
-  const serv = ganNorm((fluxo === 'galpao' && x.ativ?.it?._bmAt ? it.frente + ' ' : '') + (x.ativ?.it?.servico || it.atividade));
+  const serv = ganNorm((fluxo === 'galpao' && x.ativ?.it?._bmAt ? it.frente + ' ' : '') + (x.ativ?.it?.servico || it.atividade)).replace(/PRE[-\s]+MONT/g,'PRE MONT');
   const reg = PLD_REGRAS[fluxo].find(([re]) => re.test(serv));
   return { fluxo, ids: reg ? reg[1] : [] };
 }
@@ -603,73 +603,7 @@ function pldGargalo(c) {
   }).join('');
 }
 
-function plDocHtml(pl) {
-  const c = plCalc(pl), st = plStatusPlano(c), hojeTxt = fdA(plBase());
-  const atrasoPlano = c.terminaEm && c.terminaEm > pl.fim ? contarDiasUteis(pl.fim, c.terminaEm) : 0;
-  // agrupa por etapa
-  const porEtapa = (fluxo, id) => c.itens.filter(x => { const m = pldEtapasDe(x); return m.fluxo === fluxo && m.ids[0] === id; })
-    .sort((a, b) => a.it.frente.localeCompare(b.it.frente) || a.it.inicio.localeCompare(b.it.inicio));
-  const semEtapa = c.itens.filter(x => !pldEtapasDe(x).ids.length);
-  const fluxoPlano = pldFluxoDoPlano(c);
-  const secao = fluxo => (fluxoPlano[fluxo] ? `<h2 class="fluxo-titulo">${esc(PLD_FLUXOS[fluxo].nome)}</h2>` +
-    fluxoPlano[fluxo].map((e, i) => pldBlocoEtapa(fluxo, e, i + 1, c, porEtapa(fluxo, e.id))).join('') : '');
-  const tabela = c.itens.map(x => { const m = pldEtapasDe(x), a = pldAtraso(x, c.base); return { x, m, a }; })
-    .sort((p, q) => (p.m.fluxo === q.m.fluxo ? 0 : p.m.fluxo === 'galpao' ? -1 : 1) || ((p.m.ids.length ? PLD_ORDEM[p.m.fluxo].indexOf(p.m.ids[0]) : 99) - (q.m.ids.length ? PLD_ORDEM[q.m.fluxo].indexOf(q.m.ids[0]) : 99)));
-  const linhasTab = tabela.map(({ x, m, a }) => `<tr><td>${m.ids.length ? esc(pldEtapa(m.fluxo, m.ids[0]).nome) : '—'}</td><td><b>${esc(x.it.atividade)}</b><div class="mini">${esc(cap(x.it.frente))}</div></td><td>${pldChipsEmp(x)}</td>
-    <td>${fdA(x.it.inicio)} a ${fdA(x.it.fim)}</td><td class="n">${plFmt(x.it.qtd, x.it.unidade)} ${esc(x.it.unidade)}</td><td class="n">${nf(x.pctReal * 100, 0)}% / ${nf(x.pctPlan * 100, 0)}%</td>
-    <td class="n">${plFmt(x.falta, x.it.unidade)}</td><td>${a.proj ? fdA(a.proj) : '—'}${a.dias ? `<div class="mini ruim-t">+${a.dias} d.u.</div>` : ''}</td><td><span class="sel st-${esc(PL_COR_STATUS[x.status] || 'pendente')}">${esc(x.status)}</span></td></tr>`).join('');
-  const parecer = st === 'ATRASADO' || atrasoPlano
-    ? `O plano está <b>${esc(st.toLowerCase())}</b>: realizado ${nf(c.pctReal, 1)}% contra ${nf(c.pctPlan, 1)}% previsto (desvio ${nf(c.desvio, 1)} p.p.).${c.terminaEm ? ` No ritmo atual o plano termina em ${fdA(c.terminaEm)}${atrasoPlano ? `, ${atrasoPlano} dia(s) útil(eis) depois do fim previsto (${fdA(pl.fim)})` : ''}.` : ' O ritmo atual é baixo demais para projetar o fim.'}`
-    : `O plano está <b>${esc(st.toLowerCase())}</b>: realizado ${nf(c.pctReal, 1)}% contra ${nf(c.pctPlan, 1)}% previsto (desvio ${c.desvio >= 0 ? '+' : ''}${nf(c.desvio, 1)} p.p.).${c.terminaEm ? ` No ritmo atual termina em ${fdA(c.terminaEm)} (fim previsto ${fdA(pl.fim)}).` : ''}`;
-  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Planejamento — ${esc(pl.nome)}</title><style>${PLD_CSS}</style></head><body>
-<div class="topo-acoes"><button onclick="window.print()">Imprimir / salvar em PDF</button></div>
-<header class="capa"><div class="mini">Planejamento da obra · gerado em ${fdA(plBase())} · dados até ${hojeTxt}</div>
-  <h1>${esc(pl.nome)}</h1>
-  <p class="sub">${fdA(pl.inicio)} a ${fdA(pl.fim)} · ${plDias(pl.inicio, pl.fim).length} dias úteis · ${pl.itens.length} atividade(s)${pl.responsavel ? ' · responsável: ' + esc(pl.responsavel) : ''}</p>
-  ${pl.objetivo ? `<p class="obj"><b>Objetivo:</b> ${esc(pl.objetivo)}</p>` : ''}
-  <p class="obj"><b>Empresas executoras:</b> ${pldListaEmpresas(c).map(n => `<span class="emp">${esc(n)}</span> <span class="mini">${c.itens.filter(x => pldEmpresas(x).includes(n)).length} serviço(s)</span>`).join(' ')}</p>
-  ${pldQualidade(pl)}
-  <div class="tiles">
-    <div><span>Planejado até a referência</span><b>${nf(c.pctPlan, 1)}%</b></div>
-    <div><span>Realizado</span><b>${nf(c.pctReal, 1)}%</b></div>
-    <div><span>Desvio</span><b class="${c.desvio < -1 ? 'ruim-t' : ''}">${c.desvio >= 0 ? '+' : ''}${nf(c.desvio, 1)} p.p.</b></div>
-    <div><span>Atividades atrasadas</span><b class="${c.atrasadas ? 'ruim-t' : ''}">${c.atrasadas}/${pl.itens.length}</b></div>
-    <div><span>Término no ritmo atual</span><b>${c.terminaEm ? fdA(c.terminaEm) : c.pctReal >= 100 ? 'concluído' : '—'}</b></div>
-  </div>
-  <p class="parecer">${parecer}</p>${pldBloqueios(c)}${pldGargalo(c)}
-</header>
-
-${pldSecaoEmpresas(pl, c)}
-
-<section><h2>1. Fluxo de execução e situação de cada etapa</h2>
-  <p class="nota">Fluxo montado a partir das <b>${c.itens.length} atividade(s) deste plano</b>, na ordem do fluxo de execução da obra: só entram as etapas que têm atividade no plano. Cada etapa só começa de verdade quando a anterior entrega. A cor mostra a situação da etapa (pior caso entre suas atividades); clique para ir à explicação. Chegada de material, descarregamento e checklist são perguntas de liberação feitas às atividades do plano (sim = prossegue; não = retorna).</p>
-  ${pldFluxoVisual(c)}
-  <div class="legenda"><span class="chip ok"></span>no prazo / concluída <span class="chip alerta"></span>no limite <span class="chip ruim"></span>atrasada <span class="chip pend"></span>a iniciar <span class="chip nd"></span>sem lançamento</div></section>
-
-<section><h2>2. Curva S — planejado × realizado</h2>${pldCurvaSvg(c)}
-  <div class="legenda"><span class="lin plan"></span>planejado <span class="lin real"></span>realizado <span class="lin proj"></span>projeção no ritmo atual</div></section>
-
-<section><h2>3. Quadro das atividades</h2><div class="rolagem"><table class="tab"><thead><tr><th>Etapa do fluxo</th><th>Atividade</th><th>Empresa(s)</th><th>Período</th><th class="n">Quantidade</th><th class="n">Real / previsto</th><th class="n">Falta</th><th>Término projetado</th><th>Situação</th></tr></thead><tbody>${linhasTab}</tbody></table></div></section>
-
-${typeof plEfetivoDocumento === 'function' ? plEfetivoDocumento(pl) : ''}
-<section><h2>4. Se o plano não for cumprido</h2>
-  <div class="fc"><div class="fc-linha fc-wrap">${pldNo('vm fc-principal', 'PLANO NÃO CUMPRIDO', atrasoPlano ? `+${atrasoPlano} d.u. no ritmo atual (termina ${fdA(c.terminaEm)})` : 'atraso das etapas a montante')}${pldSeta('', 'ruim')}
-    ${pldNo('vm', '⏱ PRAZO E CONTRATO', 'atraso repassado às etapas seguintes; multa e pressão do cliente nos marcos de cobertura e fechamento')}
-    ${pldNo('vm', '📄 MEDIÇÃO (BM) E CAIXA', 'sem conclusão e evidência (checklist, apontamento, fotos) não há medição; faturamento adiado')}
-    ${pldNo('vm', '💲 CUSTO', 'equipes, guindastes, andaimes e supervisão mobilizados por mais tempo')}
-    ${pldNo('vm', '✔ QUALIDADE E SEGURANÇA', 'pressa gera retrabalho e trabalho em altura sem planejamento')}
-    ${pldNo('vm', '🌧 CLIMA', 'cobertura aberta por mais tempo: chuva e vento sobre material e interior')}</div>
-    ${pldSetaV('ação')}
-    <div class="fc-linha fc-wrap">${pldNo('am', '↻ RECUPERAR', 'mais recurso e melhor sequência — nunca pular conferências')}${pldSeta()}${pldNo('az', 'PRIORIZAR', 'etapas atrasadas mais a montante do fluxo (gargalo acima)')}</div></div></section>
-
-<h2 class="grande">5. Fluxograma de cada etapa do plano: decisão, impactos e recuperação</h2>
-${secao('galpao')}
-${secao('anexo')}
-${semEtapa.length ? `<section class="etapa"><div class="etapa-cab"><span class="num">+</span><h3>Outras atividades do plano (fora do fluxo padrão)</h3></div><p class="nota">Não foram associadas a uma etapa do fluxo; o impacto vale o do fluxo geral descrito na seção 4.</p>${semEtapa.map(x => pldCartaoAtividade(x, c, [])).join('')}</section>` : ''}
-<footer>Documento gerado pelo sistema de gestão de obra. As explicações de cada etapa são referências técnicas gerais; as situações e projeções vêm da produção lançada até ${hojeTxt}. Projeção = ritmo médio dos últimos 5 dias úteis (sem lançamentos, a meta).</footer>
-</body></html>`;
-}
+async function plDocHtml(pl) { return plGanttVisualHtml(pl, false); }
 
 const PLD_CSS = `
 :root{--fg:#1b2330;--fg2:#5b6472;--bg:#f4f6fa;--card:#fff;--bd:#d9dee7;--ac:#1d4ed8;--ok:#15803d;--al:#b45309;--ru:#b91c1c;--pe:#64748b}
@@ -865,37 +799,10 @@ const PLDC_CSS=`<style>
 .pldc-quadro{margin:20px 0;break-inside:avoid-page;page-break-inside:avoid}.pldc-quadro-rolagem{overflow-x:auto}.pldc-quadro table{width:100%;border-collapse:collapse;font-size:10px}.pldc-quadro th{background:#edf3fb;color:#0a2c57;text-align:left;font-size:9px;padding:8px 7px}.pldc-quadro td{padding:8px 7px;border-bottom:1px solid #d8e1ee;vertical-align:top}.pldc-quadro td small{display:block;font-size:9px;color:#51606f;margin-top:3px}.pldc-quadro tbody tr:nth-child(even){background:#f8fafc}.pldc-quadro .pldc-num{text-align:right;white-space:nowrap}
 @media print{.pldc-quadro-rolagem{overflow:visible}.pldc-quadro thead{display:table-header-group}.pldc-quadro tr{break-inside:avoid;page-break-inside:avoid}.pldc-previsao{print-color-adjust:exact;-webkit-print-color-adjust:exact}.pldc-curva{max-height:none}}
 </style>`;
-async function plDocClienteHtml(pl){
-  const d=pldcDados(pl),c=d.c,p=d.pl;
-  if(typeof tplDocumento!=='function')throw new Error('O padrão de relatórios ainda não foi carregado. Atualize a página.');
-  if(typeof tplIdentidadeCarregar==='function')await tplIdentidadeCarregar();
-  await tplLogosCarregar();
-  const locais=[...new Set(c.itens.map(x=>cap(x.it.frente)))],fechamento=c.itens.some(x=>!!pldcFechamento(x));
-  const cards=c.itens.map((x,i)=>{
-    const it=x.it,un=it.unidade||'un';
-    return `<article class="pldc-atividade"><header><b>${i+1}. ${esc(it.atividade)}</b>
-      <p>${esc(cap(it.frente))} · ${fdA(it.inicio)} a ${fdA(it.fim)} · <b>${plFmt(it.qtd,un)} ${esc(un)}</b>${x.meta>0?' · meta planejada: '+plFmtTaxa(x.meta)+' '+esc(un)+'/dia útil':''}</p></header>
-      <dl><dt>O que será feito</dt><dd>${esc(pldcAcao(x))}</dd>
-      <dt>Premissa de execução</dt><dd>${esc(pldcPremissa(x))}</dd>
-      <dt>Impacto se não concluída no prazo</dt><dd>${esc(pldcImpacto(c,x))}</dd></dl></article>`;
-  }).join('');
-  const corpo=`<p>Plano de ação para executar as atividades programadas no período, com coordenação e acompanhamento da gestão da obra.</p>
-    <div class="pldc-resumo"><div><small>PERÍODO PLANEJADO</small><b>${fdA(p.inicio)} a ${fdA(p.fim)}</b></div>
-    <div><small>ATIVIDADES PLANEJADAS</small><b>${nf(c.itens.length)}</b></div><div><small>COORDENAÇÃO</small><b>${esc(p.responsavel||'Gestão da obra')}</b></div></div>
-    <p class="nota"><b>Locais:</b> ${locais.map(esc).join(' · ')}</p>
-    ${pldcCurvaHtml(d)}
-    ${pldcQuadroHtml(d)}
-    <h2>Premissas do plano de ação</h2><div class="pldc-premissas">
-      <p>A execução será organizada por trecho, respeitando as interfaces e as conferências técnicas de cada etapa, sob coordenação da gestão da obra.</p>
-      ${fechamento?'<p><b>Fechamento lateral — sequência considerada:</b></p><p class="pldc-seq">Pré-montagem das terças + instalação dos suportes → instalação das terças → alinhamento das terças → instalação das telhas do fechamento lateral.</p><p>Pré-montagem e suportes antecedem a instalação das terças. A conclusão e a conferência de cada trecho orientam o início da etapa seguinte.</p>':''}
-      <p>As premissas descrevem a sequência executiva considerada para cumprir as datas e quantidades programadas.</p></div>
-    <h2>Atividades planejadas e efeitos no sequenciamento</h2>${cards}
-    <p class="pldc-fecho">As datas e quantidades são as previstas no planejamento selecionado. Os impactos descritos são condicionais ao cumprimento dessas datas e orientam a coordenação das etapas e interfaces.</p>`;
-  return tplDocumento({titulo:'Plano de ação — '+(p.nome||'Planejamento'),subtitulo:fdA(p.inicio)+' a '+fdA(p.fim)+(d.emp?' · '+d.emp:''),meta:'Atividades planejadas · sequência executiva · impactos no sequenciamento',corpo,css:PLDC_CSS,publico:'cliente'});
-}
+async function plDocClienteHtml(pl) { return plGanttVisualHtml(pl, true); }
 async function plBaixarDocCliente(pl){
-  const html=await plDocClienteHtml(pl),nome='plano-acao-cliente-'+String(pl.nome||'plano').replace(/[^\w-]+/g,'_')+'-'+plBase()+'.html';
-  reAbrirPrevia(html,nome,'Plano de ação — cliente · '+(pl.nome||''));
+  const html=await plDocClienteHtml(pl),nome='cronograma-cliente-'+String(pl.nome||'plano').replace(/[^\w-]+/g,'_')+'-'+plBase()+'.html';
+  reAbrirPrevia(html,nome,'Cronograma — cliente · '+(pl.nome||''));
 }
 
 // ---------------------------------------------------------------- aba "Liberação do fluxo" (perguntas sim/não por atividade)
@@ -975,8 +882,8 @@ function impactoCascata(servico, frente) {
   return { fluxo: m.fluxo, etapa: pldEtapa(m.fluxo, m.ids[0]).nome, posteriores };
 }
 
-function plBaixarDoc(pl) {
-  const html = plDocHtml(pl);
+async function plBaixarDoc(pl) {
+  const html = await plDocHtml(pl);
   const nome = `planejamento-${String(pl.nome || 'plano').replace(/[^\w\-]+/g, '_')}-${plBase()}.html`;
   reAbrirPrevia(html, nome, `Planejamento · ${pl.nome || ''}`);   // visualização antes de baixar
 }
@@ -1019,3 +926,83 @@ document.addEventListener('toggle',ev=>{
   if(ev.target.matches?.('.pl-doc-menu')&&ev.target.open)pldcPosicionarMenu(ev.target);
 },true);
 window.addEventListener('resize',()=>document.querySelectorAll('.pl-doc-menu[open]').forEach(m=>m.open=false));
+
+
+
+
+
+
+
+// PDF enxuto: Gantt das metas e efetivo na mesma escala de datas.
+function plgvTexto(s, limite) {
+  const palavras=String(s||'').split(/\s+/), linhas=[];let atual='';
+  for(const palavra of palavras){if(atual&&(atual+' '+palavra).length>limite){linhas.push(atual);atual=palavra;}else atual+=(atual?' ':'')+palavra;}
+  if(atual)linhas.push(atual);return linhas.length?linhas:['—'];
+}
+function plgvDados(pl) {
+  const d=pldcDados(pl), itens=d.c.itens.map(x=>x.it);
+  const datas=[d.pl.inicio,d.pl.fim,...itens.flatMap(i=>[i.inicio,i.fim])];
+  if(datas.some(v=>!Number.isFinite(pldcDataMs(v))))throw new Error('Confira as datas das atividades do planejamento.');
+  const ini=datas.slice().sort()[0],fim=datas.slice().sort().at(-1);
+  const efetivo=plEfetivoDados({itens},ini,fim), equip=plEquipDados({itens},ini,fim), dias=[];
+  for(let t=pldcDataMs(ini);t<=pldcDataMs(fim);t+=86400000)dias.push(new Date(t).toISOString().slice(0,10));
+  const diario=new Map(efetivo.dias.map(x=>[x.data,x]));
+  const linhas=itens.map((it,i)=>({it,numero:i+1,titulo:plgvTexto(it.atividade,38),local:plgvTexto(cap(it.frente||it.onde||'')+(it.empresa?' · '+it.empresa:''),44),recursos:plgvTexto('Prioridade: '+plPrioridade(it).nome+' · '+plEquipResumo(it),48)}));
+  linhas.forEach(l=>l.alt=Math.max(52,10+l.titulo.length*15+l.local.length*12+l.recursos.length*11));
+  const lotes=[];let lote=[],altura=0;
+  for(const l of linhas){if(lote.length&&altura+l.alt>335){lotes.push(lote);lote=[];altura=0;}lote.push(l);altura+=l.alt;}if(lote.length)lotes.push(lote);
+  const janelas=[];for(let i=0;i<dias.length;i+=21)janelas.push(dias.slice(i,i+21));
+  const picos=efetivo.dias.filter(x=>x.pessoas===efetivo.pico&&x.pessoas>0).map(x=>x.data);
+  const equipBlocos=[];for(let i=0;i<equip.grupos.length;i+=4)equipBlocos.push(equip.grupos.slice(i,i+4));if(!equipBlocos.length)equipBlocos.push([]);
+  return {pl:d.pl,emp:d.emp,itens,calculados:d.c.itens,efetivo,equip,equipBlocos,diario,lotes,janelas,picos,ini,fim};
+}
+function plgvSvg(d, dias, linhas, equipamentos=d.equip.grupos) {
+  const W=1280,L=550,C=(W-L)/dias.length,H=54,altura=linhas.reduce((s,l)=>s+l.alt,0),base=H+altura,B=base+96+equipamentos.length*33;
+  const fmt=data=>fdA(data).slice(0,5), pessoas=it=>plEfetivoNumero(it.pessoas);
+  let s='<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Cronograma planejado e efetivo diário" viewBox="0 0 '+W+' '+B+'" width="1280" height="'+B+'" class="plgv-svg" font-family="Arial, sans-serif">';
+  s+='<rect width="'+W+'" height="'+B+'" rx="6" fill="#fff"/><rect width="'+W+'" height="'+H+'" fill="#0a2c57"/>';
+  const txt=(x,y,t,size=12,fill='#14202b',peso=400,anc='start')=>'<text x="'+x+'" y="'+y+'" font-size="'+size+'" fill="'+fill+'" font-weight="'+peso+'" text-anchor="'+anc+'">'+esc(t)+'</text>';
+  s+=txt(12,31,'ATIVIDADE / LOCAL',12,'#fff',700)+txt(335,31,'META',12,'#fff',700,'middle')+txt(413,25,'PESSOAS',11,'#fff',700,'middle')+txt(413,41,'POR DIA',10,'#dce7f5',400,'middle')+txt(499,25,'INÍCIO',11,'#fff',700,'middle')+txt(499,41,'FIM',11,'#dce7f5',400,'middle');
+  dias.forEach((data,i)=>{const x=L+i*C,util=diaUtil(data),mes=data.slice(8)+'/'+data.slice(5,7);s+='<rect x="'+x+'" y="'+H+'" width="'+C+'" height="'+(B-H)+'" fill="'+(util?'#fff':'#eef1f5')+'"/>';
+    s+='<line x1="'+x+'" x2="'+x+'" y1="0" y2="'+B+'" stroke="#dbe2eb" stroke-width=".7"/>';
+    const semana=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'][new Date(data+'T12:00:00Z').getUTCDay()];s+=txt(x+C/2,21,semana,10,'#c6d7eb',400,'middle')+txt(x+C/2,40,mes,11,'#fff',700,'middle');});
+  let y=H;
+  linhas.forEach((l,n)=>{const it=l.it,a=y,h=l.alt,quant=Number(it.qtd),num=pessoas(it);
+    s+='<rect x="0" y="'+a+'" width="'+L+'" height="'+h+'" fill="'+(n%2?'#f6f8fb':'#fff')+'"/>';
+    l.titulo.forEach((t,k)=>s+=txt(12,a+20+k*15,t,13,'#142c46',700));
+    l.local.forEach((t,k)=>s+=txt(12,a+20+l.titulo.length*15+k*12,t,10,'#65758a'));
+    l.recursos.forEach((t,k)=>s+=txt(12,a+20+l.titulo.length*15+l.local.length*12+k*11,t,9,plPrioridade(it).cor));
+    s+=txt(335,a+h/2,Number.isFinite(quant)?plFmt(quant,it.unidade):'—',13,'#142c46',700,'middle')+txt(335,a+h/2+15,it.unidade||'un',10,'#65758a',400,'middle');
+    s+=txt(413,a+h/2+4,num==null?'A definir':nf(num,0),num==null?10:16,num==null?'#a46a09':'#0b4f9c',700,'middle');
+    s+=txt(499,a+h/2-3,fmt(it.inicio),11,'#142c46',600,'middle')+txt(499,a+h/2+13,fmt(it.fim),11,'#65758a',400,'middle');
+    dias.forEach((data,i)=>{if(data<it.inicio||data>it.fim)return;const x=L+i*C;
+      s+='<rect x="'+(x+1)+'" y="'+(a+12)+'" width="'+Math.max(1,C-2)+'" height="'+(h-24)+'" rx="2" fill="'+(diaUtil(data)?'#1765b3':'#dce7f2')+'"/>';});
+    s+='<line x1="0" x2="'+W+'" y1="'+(a+h)+'" y2="'+(a+h)+'" stroke="#dbe2eb"/>';y+=h;});
+  s+='<rect x="0" y="'+base+'" width="'+L+'" height="96" fill="#eff4fa"/>'+txt(12,base+25,'EFETIVO DIÁRIO DO PLANO',12,'#0a2c57',700)+txt(12,base+45,'Somatório das atividades simultâneas',11,'#65758a')+txt(12,base+64,'Barras vermelhas = pico do período',11,'#65758a');
+  if(d.efetivo.semEquipe)s+=txt(12,base+84,'+? = existem atividades com equipe a definir',11,'#a46a09',600);
+  dias.forEach((data,i)=>{const x=L+i*C,v=d.diario.get(data),q=v?.pessoas||0,pend=v?.pendentes||0,pico=q>0&&q===d.efetivo.pico,alt=q>0?Math.max(2,40*q/Math.max(1,d.efetivo.pico)):0;
+    if(alt)s+='<rect x="'+(x+5)+'" y="'+(base+76-alt)+'" width="'+Math.max(1,C-10)+'" height="'+alt+'" rx="2" fill="'+(pico?'#c53030':'#4389c7')+'"/>';
+    s+=txt(x+C/2,base+25,diaUtil(data)?nf(q,0)+(pend?'+?':''):'—',pend?10:13,pend?'#a46a09':pico?'#c53030':'#0a2c57',700,'middle')+txt(x+C/2,base+91,fmt(data),9,'#65758a',400,'middle');});
+  equipamentos.forEach((g,n)=>{const y=base+96+n*33;s+='<rect x="0" y="'+y+'" width="'+L+'" height="33" fill="#eff6f6"/>'+txt(12,y+21,g.equipamento,12,'#135b65',700)+txt(L-15,y+21,'Pico: '+nf(g.pico,0),11,'#135b65',600,'end');dias.forEach((data,i)=>{const q=g.diario.get(data)||0,x=L+i*C,cor=q>0&&q===g.pico?'#b45309':'#267e87';if(q>0)s+='<rect x="'+(x+4)+'" y="'+(y+5)+'" width="'+Math.max(1,C-8)+'" height="23" rx="3" fill="'+cor+'"/>';s+=txt(x+C/2,y+21,diaUtil(data)?nf(q,0):'—',12,q>0?'#fff':'#8193a6',q>0?700:400,'middle');});s+='<line x1="0" x2="'+W+'" y1="'+y+'" y2="'+y+'" stroke="#dbe2eb"/>';});
+  s+='<line x1="0" x2="'+W+'" y1="'+base+'" y2="'+base+'" stroke="#0a2c57" stroke-width="1.5"/></svg>';return s;
+}
+async function plGanttVisualHtml(pl,cliente=false) {
+  const d=plgvDados(pl);if(typeof tplIdentidadeCarregar==='function')await tplIdentidadeCarregar();await tplLogosCarregar();
+  const pend=d.efetivo.semEquipe,picoTxt=pend?'Pico mínimo confirmado':'Pico de pessoas',picoDatas=d.picos.slice(0,3).map(x=>fdA(x)).join(' · ')+(d.picos.length>3?' · +'+(d.picos.length-3)+' dia(s)':'');
+  const cards='<div class="plgv-indicadores"><div><small>ATIVIDADES PLANEJADAS</small><b>'+nf(d.itens.length,0)+'</b></div><div class="plgv-pico"><small>'+picoTxt.toUpperCase()+'</small><b>'+nf(d.efetivo.pico,0)+' <em>pessoas'+(pend?' + a definir':'')+'</em></b><span>'+esc(picoDatas||'Sem equipe quantificada')+'</span></div><div><small>ALOCAÇÃO NO PERÍODO</small><b>'+nf(d.efetivo.pessoasDias,0)+' <em>pessoas-dia</em></b><span>'+nf(pend,0)+' atividade(s) sem equipe definida</span></div></div>';
+  const total=d.janelas.length*(d.lotes.length+d.equipBlocos.length-1);let pagina=0;
+  const folhas=d.janelas.map(dias=>d.lotes.map(linhas=>{pagina++;return '<section class="plgv-folha"><div class="plgv-faixa"><b>CRONOGRAMA DE EXECUÇÃO'+(d.emp?' · '+esc(d.emp):'')+'</b><span>'+fdA(dias[0])+' a '+fdA(dias.at(-1))+' · quadro '+pagina+'/'+total+'</span></div>'+plgvSvg(d,dias,linhas,d.equipBlocos[0])+'<div class="plgv-legenda"><span><i></i> Prazo planejado</span><span><i class="cinza"></i> Fim de semana</span><span><i class="vermelho"></i> Pico de pessoas</span><span>Efetivo total do plano'+(d.lotes.length>1?' (inclui atividades dos demais quadros)':'')+'</span></div></section>';}).join('')+d.equipBlocos.slice(1).map(eqs=>{pagina++;return '<section class="plgv-folha"><div class="plgv-faixa"><b>HISTOGRAMA - CONTINUAÇÃO DOS EQUIPAMENTOS</b><span>'+fdA(dias[0])+' a '+fdA(dias.at(-1))+' · quadro '+pagina+'/'+total+'</span></div>'+plgvSvg(d,dias,[],eqs)+'</section>';}).join('')).join('');
+  const corpo=cards+folhas+'<p class="plgv-nota">Planejado: conferir disponibilidade. Equipamentos sem definição: '+d.equip.semInfo+'. Alocações compartilhadas devem ser ajustadas. Datas sujeitas a alterações.</p>'+plgvDetalhes(d,cliente);
+  return tplDocumento({titulo:'Cronograma e histograma de recursos',subtitulo:(d.pl.nome||'Planejamento')+' · Início planejado: '+fdA(d.pl.inicio)+' · Fim planejado: '+fdA(d.pl.fim),meta:'Metas do período · pessoas e equipamentos por data'+(d.emp?' · '+d.emp:''),corpo,css:PLGV_CSS,publico:cliente?'cliente':'gestao'});
+}
+
+function plEquipResumo(it){if(!Array.isArray(it.equipamentos))return 'Equipamentos: a definir';if(!it.equipamentos.length)return 'Sem equipamentos';return it.equipamentos.map(e=>e.equipamento+' x'+nf(Number(e.quantidade)||0,0)).join(' · ');}
+function plgvFluxoLimpo(d){
+  const numeros=new Map(d.itens.map((it,i)=>[it.chave,i+1]));
+  const blocos=['galpao','anexo'].map(fluxo=>{const xs=d.calculados.filter(x=>pldEtapasDe(x).fluxo===fluxo&&!pldcFechamento(x)),ids=[...new Set(xs.flatMap(x=>pldEtapasDe(x).ids))];if(!ids.length)return '';const lay=pldLayout(fluxo,ids),etapa=id=>{const e=pldEtapa(fluxo,id);const refs=xs.filter(x=>pldEtapasDe(x).ids.includes(id)).map(x=>numeros.get(x.it.chave));return '<div class="plgv-fluxo-no"><b>'+esc(e?.nome||id)+'</b><small>Atividade(s): '+refs.map(n=>'#'+String(n).padStart(2,'0')).join(', ')+'</small></div>';};const cadeia=ids=>ids.map((id,i)=>(i?'<span class="plgv-seta">→</span>':'')+etapa(id)).join('');return '<div class="plgv-fluxo"><h3>'+esc(PLD_FLUXOS[fluxo].nome)+'</h3><div class="plgv-fluxo-linha">'+cadeia(lay.main)+'</div>'+(lay.grupos||[]).map(g=>'<div class="plgv-ramo"><small>Ramo paralelo · após '+esc(g.entradas.map(id=>pldEtapa(fluxo,id)?.nome||id).join(' + ')||'início')+(g.saidas.length?' · libera '+esc(g.saidas.map(id=>pldEtapa(fluxo,id)?.nome||id).join(' + ')):'')+'</small><div class="plgv-fluxo-linha">'+cadeia(g.ids)+'</div></div>').join('')+'</div>';}).join('');
+  const sem=d.calculados.filter(x=>!pldEtapasDe(x).ids.length&&!pldcFechamento(x));return blocos+plgvFluxoFechamento(d,numeros)+(sem.length?'<p class="plgv-nota">Sem vínculo a uma etapa do fluxo: '+sem.map(x=>esc(x.it.atividade)).join('; ')+'. Não foi presumida uma sequência para esses itens.</p>':'');
+}
+function plgvFluxoFechamento(d,numeros){const locais=new Map();for(const x of d.calculados){const tipo=pldcFechamento(x);if(!tipo)continue;const k=ganNorm(x.it.frente);if(!locais.has(k))locais.set(k,{nome:x.it.frente,tipos:new Map()});const g=locais.get(k);if(!g.tipos.has(tipo))g.tipos.set(tipo,[]);g.tipos.get(tipo).push(numeros.get(x.it.chave));}const nomes={pre:'Pré-montagem de terças',sup:'Instalação de suportes',inst:'Instalação de terças',alin:'Alinhamento de terças',telha:'Instalação de telhas',estrutura:'Estrutura do fechamento'};return [...locais.values()].map(g=>{const node=id=>'<div class="plgv-fluxo-no"><b>'+nomes[id]+'</b><small>Atividade(s): '+g.tipos.get(id).map(n=>'#'+String(n).padStart(2,'0')).join(', ')+'</small></div>';const partes=[];const primeira=['pre','sup','estrutura'].filter(id=>g.tipos.has(id));if(primeira.length)partes.push(primeira.map(node).join('<span class="plgv-seta">+</span>'));for(const id of ['inst','alin','telha'])if(g.tipos.has(id))partes.push(node(id));return '<div class="plgv-fluxo"><h3>'+esc(cap(g.nome))+'</h3><div class="plgv-fluxo-linha">'+partes.join('<span class="plgv-seta">→</span>')+'</div></div>';}).join('');}
+function plgvDetalhes(d,cliente){const mapa=new Map(d.calculados.map(x=>[x.it.chave,x]));const cards=d.itens.map((it,i)=>{const x=mapa.get(it.chave),n=String(i+1).padStart(2,'0');const porque=cliente&&x?pldcPremissa(x):(it.por_que||'Justificativa a definir no planejamento.');const oque=cliente&&x?pldcAcao(x):(it.o_que||it.atividade);const equipamentos=Array.isArray(it.equipamentos)&&it.equipamentos.length?it.equipamentos.map(e=>esc(e.equipamento)+' x'+nf(Number(e.quantidade),0)+' · '+fdA(e.periodo_manual?e.inicio:it.inicio)+' a '+fdA(e.periodo_manual?e.fim:it.fim)).join('<br>'):esc(plEquipResumo(it));return '<article class="plgv-acao"><header><span>'+n+'</span><div><b>'+esc(it.atividade)+'</b> '+plPrioridadeBadge(it)+'<small>'+esc(cap(it.frente||it.onde||''))+'</small></div></header><p class="plgv-acao-meta">'+fdA(it.inicio)+' a '+fdA(it.fim)+' · '+plFmt(Number(it.qtd),it.unidade)+' '+esc(it.unidade||'un')+' · '+(plEfetivoNumero(it.pessoas)==null?'Equipe a definir':nf(Number(it.pessoas),0)+' pessoas/dia')+'</p><p><strong>Por que / objetivo</strong>'+esc(porque)+'</p><p><strong>Equipamentos previstos</strong>'+equipamentos+'</p>'+'</article>';}).join('');return '<section class="plgv-detalhes"><div class="plgv-detalhes-titulo"><b>FLUXO E PLANO DE AÇÃO POR ATIVIDADE</b><span>'+esc(d.pl.nome||'Planejamento')+'</span></div><h2>1. Fluxo das atividades planejadas</h2>'+plgvFluxoLimpo(d)+'<p class="plgv-nota">Encadeamento baseado nas dependências do fluxo da obra. A numeração identifica os tópicos das atividades abaixo; não representa percentuais de avanço.</p><h2>2. Objetivo e recursos de cada atividade</h2><div class="plgv-acoes">'+cards+'</div></section>';}
+
+const PLGV_CSS='<style>@page{size:A4 landscape}.tpl-pagina{max-width:1400px}.tpl-capa{filter:none;margin-bottom:12px}.tpl-capa-fundo{padding:10px 22px;clip-path:none;background:var(--tae);border-bottom:4px solid var(--tv);display:grid;grid-template-columns:220px 1fr;column-gap:24px}.tpl-capa-fundo:before,.tpl-capa-fundo:after,.tpl-ficha{display:none}.tpl-marcas{grid-column:1;grid-row:1 / span 2;gap:8px;align-items:center}.tpl-chip{padding:5px 8px;border-radius:5px;box-shadow:none}.tpl-chip img,.tpl-chip svg{max-width:95px!important;max-height:34px!important}.tpl-marca small{font-size:8px}.tpl-obra-leg{display:none}.tpl-titulos{grid-column:2;grid-row:1;max-width:none;margin:0}.tpl-titulos h1{font-size:23px;margin:0 0 6px;text-shadow:none}.tpl-titulos p{font-size:12px}.tpl-meta{grid-column:2;grid-row:2;margin:8px 0 0;font-size:10px}.tpl-corpo{padding:0 9mm 4mm}.plgv-indicadores{display:grid;grid-template-columns:1fr 1.7fr 1.3fr;gap:10px;margin:10px 0 16px}.plgv-indicadores>div{background:#f1f5f9;border-left:4px solid #4389c7;padding:7px 12px}.plgv-indicadores small{display:block;font-size:9px;letter-spacing:.06em;color:#5b6d82}.plgv-indicadores b{display:block;font-size:23px;color:#0a2c57;margin-top:4px}.plgv-indicadores em{font-style:normal;font-size:12px;font-weight:500}.plgv-indicadores span{display:block;font-size:10px;color:#65758a;margin-top:3px}.plgv-indicadores .plgv-pico{border-color:#c53030}.plgv-pico b{color:#a52026}.plgv-faixa{display:flex;justify-content:space-between;gap:12px;margin:8px 0;font-size:10px;color:#0a2c57}.plgv-folha{break-inside:avoid;margin-bottom:14px}.plgv-svg{display:block;width:100%;height:auto;border:1px solid #dbe2eb;border-radius:5px}.plgv-legenda{display:flex;gap:18px;flex-wrap:wrap;font-size:9px;color:#65758a;padding:8px 0}.plgv-legenda span{display:inline-flex;align-items:center;gap:5px}.plgv-legenda i{display:inline-block;width:10px;height:7px;background:#1765b3}.plgv-legenda .cinza{background:#e1e5eb}.plgv-legenda .vermelho{background:#c53030}.plgv-nota{font-size:9px;line-height:1.5;color:#65758a;margin:3px 0 8px}@media print{.tpl-esp-topo{height:6mm!important}.tpl-esp-base{height:12mm!important}.tpl-capa{margin-top:-6mm}.plgv-folha{break-inside:avoid}.tpl-corpo{padding-left:9mm;padding-right:9mm}}@media(max-width:700px){.tpl-capa-fundo{grid-template-columns:160px 1fr;gap:12px}.tpl-titulos h1{font-size:18px}}.plgv-detalhes{break-before:page;padding-top:12px}.plgv-detalhes-titulo{display:flex;justify-content:space-between;gap:12px;padding:10px 12px;background:#0a2c57;color:#fff;font-size:11px}.plgv-detalhes h2{background:none;clip-path:none;color:#0a2c57;padding:0;margin:10px 0 6px;text-transform:none;letter-spacing:0}.plgv-fluxo h3{border:0;padding:0;margin:4px 0;font-size:11px}.plgv-fluxo-linha{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}.plgv-fluxo-no{flex:1;min-width:130px;max-width:220px;padding:6px 9px;border:1px solid #bfd1e5;border-left:4px solid #1765b3;background:#f0f5fa;border-radius:5px;break-inside:avoid}.plgv-fluxo-no b{display:block;font-size:11px;color:#0a2c57}.plgv-fluxo-no small{display:block;font-size:9px;color:#65758a;margin-top:5px}.plgv-seta{color:#1765b3;font-size:20px;font-weight:700}.plgv-ramo{border-top:1px dashed #c8d4e3;padding:5px 0}.plgv-ramo>small{font-size:9px;color:#65758a}.plgv-acoes{display:grid;grid-template-columns:1fr 1fr;gap:12px}.plgv-acao{padding:8px;border:1px solid #dbe2eb;border-radius:6px;break-inside:avoid}.plgv-acao header{display:flex;gap:9px;align-items:flex-start}.plgv-acao header>span{background:#0a2c57;color:#fff;padding:5px 7px;border-radius:4px;font-weight:700}.plgv-acao header b{font-size:12px;color:#0a2c57}.plgv-acao small{display:block;font-size:9px;color:#65758a;margin-top:3px}.plgv-acao p{font-size:10px;line-height:1.4;margin:4px 0 0}.plgv-acao strong{display:block;color:#0a2c57;font-size:9px;text-transform:uppercase;margin-bottom:3px}.plgv-acao-meta{background:#eff4fa;padding:4px;color:#506379}@media print{.plgv-detalhes{break-before:page}}@media(max-width:700px){.plgv-acoes{grid-template-columns:1fr}}</style>';
