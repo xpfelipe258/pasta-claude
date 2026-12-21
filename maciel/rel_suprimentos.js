@@ -784,6 +784,74 @@ async function rsGerarItemRemessas(btn, tag) {
     toast('Não foi possível gerar o relatório deste item: ' + (e && e.message || e), true, 6000);
   } finally { RS_GERANDO = false; btn.disabled = false; btn.textContent = rot; }
 }
+// Remessas › itens selecionados: as remessas em que cada TAG marcada chegou (quantidades, datas e prazos).
+async function rsHtmlItensRemessas(tags) {
+  const chaves = new Set(tags.map(matChaveTag));
+  if (chaves.size === 1) return rsHtmlItemRemessas(tags[0]);
+  const D = await rsDados(null);
+  await tplLogosCarregar();
+  const remsAll = D.rems.map(r => ({ ...r, sel: r.itens.filter(i => chaves.has(matChaveTag(i.tag))) })).filter(r => r.sel.length);
+  // um registro por TAG selecionada (dados do cadastro + o que veio nas remessas)
+  const porTag = new Map();
+  tags.forEach(t => {
+    const k = matChaveTag(t), it = D.itens.find(i => matChaveTag(i.tag) === k);
+    porTag.set(k, { tag: it?.tag || t, nome: it ? (it.material || it.produto) : '', produto: it?.produto || '', etapa: it?.etapa || '', local: it?.local || '', plan: it ? it.plan : null, chegou: it ? it.chegou : null, falta: it ? it.falta : null, pct: it ? it.pct : null, st: it?.st || '', exc: it?.exc || 0, nRem: 0, qRem: 0, kgRem: 0, ultima: null });
+  });
+  remsAll.forEach(r => r.sel.forEach(i => {
+    const o = porTag.get(matChaveTag(i.tag)); if (!o) return;
+    if (!o.nome) o.nome = i.material || i.produto || i.tag;
+    if (!o.etapa) o.etapa = i.etapa || '';
+    o.nRem++; o.qRem += i.qtd; o.kgRem += i.kg || 0;
+    if (r.ch && (!o.ultima || r.ch > o.ultima)) o.ultima = r.ch;
+  }));
+  const lista = [...porTag.values()].sort((a, b) => a.tag.localeCompare(b.tag, 'pt', { numeric: true }));
+  const semRem = lista.filter(o => !o.nRem);
+  const totPlan = soma0(lista, o => o.plan || 0), totCh = soma0(lista, o => o.chegou || 0), totFalta = soma0(lista, o => o.falta || 0), totRem = soma0(lista, o => o.qRem), kgRem = soma0(lista, o => o.kgRem);
+  const nCh = remsAll.filter(r => r.ch).length, nVenc = remsAll.filter(r => !r.ch && r.status === 'vm').length, nAch = remsAll.length - nCh - nVenc;
+  const card = (rot, val, sub, cls) => `<div class="card ${cls}"><div class="rot">${rot}</div><div class="val">${val}</div><div class="sub">${sub}</div></div>`;
+  const cards = [
+    card('Itens selecionados', nf(lista.length), semRem.length ? `${nf(semRem.length)} sem nenhuma remessa` : 'todos com remessa', semRem.length ? 'am' : 'vd'),
+    card('Remessas envolvidas', nf(remsAll.length), `${nf(nCh)} chegaram · ${nf(nVenc)} vencidas · ${nf(nAch)} a chegar/sem data`, nVenc ? 'vm' : 'az'),
+    card('Quantidade nas remessas', nf(totRem), kgRem ? `${rsT(kgRem)} (itens com peso cadastrado)` : 'soma das TAGs selecionadas', 'nd'),
+    card('Planejado × recebido', `${nf(totCh)} de ${nf(totPlan)}`, totPlan ? `${rsPct(Math.min(totCh, totPlan) / totPlan, 0)} recebido` : 'sem planejado', totPlan && totCh >= totPlan ? 'vd' : 'am'),
+    card('Saldo a receber', nf(totFalta), totFalta ? 'falta chegar' : 'nada a receber', totFalta ? 'vm' : 'vd'),
+  ].join('');
+  const farolSt = { COMPLETO: 'vd', PARCIAL: 'am', 'NÃO CHEGOU': 'vm', 'SEM PLANEJADO': 'nd' };
+  const linhasItens = lista.map(o => `<tr><td><b>${esc(o.tag)}</b></td><td>${esc(o.nome || '—')}${o.produto && o.produto !== o.nome ? `<div class="nota">${esc(o.produto)}</div>` : ''}</td><td>${esc(o.etapa || '—')}</td>
+    <td class="n">${o.plan == null ? '—' : nf(o.plan)}</td><td class="n">${nf(o.nRem)}</td><td class="n"><b>${nf(o.qRem)}</b></td><td class="n">${o.chegou == null ? '—' : nf(o.chegou)}</td>
+    <td class="n ${o.falta ? 'neg' : ''}">${o.falta == null ? '—' : o.falta ? nf(o.falta) : o.exc ? '+' + nf(o.exc) : '0'}</td><td>${o.ultima ? fdA(o.ultima) : '—'}</td><td>${o.st ? rsFr(farolSt[o.st] || 'nd', o.st) : '—'}</td></tr>`);
+  const tabItens = rsTabela(['TAG', 'Material / produto', 'Etapa', 'n:Planejado', 'n:Remessas', 'n:Nas remessas', 'n:Recebido', 'n:Saldo', 'Última chegada', 'Situação'], linhasItens, 'Nenhum item.');
+  const linhasRem = remsAll.map(r => `<tr><td><b>${esc(r.nome)}</b></td><td>${r.prev ? fdA(r.prev) : '—'}</td><td>${r.nf ? fdA(r.nf) : '—'}</td><td>${r.ch ? fdA(r.ch) : '—'}</td><td>${rsFr(r.status, r.rotulo)}</td>
+    <td class="n">${nf(r.sel.length)}</td><td class="n"><b>${nf(soma0(r.sel, i => i.qtd))}</b></td><td class="n">${soma0(r.sel, i => i.kg || 0) ? rsT(soma0(r.sel, i => i.kg || 0)) : '—'}</td></tr>`);
+  const tabRem = rsTabela(['Remessa', 'Prevista', 'Emissão NF', 'Chegada na obra', 'Situação do prazo', 'n:TAGs selecionadas', 'n:Quantidade', 'n:Peso'], linhasRem, 'Nenhum dos itens selecionados está em alguma remessa.');
+  const cabDet = `<tr class="rs-cab"><th>TAG</th><th>Material / produto</th><th>Etapa</th><th class="n">Quantidade</th><th class="n">Peso</th></tr>`;
+  const det = remsAll.map(r => `<tr class="grupo"><td colspan="5"><b>${esc(r.nome)}</b> — prevista ${r.prev ? fdA(r.prev) : '—'} · NF ${r.nf ? fdA(r.nf) : '—'} · chegada ${r.ch ? fdA(r.ch) : '—'} · ${rsFr(r.status, r.rotulo)}</td></tr>${cabDet}`
+    + r.sel.slice().sort((a, b) => a.tag.localeCompare(b.tag, 'pt', { numeric: true })).map(i => `<tr><td><b>${esc(i.tag)}</b></td><td>${esc(i.material || i.produto)}</td><td>${esc(i.etapa || '—')}</td><td class="n"><b>${nf(i.qtd)}</b></td><td class="n">${i.kg ? rsT(i.kg) : '—'}</td></tr>`).join('')).join('');
+  const corpo = `<div class="cards">${cards}</div>
+    <h2>1. Itens selecionados</h2>${tabItens}
+    ${semRem.length ? `<p class="nota"><b>Sem remessa:</b> ${semRem.map(o => esc(o.tag)).join(', ')}.</p>` : ''}
+    <h2>2. Remessas destes itens</h2>${tabRem}
+    ${remsAll.length ? `<h2>3. Quantidade de cada item em cada remessa</h2><table><tbody>${det}</tbody></table>` : ''}
+    <p class="nota">Só entram as TAGs marcadas na aba Remessas. As datas e o farol são da remessa inteira; as quantidades e o peso são apenas das TAGs selecionadas. <b>Planejado</b> e <b>recebido</b> vêm do cadastro de Materiais (recebido = soma de todas as remessas da TAG); <b>saldo</b> = planejado − recebido (recebido acima do planejado aparece com +). Posição em ${fdA(D.ref)}.</p>`;
+  return tplDocumento({ titulo: 'Relatório de remessas — itens selecionados', subtitulo: `${nf(lista.length)} TAG(s) · ${nf(remsAll.length)} remessa(s) · posição em ${fdA(D.ref)}`,
+    meta: 'TAGs selecionadas · remessas · quantidades, datas e prazos', corpo, css: RS_CSS });
+}
+async function rsGerarItensRemessas(btn) {
+  const tags = typeof REM_SEL !== 'undefined' ? [...REM_SEL] : [];
+  if (!tags.length) return toast('Selecione ao menos um item na tabela de Remessas.', true);
+  if (tags.length === 1) return rsGerarItemRemessas(btn, tags[0]);
+  if (RS_GERANDO) return;
+  RS_GERANDO = true;
+  const rot = btn.textContent;
+  btn.disabled = true; btn.textContent = 'Gerando…';
+  try {
+    const html = await rsHtmlItensRemessas(tags);
+    reAbrirPrevia(html, `Relatorio-Remessas-itens-selecionados-${ref}.html`, `Remessas · ${tags.length} itens selecionados`);
+  } catch (e) {
+    console.error('Relatório de Remessas dos itens selecionados', e);
+    toast('Não foi possível gerar o relatório dos itens selecionados: ' + (e && e.message || e), true, 6000);
+  } finally { RS_GERANDO = false; btn.disabled = false; btn.textContent = rot; }
+}
 let RS_GERANDO = false;
 async function rsGerar(btn, filtro) {
   if (RS_GERANDO) return;
@@ -808,4 +876,4 @@ async function rsAbrir(btn) {
   if (!EP) return toast('Os dados de Suprimentos ainda não foram carregados. Abra uma aba de Suprimentos e tente de novo.', true);
   rsFiltroAbrir();
 }
-document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-rs-item]'); if (b) { rsGerarItemRemessas(b, b.dataset.rsItem); return; } const geral = e.target.closest && e.target.closest('[data-rel-suprim]'); if (geral) rsAbrir(geral); });
+document.addEventListener('click', e => { const bs = e.target.closest && e.target.closest('[data-rs-itens]'); if (bs) { rsGerarItensRemessas(bs); return; } const b = e.target.closest && e.target.closest('[data-rs-item]'); if (b) { rsGerarItemRemessas(b, b.dataset.rsItem); return; } const geral = e.target.closest && e.target.closest('[data-rel-suprim]'); if (geral) rsAbrir(geral); });

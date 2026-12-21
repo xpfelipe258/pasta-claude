@@ -3614,6 +3614,25 @@ function remTipoDe(rem, nome, fix) {
   (rem.itens || []).forEach(i => { if ((i.qtd_por_remessa || {})[nome]) (fix.has(i.tag) ? f++ : c++); });
   return f && c ? 'MISTA' : f ? 'FIXADOR' : 'CARGA';
 }
+// seleção de itens na aba Remessas: só para o relatório "remessas dos itens selecionados" (vale também para quem só consulta)
+const REM_SEL = new Set();
+function remBarraSel(rem, vis) {
+  const sec = $('#aba-estrem');
+  if (!sec) return;
+  let el = $('#remSelBarra');
+  if (!el) { el = document.createElement('div'); el.id = 'remSelBarra'; sec.insertBefore(el, sec.querySelector('.bloco')); }
+  const existentes = new Set((rem.itens || []).map(m => m.tag));
+  [...REM_SEL].forEach(t => { if (!existentes.has(t)) REM_SEL.delete(t); });   // item que sumiu sai da seleção
+  if (!REM_SEL.size) { el.hidden = true; el.innerHTML = ''; return; }
+  const visSet = new Set(vis.map(m => m.tag)), fora = [...REM_SEL].filter(t => !visSet.has(t)).length;
+  el.hidden = false;
+  el.className = 'mat-lote rem-sel-barra';
+  el.innerHTML = `<b>${nf(REM_SEL.size, 0)} item(ns) selecionado(s)</b>${fora ? ` <span class="nota">(${nf(fora, 0)} fora da lista atual: outro filtro ou outro tipo de remessa)</span>` : ''}
+    <span class="mat-lote-acoes">
+      <button type="button" class="btn primario" data-rs-itens="1" title="Relatório com as remessas em que cada item selecionado chegou: quantidades, datas e prazos">Relatório de remessas dos selecionados</button>
+      <button type="button" class="btn" data-rem-sel-limpar="1">Limpar seleção</button>
+    </span>`;
+}
 function renderEstRemessas() {
   if (!EP) return;
   const rem = estRemessasComCadastros();
@@ -3642,7 +3661,9 @@ function renderEstRemessas() {
   const dataRemInput = (remessa, campo, rot, valor) => `<label class="rem-data rem-data-edit"><span>${rot}</span><input type="text" value="${esc(valor || '')}" placeholder="dd/mm/aaaa" data-remessa-data="${esc(remessa)}" data-remessa-campo="${esc(campo)}"></label>`;
   const novaDataInput = (campo, rot, valor, prop) => `<label class="rem-data rem-data-edit"><span>${rot}</span><input type="text" class="ed-dat-head" data-ed="rem" data-ed-dat="${esc(prop)}" placeholder="dd/mm/aaaa" value="${esc(valor || '')}"></label>`;
   const ed = estEdit.rem, cxR = $('#tabEstRem').closest('.tabela-rolagem'), sxR = cxR.scrollLeft;
-  $('#tabEstRem').innerHTML = `<thead><tr><th>TAG</th><th>Material</th><th>Produto</th><th>Etapa</th>` +
+  const nSelVisR = vis.filter(m => REM_SEL.has(m.tag)).length;
+  remBarraSel(rem, vis);
+  $('#tabEstRem').innerHTML = `<thead><tr><th class="mat-ck"><input type="checkbox" id="remSelTodos" title="Selecionar (ou limpar) todos os itens que aparecem na lista, para o relatório de remessas" aria-label="Selecionar todos os itens da lista" ${vis.length && nSelVisR === vis.length ? 'checked' : ''}></th><th>TAG</th><th>Material</th><th>Produto</th><th>Etapa</th>` +
     (!ed ? cols.map(c => {
       const dt = (rem.datas || {})[c] || {};
       const dicas = [dt.prevista_chegada && `prevista ${dt.prevista_chegada}`,
@@ -3660,11 +3681,11 @@ function renderEstRemessas() {
       + novaDataInput('chegada_obra', 'Obra', ed.chegadaObra, 'chegadaObra')
       + `<input class="ed-cab" data-ed="rem" placeholder="Nº da remessa de ${ehFix ? 'fixador' : 'carga'}" value="${esc(ed.nome)}" aria-label="Nº da remessa"></th>` : '') +
     `<th class="n">Total</th></tr></thead><tbody>` +
-    (vis.length ? vis.map(m => `<tr><td><b>${esc(m.tag)}</b><br><button type="button" class="link" data-rs-item="${esc(m.tag)}" title="Gerar relatório apenas desta TAG">Relatório deste item</button></td><td>${esc(m.material)}</td><td>${esc(m.produto)}</td><td>${esc(m.etapa)}</td>` +
+    (vis.length ? vis.map(m => `<tr class="${REM_SEL.has(m.tag) ? 'mat-sel' : ''}"><td class="mat-ck"><input type="checkbox" data-rem-sel="${esc(m.tag)}" aria-label="Selecionar ${esc(m.tag)}" ${REM_SEL.has(m.tag) ? 'checked' : ''}></td><td><b>${esc(m.tag)}</b><br><button type="button" class="link" data-rs-item="${esc(m.tag)}" title="Gerar relatório apenas desta TAG">Relatório deste item</button></td><td>${esc(m.material)}</td><td>${esc(m.produto)}</td><td>${esc(m.etapa)}</td>` +
       (!ed ? cols.map(c => { const q = m.qtd_por_remessa[c]; return `<td class="n">${q ? nf(q) : ''}</td>`; }).join('') : '') +
       (ed ? `<td class="col-nova"><input class="ed-in" data-ed="rem" data-tag="${esc(m.tag)}" data-col="q" inputmode="decimal" value="${esc(ed.val.get(m.tag) ?? '')}" aria-label="${esc(m.tag)}"></td>` : '') +
       `<td class="n"><b>${nf(m.total_recebido)}</b></td></tr>`).join('')
-    : `<tr><td colspan="${4 + (ed ? 1 : cols.length) + 1}" class="vazio">Nenhum item encontrado.</td></tr>`) + '</tbody>';
+    : `<tr><td colspan="${5 + (ed ? 1 : cols.length) + 1}" class="vazio">Nenhum item encontrado.</td></tr>`) + '</tbody>';
   cxR.scrollLeft = sxR;   // redesenhar (filtro, digitação) não pode voltar a tabela para o início
   edBarra('rem');
 }
@@ -3824,6 +3845,17 @@ function ligarEdicaoEstoque() {
     if (ev.target.closest && ev.target.closest('[data-mat-lote-fechar]')) { const d = $('#dlgMatLote'); if (d && !d.dataset.rodando) d.close(); }
     else if (ev.target.id === 'matLoteAplicar') matLoteAplicar();
   });
+  $('#aba-estrem')?.addEventListener('change', ev => {
+    const c = ev.target.closest && ev.target.closest('[data-rem-sel]');
+    if (c) { c.checked ? REM_SEL.add(c.dataset.remSel) : REM_SEL.delete(c.dataset.remSel); renderEstRemessas(); return; }
+    if (ev.target.id === 'remSelTodos') {   // marca ou limpa os itens que aparecem na lista (filtro e tipo de remessa da tela)
+      const fixS = remTagsFixador(), ehF = remTipoSel === 'FIXADOR', f = ($('#estRemFiltro')?.value || '').toUpperCase();
+      estRemessasComCadastros().itens.filter(m => fixS.has(m.tag) === ehF && (!f || m.tag.toUpperCase().includes(f) || (m.produto || '').toUpperCase().includes(f)))
+        .forEach(m => ev.target.checked ? REM_SEL.add(m.tag) : REM_SEL.delete(m.tag));
+      renderEstRemessas();
+    }
+  });
+  $('#aba-estrem')?.addEventListener('click', ev => { if (ev.target.closest && ev.target.closest('[data-rem-sel-limpar]')) { REM_SEL.clear(); renderEstRemessas(); } });
   $('#btnNovaRemessaCarga').onclick = () => edAbrir('rem', 'CARGA');
   $('#btnNovaRemessaFixador').onclick = () => edAbrir('rem', 'FIXADOR');
   $('#segRemTipo').addEventListener('click', ev => {

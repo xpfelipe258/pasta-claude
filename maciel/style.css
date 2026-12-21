@@ -792,15 +792,15 @@ td.col-nova { padding: 3px 6px; }
 .tag-toggle.ativo { background: var(--acento); color: #fff; border-color: var(--acento); }
 .tag-toggle:not(.ativo) { text-decoration: line-through; opacity: .55; }
 
-/* Ocultar colunas TAG / Material / Produto / Etapa */
-#aba-estrem.rem-hide-tag #tabEstRem th:nth-child(1),
-#aba-estrem.rem-hide-tag #tabEstRem td:nth-child(1) { display: none; }
-#aba-estrem.rem-hide-material #tabEstRem th:nth-child(2),
-#aba-estrem.rem-hide-material #tabEstRem td:nth-child(2) { display: none; }
-#aba-estrem.rem-hide-produto #tabEstRem th:nth-child(3),
-#aba-estrem.rem-hide-produto #tabEstRem td:nth-child(3) { display: none; }
-#aba-estrem.rem-hide-etapa #tabEstRem th:nth-child(4),
-#aba-estrem.rem-hide-etapa #tabEstRem td:nth-child(4) { display: none; }
+/* Ocultar colunas TAG / Material / Produto / Etapa (a 1ª coluna é a caixa de seleção) */
+#aba-estrem.rem-hide-tag #tabEstRem th:nth-child(2),
+#aba-estrem.rem-hide-tag #tabEstRem td:nth-child(2) { display: none; }
+#aba-estrem.rem-hide-material #tabEstRem th:nth-child(3),
+#aba-estrem.rem-hide-material #tabEstRem td:nth-child(3) { display: none; }
+#aba-estrem.rem-hide-produto #tabEstRem th:nth-child(4),
+#aba-estrem.rem-hide-produto #tabEstRem td:nth-child(4) { display: none; }
+#aba-estrem.rem-hide-etapa #tabEstRem th:nth-child(5),
+#aba-estrem.rem-hide-etapa #tabEstRem td:nth-child(5) { display: none; }
 
 #planLote label:has(input[type="checkbox"]) { flex-direction: row; align-items: center; gap: 6px; }
 #planPendentes { color: var(--amarelo); font-weight: 700; }
@@ -2322,3 +2322,9 @@ tr.sol-det table { margin: 6px 0 10px; }
 .rao-cfg-usu label { margin:2px 0; font-weight:400; }
 .re-previa-acoes a.btn { text-decoration:none; color:inherit; }
 .re-previa-acoes a.btn.primario { color:#fff; }
+
+/* Remessas — selecionar itens para o relatório de remessas dos selecionados */
+#tabEstRem th.mat-ck, #tabEstRem td.mat-ck { width: 34px; text-align: center; padding-left: 6px; padding-right: 6px; }
+#tabEstRem tr.mat-sel td { background: color-mix(in srgb, var(--acento) 10%, transparent); }
+.rem-sel-barra[hidden] { display: none; }
+.somente-leitura .rem-sel-barra .btn.primario { display: inline-block !important; }   /* relatório também para quem só consulta */

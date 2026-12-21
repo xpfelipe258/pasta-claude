@@ -93,6 +93,7 @@ const TUT_TOPICOS = [
       ['Prévia do PDF (pendente de finalização)', 'PDF de uma solicitação ainda CRIADA, aberto pelo olho da lista ou por "Ver prévia do PDF" na edição. Sai com o alerta em vermelho, marca d\'água e aviso no rodapé. Não fica registrado e não é enviado; só a solicitação FINALIZADA tem o PDF oficial.'],
       ['Solicitação FINALIZADA', 'Solicitação de material ou fixadores com o PDF registrado ("Finalizar solicitação"). Só ela pode ser enviada ao Redmine. Antes disso ela é CRIADA (em edição). Qualquer usuário com edição em Suprimentos finaliza, não só quem criou.'],
       ['Solicitação CANCELADA', 'Pedido cancelado com motivo. Se já tinha sido enviado, o sistema abre uma nova tarefa no Redmine, no mesmo destino, pedindo o cancelamento.'],
+      ['Relatório de remessas dos selecionados', 'Relatório da aba Remessas só com as TAGs marcadas: em quais remessas cada item chegou, a quantidade, as datas e o saldo a receber.'],
       ['Ordem de Embarque (OE)', 'Documento da fábrica com o que sai em cada remessa. Cada uma é aberta como tarefa no projeto ORDEM DE EMBARQUE - 198 do Redmine, com o PDF anexado, e aparece em Suprimentos › Remessas em aberto.'],
       ['Enviar por e-mail (relatórios)', 'Botão do Planejamento, da Qualidade e da visualização de qualquer relatório que manda o PDF do relatório em anexo por e-mail. A resposta de quem recebe volta para quem enviou.'],
       ['Enviar ao Redmine (relatórios)', 'Botão da visualização dos relatórios que cria uma tarefa no Redmine com o PDF do relatório anexo, no destino que você configurou.'],
@@ -476,6 +477,7 @@ const TUT_TOPICOS = [
       { t: '"+ Remessa" cria uma coluna nova no tipo certo; digite a quantidade recebida em cada item.', alvo: '#btnNovaRemessaCarga' },
       { t: 'Para retirar um item de uma remessa existente, clique em Editar remessa, informe quantidade 0 na TAG e salve. O item sai apenas daquela remessa, mantendo o cadastro e os recebimentos das demais remessas. Totais recebidos e saldos são recalculados; novas remessas e consumo exigem quantidades positivas.', alvo: '#tabEstRem', novo: '2026-12-14' },
       { t: 'Os totais por TAG alimentam o Materiais e os alertas de falta.', alvo: '#tabEstRem' },
+      { t: 'Para ver as remessas de vários itens juntos, marque a caixa ao lado de cada TAG (a caixa do cabeçalho marca todos os que aparecem na lista). Aparece a faixa "itens selecionados"; clique em "Relatório de remessas dos selecionados". O relatório mostra, para cada item, quanto veio em cada remessa, as datas (prevista, nota fiscal e chegada) e o saldo a receber.', alvo: '#tabEstRem', novo: '2026-12-21' },
     ] },
 
   { id: 'estcons', mod: 'sup', aba: 'estcons', titulo: 'Consumo físico',
