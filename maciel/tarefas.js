@@ -338,16 +338,29 @@ function tfFiltradas() {
 function renderTarefas() {
   const sec = document.getElementById('aba-tarefas');
   if (!sec) return;
+  if (subOculta('tarefas', TF.aba)) {
+    TF.aba = ['tarefas', 'mural', 'redmine'].find(k => !subOculta('tarefas', k)) || 'tarefas';
+  }
+  document.querySelectorAll('[data-tf-aba]').forEach(b => {
+    b.hidden = subOculta('tarefas', b.dataset.tfAba);
+    b.classList.toggle('ativa', b.dataset.tfAba === TF.aba);
+  });
+  $('#tfTarefasView').hidden = TF.aba !== 'tarefas';
+  $('#tfMuralView').hidden = TF.aba !== 'mural';
+  const redmine = $('#tfRedView');
+  if (redmine) redmine.hidden = TF.aba !== 'redmine';
+  $('#btnRelTarefas').hidden = TF.aba === 'redmine';
+  if (TF.aba === 'redmine') {
+    $('#btnNovaTarefa').hidden = true;
+    if (typeof tfRedAtivar === 'function') tfRedAtivar();
+    else $('#tfRedEstado').textContent = 'Não foi possível carregar a integração com o Redmine. Recarregue a página.';
+    return;
+  }
   if (!TF.dados) {
     $('#tfAlertas').innerHTML = '<p class="nota">Carregando tarefas…</p>';
     tfCarregar().then(() => { if (abaAtual === 'tarefas') renderTarefas(); });
     return;
   }
-  if (subOculta('tarefas', TF.aba)) TF.aba = ['tarefas', 'mural'].find(k => !subOculta('tarefas', k)) || 'tarefas';   // sub-aba ocultada pelo administrador
-  document.querySelectorAll('[data-tf-aba]').forEach(b => { b.hidden = subOculta('tarefas', b.dataset.tfAba); });
-  $('#tfTarefasView').hidden = TF.aba !== 'tarefas';
-  $('#tfMuralView').hidden = TF.aba !== 'mural';
-  document.querySelectorAll('[data-tf-aba]').forEach(b => b.classList.toggle('ativa', b.dataset.tfAba === TF.aba));
   tfAtualizarNovas();
   if (TF.aba === 'mural') {
     const el = document.querySelector('#tfMuralView .tf-conv');
