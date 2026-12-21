@@ -80,6 +80,7 @@
         <button data-aba="estvinc" title="Liga cada material, pelo IFC, à atividade que o consome">Vínculos</button>
         <button data-aba="estpronto" title="Material de cada atividade antes de iniciar">Pronto para iniciar</button>
         <button data-aba="estsol" title="Pedir material à fábrica: lista do cadastro e do IFC ou o que falta numa área do 3D; envio vira tarefa no Redmine">Solicitação <span class="contador" id="solCont" hidden></span></button>
+        <button data-aba="estoe" title="Ordens de Embarque abertas no Redmine (projeto ORDEM DE EMBARQUE - 198) com o PDF de cada remessa">Remessas em aberto <span class="contador" id="raoCont" hidden></span></button>
       </div>
     </div>
     <div class="sidebar-grupo">
@@ -555,6 +556,11 @@
   <!-- ESTOQUE · SOLICITAÇÃO DE MATERIAL (rascunho → Redmine) -->
   <section id="aba-estsol" hidden>
     <div id="solCorpo"></div>
+  </section>
+
+  <!-- ESTOQUE · REMESSAS EM ABERTO (Ordem de Embarque no Redmine) -->
+  <section id="aba-estoe" hidden>
+    <div id="raoCorpo"></div>
   </section>
 
   <!-- ESTOQUE · CONSUMO JOISTS -->
@@ -1055,6 +1061,7 @@
 <script src="mapa_obra.js"></script>
 <script src="vinculos.js"></script>
 <script src="solicitacao.js"></script>
+<script src="remessas_oe.js"></script>
 <script src="tabelas.js"></script>
 <script src="i18n.js"></script>
 <script src="config.js"></script>

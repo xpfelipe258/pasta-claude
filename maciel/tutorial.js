@@ -93,6 +93,7 @@ const TUT_TOPICOS = [
       ['Prévia do PDF (pendente de finalização)', 'PDF de uma solicitação ainda CRIADA, aberto pelo olho da lista ou por "Ver prévia do PDF" na edição. Sai com o alerta em vermelho, marca d\'água e aviso no rodapé. Não fica registrado e não é enviado; só a solicitação FINALIZADA tem o PDF oficial.'],
       ['Solicitação FINALIZADA', 'Solicitação de material ou fixadores com o PDF registrado ("Finalizar solicitação"). Só ela pode ser enviada ao Redmine. Antes disso ela é CRIADA (em edição). Qualquer usuário com edição em Suprimentos finaliza, não só quem criou.'],
       ['Solicitação CANCELADA', 'Pedido cancelado com motivo. Se já tinha sido enviado, o sistema abre uma nova tarefa no Redmine, no mesmo destino, pedindo o cancelamento.'],
+      ['Ordem de Embarque (OE)', 'Documento da fábrica com o que sai em cada remessa. Cada uma é aberta como tarefa no projeto ORDEM DE EMBARQUE - 198 do Redmine, com o PDF anexado, e aparece em Suprimentos › Remessas em aberto.'],
       ['Enviar por e-mail (relatórios)', 'Botão do Planejamento, da Qualidade e da visualização de qualquer relatório que manda o PDF do relatório em anexo por e-mail. A resposta de quem recebe volta para quem enviou.'],
       ['Enviar ao Redmine (relatórios)', 'Botão da visualização dos relatórios que cria uma tarefa no Redmine com o PDF do relatório anexo, no destino que você configurou.'],
       ['Lançar como (inspeção)', 'Escolha, em cada item não conforme da inspeção de frentes: os dois (padrão: desvio no SESMT e não conformidade na Qualidade), só não conformidade ou só desvio.'],
@@ -157,6 +158,7 @@ const TUT_TOPICOS = [
     resumo: 'A primeira tela do sistema. Cada pessoa tem suas tarefas e lembretes; o administrador pode atribuir tarefas a qualquer usuário.',
     passos: [
       { t: 'Clique em "+ Nova tarefa" (ou use o lembrete rápido). Toda tarefa exige data de início e de conclusão.', alvo: '#btnNovaTarefa' },
+      { t: 'Alerta amarelo "Nova Ordem de Embarque": a fábrica abriu uma remessa no Redmine (projeto ORDEM DE EMBARQUE - 198). Clique no PDF para ver o documento e em "Marcar como vista" quando conferir.', alvo: '.rao-alerta', novo: '2026-12-21' },
       { t: 'Ao criar, a tarefa recebe um código TAR-ANO-NÚMERO (ex.: TAR-2026-0001) que não muda. Digite o código na busca para achar a tarefa.', alvo: '#tfBusca' },
       { t: 'Os alertas avisam: ATRASADA, VENCE HOJE e "vence em N dias". Em tarefas atribuídas a você, só a situação e o retorno podem ser alterados.', alvo: '#tfAlertas' },
       { t: 'No "Mural da equipe" todos os usuários conversam e trocam arquivos (até 10 MB). Cada tarefa salva também tem a sua conversa, só para quem participa dela.', alvo: '#tfAbas' },
@@ -502,6 +504,17 @@ const TUT_TOPICOS = [
       { t: '"Pronto para iniciar" mostra, por atividade, o material pronto, o que limita o início e o status (pronto, parcial, falta material).', alvo: '#vpCorpo', aba: 'estpronto' },
     ] },
 
+  { id: 'remoe', mod: 'sup', aba: 'estoe', titulo: 'Remessas em aberto (Ordem de Embarque)', novo: '2026-12-21',
+    quem: 'Suprimentos e quem acompanha a chegada de material (Marcos e Felipe recebem o alerta).',
+    quando: 'Sempre que a fábrica abrir uma Ordem de Embarque nova no Redmine.',
+    resumo: 'Lista das tarefas abertas no projeto ORDEM DE EMBARQUE - 198 do Redmine, cada uma com o PDF da remessa.',
+    passos: [
+      { t: 'O sistema confere o Redmine sozinho a cada 2 minutos. Quando uma Ordem de Embarque nova é aberta, aparece um alerta amarelo no topo de "Tarefas a fazer", com o número da tarefa, a remessa, quem abriu e o PDF.', alvo: '.rao-alerta' },
+      { t: 'Clique no nome do PDF para ver o documento dentro do sistema. Na janela: "Baixar PDF", "Abrir em nova aba" (melhor no celular) e "Marcar como vista".' },
+      { t: '"Marcar como vista" tira o alerta só para você. A remessa continua na lista enquanto a tarefa estiver aberta no Redmine.' },
+      { t: 'Em Suprimentos › Remessas em aberto fica a lista completa: tarefa (link para o Redmine), remessa, quando e por quem foi aberta, situação e os PDFs. A linha amarela com NOVA é a que você ainda não viu. "Atualizar agora" lê o Redmine na hora.', alvo: '[data-aba="estoe"]' },
+      { t: 'O administrador da obra escolhe, em "Configurar", o nome do projeto do Redmine e quem recebe o alerta.' },
+    ] },
   { id: 'solicitacao', mod: 'sup', aba: 'estsol', titulo: 'Solicitação de material (Redmine)', novo: '2026-12-04',
     quem: 'Suprimentos e planejamento (a conta conectada ao Redmine faz o envio)', quando: 'Sempre que for pedir material à fábrica',
     resumo: 'Monta o pedido de material com itens do cadastro e do IFC ou com o que falta numa área do 3D, e registra no Redmine.',

@@ -310,10 +310,12 @@ function tfAlertasHtml() {
     if (!minha && !(d.admin && s.nivel === 'atrasada')) return;   // do que é dos outros, o admin só vê o que está atrasado
     itens.push({ t, s, minha });
   });
-  const nc = typeof qualAlertaTarefasHtml === 'function' ? qualAlertaTarefasHtml() : '' + (typeof plAlertaTarefasHtml === 'function' ? plAlertaTarefasHtml() : '');   // plano 5W2H novo para a empresa   // não conformidades a responder/validar contam como tarefa
-  if (!itens.length) return nc || '<div class="tf-alertas tf-ok"><b>Tudo em dia.</b> Nenhuma tarefa atrasada, vencendo ou começando agora.</div>';
+  const nc = typeof qualAlertaTarefasHtml === 'function' ? qualAlertaTarefasHtml() : '' + (typeof plAlertaTarefasHtml === 'function' ? plAlertaTarefasHtml() : '');
+  // plano 5W2H novo para a empresa; não conformidades a responder/validar contam como tarefa
+  const ncOe = typeof raoAlertaTarefasHtml === 'function' ? raoAlertaTarefasHtml() : '';   // Ordem de Embarque nova no Redmine (com o PDF)
+  if (!itens.length) return (ncOe + nc) || '<div class="tf-alertas tf-ok"><b>Tudo em dia.</b> Nenhuma tarefa atrasada, vencendo ou começando agora.</div>';
   itens.sort((a, b) => a.s.ordem - b.s.ordem);
-  return nc + `<div class="tf-alertas"><div class="tf-alerta-tit">Alertas — ${tfPlural(itens.length, 'tarefa pede atenção', 'tarefas pedem atenção')}</div><ul>` +
+  return ncOe + nc + `<div class="tf-alertas"><div class="tf-alerta-tit">Alertas — ${tfPlural(itens.length, 'tarefa pede atenção', 'tarefas pedem atenção')}</div><ul>` +
     itens.slice(0, 12).map(({ t, s, minha }) => `<li><span class="farol ${s.cls}">${esc(s.rot)}</span> <span class="tf-cod">${esc(t.codigo || '')}</span> <a href="#" data-tf-abrir="${t.id}">${esc(t.titulo)}</a>
       <span class="nota">${minha ? '' : `· de ${esc(tfPessoaEmpresa(t,'responsavel'))} `}· conclusão ${fdA(t.data_fim)}</span></li>`).join('') +
     (itens.length > 12 ? `<li class="nota">…e mais ${itens.length - 12}. Use os filtros abaixo.</li>` : '') + '</ul></div>';

@@ -2306,3 +2306,19 @@ tr.sol-det table { margin: 6px 0 10px; }
 .sol-dlg-f label.re-email-copia { display:flex; flex-direction:row; align-items:center; justify-content:flex-start; gap:8px; font-weight:500; text-align:left; }
 .sol-dlg-f label.re-email-copia input { width:auto; margin:0; }
 .re-email-dlg textarea, .re-email-dlg input[name=assunto] { width:100%; box-sizing:border-box; }
+/* Suprimentos › Remessas em aberto (Ordem de Embarque no Redmine) */
+.rao-topo { display:flex; gap:12px; align-items:flex-start; justify-content:space-between; flex-wrap:wrap; margin-bottom:10px; }
+.rao-topo h2 { margin:0 0 4px; }
+.rao-tab td { vertical-align:top; }
+.rao-tab tr.rao-nova td { background:color-mix(in srgb, var(--amarelo, #f59e0b) 12%, transparent); }
+.btn.rao-pdf { padding:4px 9px; font-size:12.5px; margin:2px 0; max-width:280px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tf-alertas.rao-alerta { border-left:4px solid var(--amarelo, #f59e0b); }
+.rao-alerta-acoes { margin:4px 0 6px; display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+.rao-cfg { margin-top:16px; border:1px solid var(--linha); border-radius:8px; padding:8px 12px; }
+.rao-cfg summary { cursor:pointer; font-weight:600; }
+.rao-cfg label { display:block; margin:8px 0; }
+.rao-cfg input#raoCfgProj { display:block; width:100%; max-width:420px; margin-top:4px; }
+.rao-cfg-usu { display:grid; grid-template-columns:repeat(auto-fill, minmax(240px, 1fr)); gap:2px 12px; margin-bottom:10px; }
+.rao-cfg-usu label { margin:2px 0; font-weight:400; }
+.re-previa-acoes a.btn { text-decoration:none; color:inherit; }
+.re-previa-acoes a.btn.primario { color:#fff; }

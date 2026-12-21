@@ -1253,6 +1253,7 @@ function ui_catalogo()
             ['estcons', 'Consumo físico', []], ['estinv', 'Inventário', []], ['estcrit', 'Consumo Joists', []],
             ['estsis', 'Baixa automática', []], ['estvinc', 'Vínculos', []], ['estpronto', 'Pronto para iniciar', []],
             ['estsol', 'Solicitação', [['edicao', 'Solicitação em edição'], ['registradas', 'Solicitações registradas']]],
+            ['estoe', 'Remessas em aberto', []],
         ]],
         ['consumo', 'Consumo', [['equip', 'Equipamentos', []]]],
         ['financeiro', 'Financeiro', [
