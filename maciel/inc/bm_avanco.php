@@ -108,14 +108,15 @@ function bm_avanco_fracao(array $chaves, array $ativ, callable $realizado, $ate,
 {
     if (!$chaves) { return 0.0; }
     $alvo = array_flip($chaves);
-    $real = 0.0; $qtd = 0.0;
+    $real = 0.0; $qtd = 0.0; $extra = 0.0;
     foreach ($ativ as $x) {
-        if (bm_avanco_mede($cfg, $x) || !isset($alvo[bm_avanco_chave_obra($cfg, $x)])) { continue; }
+        if (!isset($alvo[bm_avanco_chave_obra($cfg, $x)])) { continue; }
+        if (bm_avanco_mede($cfg, $x)) { $extra += (float)$realizado($x, $ate); continue; }   // montagem apontada pela própria fiscalização: executado na obra
         $q = (float)$x['qtd'];
         if ($q <= 0) { continue; }
         $qtd += $q; $real += min($q, (float)$realizado($x, $ate));
     }
-    return $qtd > 0 ? min(1.0, $real / $qtd) : 0.0;
+    return $qtd > 0 ? min(1.0, ($real + $extra) / $qtd) : 0.0;
 }
 
 function bm_avanco_fontes(array $cfg, array $a)

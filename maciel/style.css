@@ -10,6 +10,7 @@
   --acento: #1f4fbf;
   --acento-suave: #e3eafb;
   --ej: #10b981;
+  --se: #eab308;   /* ESTRUTURA MONTAGENS: amarelo */
   --cmm: #2563eb;
   --ga: #d98a06;
   --prev: #b9b5ab;
@@ -128,7 +129,7 @@ input[type=color] { width:44px; height:34px; padding:2px; border:1px solid var(-
     --fg: #ebe9e4; --fg2: #a8a59d; --fg3: #75726b;
     --linha: #33322e; --linha-forte: #45443f;
     --acento: #5b8def; --acento-suave: rgba(91,141,239,.16);
-    --ej: #258f6b; --cmm: #3b82c8; --ga: #b87d22; --prev: #55534d;
+    --ej: #258f6b; --cmm: #3b82c8; --ga: #b87d22; --se: #d4a20a; --prev: #55534d;
     --verde: #4ade80; --verde-bg: rgba(74,222,128,.14);
     --amarelo: #facc15; --amarelo-bg: rgba(250,204,21,.14);
     --vermelho: #f87171; --vermelho-bg: rgba(248,113,113,.15);
@@ -143,7 +144,7 @@ input[type=color] { width:44px; height:34px; padding:2px; border:1px solid var(-
   --fg: #ebe9e4; --fg2: #a8a59d; --fg3: #75726b;
   --linha: #33322e; --linha-forte: #45443f;
   --acento: #5b8def; --acento-suave: rgba(91,141,239,.16);
-  --ej: #258f6b; --cmm: #3b82c8; --ga: #b87d22; --prev: #55534d;
+  --ej: #258f6b; --cmm: #3b82c8; --ga: #b87d22; --se: #d4a20a; --prev: #55534d;
   --verde: #4ade80; --verde-bg: rgba(74,222,128,.14);
   --amarelo: #facc15; --amarelo-bg: rgba(250,204,21,.14);
   --vermelho: #f87171; --vermelho-bg: rgba(248,113,113,.15);
@@ -159,7 +160,7 @@ input[type=color] { width:44px; height:34px; padding:2px; border:1px solid var(-
   --fg: #e8ecff; --fg2: #aab4e6; --fg3: #7d88c2;
   --linha: rgba(255,255,255,.15); --linha-forte: rgba(255,255,255,.28);
   --acento: #8ea2ff; --acento-suave: rgba(142,162,255,.18);
-  --ej: #34d399; --cmm: #60a5fa; --ga: #fbbf24; --prev: #5d669c;
+  --ej: #34d399; --cmm: #60a5fa; --ga: #fb923c; --se: #facc15; --prev: #5d669c;
   --verde: #4ade80; --verde-bg: rgba(74,222,128,.15);
   --amarelo: #facc15; --amarelo-bg: rgba(250,204,21,.15);
   --vermelho: #fb8585; --vermelho-bg: rgba(248,113,113,.17);

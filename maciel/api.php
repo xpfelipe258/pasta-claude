@@ -3215,6 +3215,15 @@ function soma_producao_atividade_bm($empresa, $servico)
     $pal = array_values(array_filter(preg_split('/[^A-Z]+/', end($partes)), function ($w) { return strlen($w) >= 4 && !in_array(substr($w, 0, 4), ['ICAM', 'MONT', 'INST', 'PREM'], true); }));
     if (!$pal) return null;
     $chave = substr(end($pal), 0, 4);
+    // primeiro pelo nome da ATIVIDADE (sem a descrição do item, que cita várias peças); pré-montagem só para serviço de pré-montagem
+    $pre = strpos($ns, 'PRE') !== false;
+    foreach ($todas as $m) {
+        $t = norm_sem_acento((string)($m['atividade'] ?? ''));
+        if (strpos($t, $chave) === false || (!$pre && preg_match('/\bPRE/', $t))) continue;
+        $td = norm_sem_acento(($m['item_desc'] ?? '') . ' ' . $t);
+        if ($frente !== '' ? strpos($td, $frente) === false : preg_match('/MARQUISE|ECLUSA|PORTARIA|REFEIT|VESTI|PASSARELA|VIVENCIA/', $td)) continue;
+        return $m['codigo'];
+    }
     foreach ($todas as $m) {
         $t = norm_sem_acento(($m['item_desc'] ?? '') . ' ' . ($m['atividade'] ?? ''));
         if (strpos($t, $chave) === false) continue;

@@ -29,7 +29,7 @@ let EP = null;           // dados de estoque da planilha (/api/estoque-planilha)
 let salvando = false;
 
 const DIAS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
-const COR_EMP = { 'EJ': '--ej', 'CMM': '--cmm', 'GLOBO AÇOS': '--ga' };
+const COR_EMP = { 'EJ': '--ej', 'CMM': '--cmm', 'GLOBO AÇOS': '--ga', 'ESTRUTURA MONTAGENS': '--se' };   // ESTRUTURA MONTAGENS = amarelo (pedido de 2026-12-22)
 const API = window.API_BASE || 'api/';
 let ONDE = 'na planilha';
 const ABAS_PERIODO = new Set(['painel', 'cliente', 'equip', 'tendencia']);
@@ -532,7 +532,7 @@ const empInativa = n => { const ina = (M.empresas_inativas || []).map(normEmp); 
 const empresasAtivas = () => empresasDaObra().filter(n => !empInativa(n));
 function preencherListas() {
   const minhaE = window.USUARIO_RESTRITO ? normEmp(window.USUARIO_RESTRITO) : '';   // usuário de empresa só vê o nome da própria empresa nas listas
-  const serv = new Set(), emps = new Set(minhaE ? [minhaE] : obraLegada() ? ['EJ', 'CMM', 'GLOBO AÇOS', 'EJ/CMM', 'CMM/GLOBO AÇOS'] : []);
+  const serv = new Set(), emps = new Set(minhaE ? [minhaE] : obraLegada() ? ['EJ', 'CMM', 'GLOBO AÇOS', 'EJ/CMM', 'CMM/GLOBO AÇOS', ...Object.keys(bmAvancoCfg())] : []);
   M.empresas.forEach(e => { emps.add(e.nome); e.servicos.forEach(s => serv.add(s.nome)); });
   M.impactos.forEach(i => i.servico && serv.add(String(i.servico).toUpperCase()));
   if (!minhaE && obraLegada()) T.usos.forEach(u => u.empresa && emps.add(u.empresa));
@@ -5383,7 +5383,7 @@ function apGeralHtml() {
     lin('Telhas do fechamento lateral', m.tfech.n.per + m.tfech.n.ant + m.tfech.n.outra, m.tfech.total);
     if (m.tfech.svg) fig('Telhas do fechamento lateral (lados A e H e oitões 01 e 20, em elevação)', m.tfech.svg, 'Cada faixa é uma telha; colorida = instalada (cor da empresa), cinza = pendente. O número embaixo de cada trecho é instaladas / total.');
   }
-  const emps = [...new Set((T.apontamentos || []).map(a => a.empresa).filter(Boolean))];
+  const emps = [...new Set([...(T.apontamentos || []).map(a => a.empresa).filter(Boolean), ...empresasAtivas()])];   // inclui quem ainda não apontou (ex.: ESTRUTURA MONTAGENS)
   const sw = c => `<i style="display:inline-block;width:14px;height:10px;border-radius:2px;margin-right:4px;vertical-align:middle;background:${c};border:1px solid #94a3b8"></i>`;
   const leg = emps.map(e => `<span>${sw(corE(e))}${esc(e)}</span>`).join('') + `<span>${sw('#fff')}pendente</span>`;
   return `<div class="ap-linha ap-mapa-barra"><span class="nota">Só consulta: para apontar, escolha a atividade nos botões acima. Situação até ${fdA(ate)}.</span><div class="ap-legenda">${leg}</div></div>
@@ -5426,7 +5426,7 @@ function axSvg(predio, pecas, feitas, sel, interativo, corE, W = 1100, contexto 
 }
 function axAtividades(predio) {   // atividades do catálogo do BM ligadas ao prédio (pelo nome do item) — de qualquer empresa
   const k = ganNorm(predio).replace('ECLUSA', 'ECLUSA');
-  const ats = bmTab('bm_atividades').filter(a => ganNorm((a.item_desc || '') + ' ' + (a.atividade || '')).includes(k));
+  const ats = bmTab('bm_atividades').filter(a => !bmMedeAvanco(a) && ganNorm((a.item_desc || '') + ' ' + (a.atividade || '')).includes(k));   // fiscalização (medida pelo avanço) não recebe apontamento por peça
   return (ats.length ? ats : bmTab('bm_atividades')).sort((a, b) => String(a.codigo).localeCompare(String(b.codigo), 'pt', { numeric: true }));
 }
 // atividade de cada peça pelo IFC: vínculo confirmado em Suprimentos › Vínculos (produto + prédio) ou a sugestão automática da mesma tela
@@ -6378,7 +6378,7 @@ function renderEquip() {
   // — filtros da aba —
   const selFiltroEmp = $('#eqFiltroEmp');
   if (selFiltroEmp) {
-    const empsAll = ['', ...new Set(rt.map(r => r.empAjust).filter(Boolean).sort())];
+    const empsAll = ['', ...new Set([...rt.map(r => r.empAjust).filter(Boolean), ...(eqMinhaEmpresa() ? [] : Object.keys(bmAvancoCfg()))].sort())];   // fiscalização (ESTRUTURA MONTAGENS) sempre na lista
     if (selFiltroEmp.options.length !== empsAll.length) {
       selFiltroEmp.innerHTML = empsAll.map(v => `<option value="${esc(v)}">${v || 'Todas as empresas'}</option>`).join('');
     }
@@ -6408,7 +6408,7 @@ function renderEquip() {
   const tile = (rot, val, sub, cc) => `<div class="tile" style="--c:${cc}"><div class="rot"><span>${esc(rot)}</span></div><div class="val">${val}</div><div class="sub">${sub}</div></div>`;
   $('#eqTiles').innerHTML = tile('Custo total no período', rs(totEq + totComb), `Equipamentos ${rs(totEq)} · combustível ${rs(totComb)}`, 'var(--fg)') +
     tile('Combustível', nf(totL, 0) + ' L', `${rs(totComb)} · média ${totL ? 'R$ ' + nf(totComb / totL, 2) : '—'}/L`, 'var(--acento)') +
-    (eqMinhaEmpresa() ? [eqMinhaEmpresa()] : obraLegada() ? ['EJ', 'CMM', 'GLOBO AÇOS'] : empresasDaObra()).map(n => { const o = porEmp[n]; return tile(n, rs(o ? o.eq + o.comb : 0), o ? `${rs(o.eq)} equip. + ${rs(o.comb)} comb. · ${nf(o.l)} L` : 'sem registros no período', corEmp(n)); }).join('');
+    (eqMinhaEmpresa() ? [eqMinhaEmpresa()] : obraLegada() ? [...new Set(['EJ', 'CMM', 'GLOBO AÇOS', ...Object.keys(bmAvancoCfg())])] : empresasDaObra()).map(n => { const o = porEmp[n]; return tile(n, rs(o ? o.eq + o.comb : 0), o ? `${rs(o.eq)} equip. + ${rs(o.comb)} comb. · ${nf(o.l)} L` : 'sem registros no período', corEmp(n)); }).join('');
 
   const c = corte();
   $('#tabEqEmp').innerHTML = `<thead><tr><th>Empresa</th><th class="n">Equipamentos</th><th class="n">Combustível</th><th class="n">Litros</th><th class="n">Total</th><th class="n">% do custo</th><th class="n">Dias com uso</th><th class="n">Produção no período</th><th class="n">Custo por unidade produzida</th></tr></thead><tbody>` +
@@ -6632,6 +6632,13 @@ function bmAvancoObra(chaves, ate) {
     const r = Math.min(q, bmRealCapTransf(x.empresa, x, ate));
     qtd += q; real += r; ativs.push({ a: x, real: r, qtd: q });
   });
+  // montagem apontada pela própria empresa de fiscalização (Apontar montagem) numa atividade dela: conta como executado na obra
+  base.forEach(x => {
+    if (!bmMedeAvanco(x) || !alvo.has(bmSufixo(x.codigo))) return;
+    let r = 0; bmTab('bm_apontamentos').forEach(p => { if (p.codigo === x.codigo && p.data && p.data <= ate) r += +p.quantidade || 0; });
+    if (r > 0) { real += r; ativs.push({ a: x, real: r, qtd: 0 }); }
+  });
+  real = Math.min(real, qtd);
   const out = { real, qtd, frac: qtd > 0 ? Math.min(1, real / qtd) : 0, ativs };
   c.set(k, out);
   return out;
