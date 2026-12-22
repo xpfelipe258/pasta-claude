@@ -549,7 +549,7 @@ function reTelhasFech(emp, ini, ate) {
   const partes = fr.partes.map(p => {
     const o = { nome: p.nome, total: p.total, per: 0, ant: 0, outra: 0, pend: 0, m2: { per: 0, ant: 0, outra: 0, pend: 0 } };
     p.celulas.forEach(c => {
-      const st = reEstadoPeca(feitas.get(`${p.id}|${c.trecho}`) || feitas.get(`${p.id}|${c.vao}`), emp, ini), m2 = c.m2 || apTelhaM2(fr);   // cada telha vale o m² do comprimento dela
+      const st = reEstadoPeca(feitas.get(`${p.id}|${c.trecho}`) || (c.pai && feitas.get(`${p.id}|${c.pai}`)) || feitas.get(`${p.id}|${c.vao}`), emp, ini), m2 = c.m2 || apTelhaM2(fr);   // cada telha vale o m² do comprimento dela
       o[st] += c.total || 0; n[st] += c.total || 0; o.m2[st] += m2; m2n[st] += m2;
     });
     return o;

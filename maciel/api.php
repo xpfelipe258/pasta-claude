@@ -3390,13 +3390,12 @@ function frente_telhas_fechamento(array $fech)
             $comp = (float)$pw['comprimento_mm'];
             if (isset($pw['grupos'])) {   // lados: uma fiada
                 $col = paginacao_fiada($pw['grupos'], $comp);
-            } else {   // oitões: cada coluna tem uma peça embaixo e outra em cima, mas é UMA telha na obra (a marcação é da coluna inteira)
+            } else {   // oitões: duas peças independentes por coluna, conforme a paginação OF.198-PG-02.
                 $inf = paginacao_fiada($pw['inferior'], $comp);
                 $sup = paginacao_fiada($pw['superior'], $comp);
                 $col = [];
                 foreach ($inf as $i => $t) {
-                    $l2 = (int)(($sup[$i] ?? ['l' => 0])['l']);
-                    $col[] = ['l' => $t['l'] + $l2, 'x' => $t['x'], 'l1' => $t['l'], 'l2' => $l2];
+                    $col[] = $t + ['inferior_l' => $t['l'], 'superior_l' => (int)(($sup[$i] ?? ['l' => 0])['l'])];
                 }
             }
             $nT = count($trechos);
@@ -3411,12 +3410,25 @@ function frente_telhas_fechamento(array $fech)
                 foreach ($ts as $i => $t) {
                     $c = ['trecho' => $trechos[$k] . '/' . sprintf('%02d', $i + 1), 'vao' => $trechos[$k], 'n' => $i + 1, 'de' => $de, 'pecas' => [$familia => 1], 'total' => 1,
                         'l' => $t['l'], 'x' => (int)round($t['x'])];
-                    if (isset($t['l1'])) {
-                        $c['l1'] = $t['l1'];
-                        $c['l2'] = $t['l2'];
+                    if (isset($t['inferior_l'])) {
+                        // O id anterior representava a coluna inteira: pai bloqueia re-apontamento sem alterar o histórico.
+                        $pai = $c['trecho'];
+                        foreach (['I' => $t['inferior_l'], 'S' => $t['superior_l']] as $fiada => $comprimento) {
+                            if ($comprimento <= 0) { continue; }
+                            $peca = $c;
+                            $peca['trecho'] = $pai . '/' . $fiada;
+                            $peca['pai'] = $pai;
+                            $peca['coluna'] = $pai;
+                            $peca['fiada'] = $fiada;
+                            $peca['l'] = $comprimento;
+                            $peca['base_l'] = $fiada === 'S' ? $t['inferior_l'] : 0;
+                            $cel[] = $peca;
+                            $soma++;
+                        }
+                    } else {
+                        $cel[] = $c;
+                        $soma++;
                     }
-                    $cel[] = $c;
-                    $soma++;
                 }
             }
         } else {

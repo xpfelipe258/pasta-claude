@@ -5157,12 +5157,13 @@ function apTelhaHtml(ctx, fr) {
 // ---- telhas do fechamento lateral (Globo Aços): cada telha do IFC é uma faixa, nas elevações dos lados A e H e dos oitões 01 e 20, agrupadas por trecho
 // (vão entre eixos nos lados; faixa AB…GH nos oitões). O IFC dá a contagem de telhas por trecho; dentro do trecho elas seguem a ordem 01, 02, 03…
 // Apontamento antigo do trecho inteiro (sem "/nn") vale para todas as telhas dele.
-function apTFechFeitas(fr) {
+function apTFechFeitas(fr, apontamentos = T.apontamentos || []) {
   const m = new Map();
-  (T.apontamentos || []).filter(a => (a.tipo || '').toUpperCase() === 'TELHAFECH').forEach(a => {
-    if (String(a.rua).includes('/')) { m.set(`${a.faixa}|${a.rua}`, a); return; }
+  apontamentos.filter(a => (a.tipo || '').toUpperCase() === 'TELHAFECH').forEach(a => {
     const p = fr.partes.find(x => x.id === a.faixa);
-    (p ? p.celulas : []).filter(c => c.vao === a.rua).forEach(c => m.set(`${p.id}|${c.trecho}`, a));
+    // Coluna antiga cobre as duas peças bipartidas; trecho inteiro cobre todas as telhas.
+    (p ? p.celulas : []).filter(c => c.trecho === a.rua || c.pai === a.rua || c.vao === a.rua)
+      .forEach(c => m.set(`${p.id}|${c.trecho}`, a));
   });
   return m;
 }
@@ -5178,28 +5179,35 @@ function apTFechM2Linha(a, fr) {
   return (Number(a.qtd) || 1) * ((fr.telha || {}).m2_legado || apTelhaM2(fr));
 }
 function apTFechSvg(fr) {
-  const px = AP_TELHA_PX[apEst.zoom] || 3, gap = px + 3, mEsq = 104, mTop = 40, alto = 46, passo = alto + 64;
-  const feitas = apTFechFeitas(fr), parts = fr.partes.map(p => ({ p, vaos: apTFechAgrupar(p) }));
-  const maxL = Math.max(...fr.partes.flatMap(p => p.celulas.map(c => c.l || 0)), 1);
-  const larg = pt => pt.p.celulas.length * px + pt.vaos.length * gap;
+  const px = AP_TELHA_PX[apEst.zoom] || 3, gap = px + 3, mEsq = 104, mTop = 40, alto = 76, passo = alto + 64;
+  const feitas = apTFechFeitas(fr);
+  const parts = fr.partes.map(p => ({ p, vaos: apTFechAgrupar(p).map(v => {
+    const colunas = new Map();
+    v.cels.forEach(c => { const id = c.coluna || c.trecho; if (!colunas.has(id)) colunas.set(id, []); colunas.get(id).push(c); });
+    return { ...v, colunas: [...colunas.values()] };
+  }) }));
+  const maxL = Math.max(...fr.partes.flatMap(p => p.celulas.map(c => (c.base_l || 0) + (c.l || 0))), 1);
+  const larg = pt => pt.vaos.reduce((n, v) => n + v.colunas.length * px + gap, 0);
   const W = mEsq + Math.max(...parts.map(larg)) + 24, H = mTop + parts.length * passo;
-  const o = [`<svg class="apt" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Telhas do fechamento lateral por trecho">`];
+  const o = [`<svg class="apt" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Telhas do fechamento lateral por peça; oitões com fiada inferior e superior">`];
   parts.forEach((pt, i) => {
     const y0 = mTop + i * passo, oit = pt.p.id.startsWith('OITÃO');
     o.push(`<text x="${mEsq - 10}" y="${y0 + alto / 2 - 2}" text-anchor="end" class="apt-rot b">${esc(pt.p.nome)}</text><text x="${mEsq - 10}" y="${y0 + alto / 2 + 11}" text-anchor="end" class="apt-rot">${nf(pt.p.total)} telhas</text>`);
     let x = mEsq;
     pt.vaos.forEach(v => {
-      const feitasV = v.cels.filter(c => feitas.has(`${pt.p.id}|${c.trecho}`)).length, w = v.cels.length * px;
-      o.push(`<g class="apt-eixo" data-ap-tfech="${esc(pt.p.id)}|${esc(v.vao)}"><title>${esc(pt.p.nome)} · trecho ${esc(v.vao)}: ${v.cels.length} telhas — clique para marcar todas as pendentes</title>` +
-        `<text x="${x + w / 2}" y="${y0 - 8}" text-anchor="middle" class="apt-rot b">${esc(v.vao)}</text><text x="${x + w / 2}" y="${y0 + alto + 16}" text-anchor="middle" class="apt-rot">${feitasV}/${v.cels.length}</text></g>`);
-      v.cels.forEach(c => {
-        const k = `${pt.p.id}|${c.trecho}|`, ap = feitas.get(`${pt.p.id}|${c.trecho}`), emp = apEst.frente.get(`TELHAFECH|${k}`);
-        const cls = ap ? 'feita' : emp ? 'sel' : 'pend', cor = ap && ap.empresa ? corSelEmp(ap.empresa) : emp ? corSelEmp(emp) : '';
-        const pecas = c.l1 ? ` (${nf(c.l1 / 1000, 2)} m + ${nf(c.l2 / 1000, 2)} m)` : '';
-        const info = `${pt.p.nome} · trecho ${c.vao} · telha ${c.n} de ${c.de}` + (c.l ? ` · L=${nf(c.l / 1000, 2)} m${pecas}` : '') +
-          (c.x != null ? ` · a ${nf(c.x / 1000, 1)} m do ${oit ? 'eixo A' : 'eixo 01'}` : '') + ` · ${nf(c.m2 || apTelhaM2(fr), 2)} m²` + (ap ? ` · instalada em ${fdA(ap.data)} (${ap.empresa || ''})` : '');
-        const h = c.l ? Math.max(4, alto * c.l / maxL) : alto;   // altura proporcional ao comprimento: o oitão sai inteiro (sem corte), os lados mais baixos
-        o.push(`<rect class="apt-t ${cls}" ${cor ? `style="--sel:${cor}"` : ''} x="${x}" y="${y0 + alto - h}" width="${Math.max(px - .6, 1)}" height="${h}" data-ap-telha="${esc(k)}" data-ap-info="${esc(info)}"/>`);
+      const feitasV = v.cels.filter(c => feitas.has(`${pt.p.id}|${c.trecho}`)).length, w = v.colunas.length * px;
+      o.push(`<g class="apt-eixo" data-ap-tfech="${esc(pt.p.id)}|${esc(v.vao)}"><title>${esc(pt.p.nome)} · trecho ${esc(v.vao)}: ${v.cels.length} telhas — clique para marcar todas as pendentes</title><text x="${x + w / 2}" y="${y0 - 8}" text-anchor="middle" class="apt-rot b">${esc(v.vao)}</text><text x="${x + w / 2}" y="${y0 + alto + 16}" text-anchor="middle" class="apt-rot">${feitasV}/${v.cels.length}</text></g>`);
+      v.colunas.forEach(col => {
+        col.forEach(c => {
+          const k = `${pt.p.id}|${c.trecho}|`, ap = feitas.get(`${pt.p.id}|${c.trecho}`), emp = apEst.frente.get(`TELHAFECH|${k}`);
+          const cls = ap ? 'feita' : emp ? 'sel' : 'pend', cor = ap && ap.empresa ? corSelEmp(ap.empresa) : emp ? corSelEmp(emp) : '';
+          const fiada = c.fiada ? ` · peça ${c.fiada === 'I' ? 'inferior' : 'superior'}` : '';
+          const info = `${pt.p.nome} · trecho ${c.vao} · coluna ${c.n} de ${c.de}${fiada}` + (c.l ? ` · L=${nf(c.l / 1000, 2)} m` : '') +
+            (c.x != null ? ` · a ${nf(c.x / 1000, 1)} m do ${oit ? 'eixo A' : 'eixo 01'}` : '') + ` · ${nf(c.m2 || apTelhaM2(fr), 2)} m²` + (ap ? ` · instalada em ${fdA(ap.data)} (${ap.empresa || ''})` : '');
+          const h = c.l ? Math.max(4, alto * c.l / maxL) : alto;
+          const y = y0 + alto - (c.base_l || 0) / maxL * alto - h;
+          o.push(`<rect class="apt-t ${cls}" ${cor ? `style="--sel:${cor}"` : ''} x="${x}" y="${y}" width="${Math.max(px - .6, 1)}" height="${Math.max(3, h - (c.fiada ? 1.2 : 0))}" data-ap-telha="${esc(k)}" data-ap-info="${esc(info)}"><title>${esc(info)}</title></rect>`);
+        });
         x += px;
       });
       x += gap;
@@ -5210,7 +5218,7 @@ function apTFechSvg(fr) {
 function apTFechResumoHtml(fr) {
   const n = fr.total, mapa = new Map(); fr.partes.forEach(p => p.celulas.forEach(c => mapa.set(`${p.id}|${c.trecho}`, c)));
   const aps = (T.apontamentos || []).filter(a => (a.tipo || '').toUpperCase() === 'TELHAFECH');
-  const feitas = soma0(aps, a => a.qtd || 1), m2Feitas = soma0(aps, a => apTFechM2Linha(a, fr));
+  const feitas = apTFechFeitas(fr).size, m2Feitas = soma0(aps, a => apTFechM2Linha(a, fr));
   const selK = [...apEst.frente.keys()].filter(k => k.startsWith('TELHAFECH|')), sel = selK.length;
   const m2Sel = selK.reduce((t, k) => { const [, parte, trecho] = k.split('|'); return t + (((mapa.get(`${parte}|${trecho}`) || {}).m2) || apTelhaM2(fr)); }, 0);
   const total = (fr.telha || {}).m2_total_contrato || 0, pend = Math.max(0, n - feitas - sel), m2Pend = Math.max(0, total - m2Feitas - m2Sel);
@@ -5227,7 +5235,7 @@ function apTFechHtml(ctx, fr) {
       <span class="nota">clique ou arraste o mouse sobre as telhas; o nome do trecho marca todas as pendentes dele.</span></div>
     <div id="apMapaInfo" class="ap-info">Passe o mouse sobre uma telha para ver o trecho e o número dela.</div>
     <div class="tabela-rolagem apm-caixa">${apTFechSvg(fr)}</div>
-    <p class="nota">Cada faixa é uma telha do fechamento lateral, em elevação: ${nf(fr.total)} telhas — Lado A e Lado H (vãos entre eixos, do eixo 01 ao 20) e oitões dos eixos 01 e 20 (faixas AB a GH). ${(fr.telha || {}).projeto ? `As telhas seguem a prancha de paginação do projeto (${esc(fr.telha.projeto)}). No oitão cada coluna é <b>uma telha só</b> (a peça de baixo e a de cima são marcadas juntas, sem corte), numerada dentro de cada trecho a partir do eixo A; nos lados a numeração parte do eixo 01. A altura do desenho é proporcional ao comprimento.` : 'O IFC informa quantas telhas há em cada trecho; dentro do trecho elas aparecem na ordem 01, 02, 03…'} Cada telha vale os m² do comprimento dela (${nf((fr.telha || {}).m2_total_contrato || 0, 1)} m² da atividade "Instalação das telhas" do catálogo do BM divididos pelo comprimento de todas as telhas; média de ${nf(apTelhaM2(fr), 2)} m²) e soma no serviço FECHAMENTO da Globo Aços e na medição (GLO-3.2.2-01).</p>`;
+    <p class="nota">Cada faixa é uma telha do fechamento lateral, em elevação: ${nf(fr.total)} telhas — Lado A e Lado H (vãos entre eixos, do eixo 01 ao 20) e oitões dos eixos 01 e 20 (faixas AB a GH). ${(fr.telha || {}).projeto ? `As telhas seguem a prancha de paginação do projeto (${esc(fr.telha.projeto)}). Nos oitões 01 e 20, cada coluna tem <b>duas telhas selecionáveis: inferior e superior</b>, conforme os comprimentos da prancha. Clique ou arraste na peça desejada. As colunas são numeradas a partir do eixo A; nos lados a numeração parte do eixo 01. Apontamentos antigos da coluna inteira continuam abrangendo as duas peças, sem novo lançamento de avanço. A altura do desenho é proporcional ao comprimento.` : 'O IFC informa quantas telhas há em cada trecho; dentro do trecho elas aparecem na ordem 01, 02, 03…'} Cada telha vale os m² do comprimento dela (${nf((fr.telha || {}).m2_total_contrato || 0, 1)} m² da atividade "Instalação das telhas" do catálogo do BM divididos pelo comprimento de todas as telhas; média de ${nf(apTelhaM2(fr), 2)} m²) e soma no serviço FECHAMENTO da Globo Aços e na medição (GLO-3.2.2-01).</p>`;
 }
 
 function apFrenteHtml(ctx) {
