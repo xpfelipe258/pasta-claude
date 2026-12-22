@@ -108,6 +108,10 @@ try {
             }
             responder_json(200, $d);
         }
+        if ($rota === 'cronograma-equipes') {
+            if (!usuario_pode_modulo($usuario, 'producao')) responder_json(403, ['erro'=>'Sem acesso ao módulo Produção.']);
+            responder_json(200, cronograma_equipes_ler($usuario));
+        }
         if ($rota === 'planos') {
             responder_json(200, planos_ler());
         }
@@ -245,7 +249,7 @@ try {
         throw new ErroValidacao('Dados inválidos.');
     }
     $moduloRota = [
-        'producao'=>'producao','cliente-contrato'=>'producao','apontamento'=>'producao','apontamento-pecas'=>'producao','mapa-obra/atualizar'=>'producao','apontamentos/sincronizar-fase2'=>'producao','planejamento'=>'producao','planos'=>'producao','referencia'=>'producao','projecao-config'=>'financeiro','fluxo-config'=>'producao','cronograma-importado'=>'producao','vinculos'=>'suprimentos','fixadores-atividade'=>'suprimentos','cadastro-faltantes'=>'suprimentos',
+        'producao'=>'producao','cliente-contrato'=>'producao','apontamento'=>'producao','apontamento-pecas'=>'producao','mapa-obra/atualizar'=>'producao','apontamentos/sincronizar-fase2'=>'producao','planejamento'=>'producao','planos'=>'producao','referencia'=>'producao','projecao-config'=>'financeiro','fluxo-config'=>'producao','cronograma-importado'=>'producao','cronograma-equipes'=>'producao','vinculos'=>'suprimentos','fixadores-atividade'=>'suprimentos','cadastro-faltantes'=>'suprimentos',
         'estoque/semear-materiais'=>'suprimentos','estoque-planilha/remessa'=>'suprimentos','estoque-planilha/remessa-datas'=>'suprimentos','estoque-planilha/material'=>'suprimentos','estoque-planilha/consumo'=>'suprimentos','estoque-planilha/consumo-celula'=>'suprimentos','estoque-planilha/consumo-semana'=>'suprimentos',
         'equip/importar'=>'consumo',
         'bm/apontar'=>'financeiro','bm/semear'=>'financeiro','bm/fechar'=>'financeiro','bm/reabrir'=>'financeiro','bm/competencia'=>'financeiro','bm/manual'=>'financeiro','bm/zerar'=>'financeiro','bm/copiar-atividade'=>'financeiro','bm/transferir'=>'financeiro',
@@ -270,7 +274,7 @@ try {
         'referencia' => 'acao_referencia',
         'estoque/semear-materiais' => 'acao_semear_materiais',
         'estoque-planilha/remessa' => 'acao_estoque_remessa', 'estoque-planilha/remessa-datas' => 'acao_estoque_remessa_datas', 'estoque-planilha/material' => 'acao_estoque_material', 'estoque-planilha/consumo' => 'acao_estoque_consumo', 'estoque-planilha/consumo-celula' => 'acao_estoque_consumo_celula', 'estoque-planilha/consumo-semana' => 'acao_estoque_consumo_semana',
-        'planejamento' => 'acao_salvar_planejamento', 'planos' => 'acao_planos', 'cliente-contrato' => 'acao_cliente_contrato', 'projecao-config' => 'acao_projecao_config', 'fluxo-config' => 'acao_fluxo_config', 'cronograma-importado' => 'acao_cronograma_importado', 'rdo/validar' => 'acao_rdo_validar', 'qualidade' => 'acao_qualidade', 'vinculos' => 'acao_vinculos', 'fixadores-atividade' => 'acao_fixadores_atividade', 'cadastro-faltantes' => 'acao_cadastro_faltantes',
+        'planejamento' => 'acao_salvar_planejamento', 'planos' => 'acao_planos', 'cliente-contrato' => 'acao_cliente_contrato', 'projecao-config' => 'acao_projecao_config', 'fluxo-config' => 'acao_fluxo_config', 'cronograma-importado' => 'acao_cronograma_importado', 'cronograma-equipes' => 'acao_cronograma_equipes', 'rdo/validar' => 'acao_rdo_validar', 'qualidade' => 'acao_qualidade', 'vinculos' => 'acao_vinculos', 'fixadores-atividade' => 'acao_fixadores_atividade', 'cadastro-faltantes' => 'acao_cadastro_faltantes',
         'dados-producao/importar' => 'acao_importar_snapshot',
         'machine-token/gerar' => 'acao_gerar_machine_token',
         'machine-token/revogar' => 'acao_revogar_machine_token',
@@ -5527,4 +5531,44 @@ function acao_atualizar_datas_cronograma(array $corpo, array $usuario)
     }
 
     return ['atualizados' => $atualizados];
+}
+
+
+// Equipes por atividade do catálogo, armazenadas por obra sem alterar o catálogo financeiro.
+function cronograma_equipes_chave($empresa, $codigo) { return json_encode([trim($empresa), trim($codigo)], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES); }
+function cronograma_equipes_doc() {
+    $d = json_decode((string)sistema_ler('cronograma_equipes', '{"rev":0,"itens":{}}'), true);
+    return is_array($d) && is_array($d['itens'] ?? null) ? $d : ['rev'=>0,'itens'=>[]];
+}
+function cronograma_equipes_ler(array $usuario) {
+    $d = cronograma_equipes_doc(); $restrita = usuario_empresa_restrita($usuario);
+    if ($restrita !== '') { foreach ($d['itens'] as $k=>$v) { $id = json_decode($k, true); if (!is_array($id) || mb_strtoupper(trim($id[0] ?? ''),'UTF-8') !== mb_strtoupper(trim($restrita),'UTF-8')) unset($d['itens'][$k]); } }
+    $d['itens'] = (object)$d['itens']; return $d;
+}
+function cronograma_equipes_validar(array $corpo, array $catalogo, string $restrita = '') {
+    $lista = $corpo['itens'] ?? null;
+    if (!is_array($lista) || !$lista || count($lista)>3000) throw new ErroValidacao('Informe de 1 a 3000 atividades.');
+    $permitidos=[]; foreach ($catalogo as $a) $permitidos[cronograma_equipes_chave((string)$a['empresa'],(string)$a['codigo'])]=true;
+    $novos=[];
+    foreach ($lista as $r) {
+        if (!is_array($r) || !is_string($r['empresa'] ?? null) || !is_string($r['codigo'] ?? null)) throw new ErroValidacao('Atividade inválida.');
+        $empresa=trim($r['empresa']); $codigo=trim($r['codigo']); $k=cronograma_equipes_chave($empresa,$codigo);
+        if (!isset($permitidos[$k])) throw new ErroValidacao('Atividade não encontrada no catálogo desta obra. Recarregue a tela.');
+        if ($restrita!=='' && mb_strtoupper(trim($restrita),'UTF-8')!==mb_strtoupper($empresa,'UTF-8')) throw new ErroValidacao('Só é permitido alterar o efetivo da sua empresa.');
+        $n=$r['pessoas'] ?? null;
+        if ($n!==null && (!is_numeric($n) || !is_finite((float)$n) || $n<0 || $n>10000 || floor((float)$n)!=(float)$n)) throw new ErroValidacao('Pessoas: informe inteiro de 0 a 10000 ou deixe em branco.');
+        $e=$r['equipe'] ?? ''; if (!is_string($e) || mb_strlen(trim($e),'UTF-8')>100) throw new ErroValidacao('Nome da equipe inválido (máximo 100 caracteres).');
+        $novos[$k]=['pessoas'=>$n===null?null:(int)$n,'equipe'=>trim($e),'constante'=>!empty($r['constante'])];
+    }
+    return $novos;
+}
+function acao_cronograma_equipes(array $corpo, array $usuario) {
+    $d=cronograma_equipes_doc();
+    if (!isset($corpo['rev']) || (int)$corpo['rev']!==(int)($d['rev']??0)) throw new ErroValidacao('Outra pessoa atualizou as equipes. Reabra a tela antes de salvar.');
+    $novos=cronograma_equipes_validar($corpo,q('SELECT empresa, codigo FROM bm_atividades')->fetchAll(),usuario_empresa_restrita($usuario));
+    foreach ($novos as $k=>$v) $d['itens'][$k]=$v;
+    $d['rev']=(int)($d['rev']??0)+1;
+    $d['atualizado_em']=(new DateTimeImmutable('now',new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d H:i:s');
+    sistema_gravar('cronograma_equipes',json_encode($d,JSON_UNESCAPED_UNICODE));
+    return ['salvos'=>count($novos),'config'=>cronograma_equipes_ler($usuario)];
 }
