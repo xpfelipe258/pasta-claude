@@ -5558,7 +5558,10 @@ function cronograma_equipes_validar(array $corpo, array $catalogo, string $restr
         $n=$r['pessoas'] ?? null;
         if ($n!==null && (!is_numeric($n) || !is_finite((float)$n) || $n<0 || $n>10000 || floor((float)$n)!=(float)$n)) throw new ErroValidacao('Pessoas: informe inteiro de 0 a 10000 ou deixe em branco.');
         $e=$r['equipe'] ?? ''; if (!is_string($e) || mb_strlen(trim($e),'UTF-8')>100) throw new ErroValidacao('Nome da equipe inválido (máximo 100 caracteres).');
-        $novos[$k]=['pessoas'=>$n===null?null:(int)$n,'equipe'=>trim($e),'constante'=>!empty($r['constante'])];
+        if (isset($r['compartilhar']) && !is_bool($r['compartilhar'])) throw new ErroValidacao('Compartilhar equipe deve ser sim ou não.');
+        $compartilhar = $r['compartilhar'] ?? (trim($e) !== '');
+        if ($compartilhar && trim($e) === '') throw new ErroValidacao('Informe qual equipe será compartilhada.');
+        $novos[$k]=['pessoas'=>$n===null?null:(int)$n,'equipe'=>$compartilhar?trim($e):'','compartilhar'=>$compartilhar,'constante'=>!empty($r['constante'])];
     }
     return $novos;
 }
