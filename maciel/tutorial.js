@@ -129,6 +129,7 @@ const TUT_TOPICOS = [
       ['Inspeção de frentes', 'Verificação do SESMT, antes do trabalho, dos equipamentos de içamento e das frentes de serviço. Gera o relatório técnico de SST e liberação das atividades.'],
       ['Relatório para o cliente / da gestão', 'Para o cliente: a capa traz a sua empresa e o logo do cliente. Da gestão: uso interno, a capa traz só a sua empresa. Os logos ficam em Configurações › Logos dos relatórios desta obra.'],
       ['Transferência de saldo', 'Passar o saldo de atividades de uma empresa para outra depois de um BM fechado. A atividade igual é somada na empresa que recebe; a que ela não tem entra como nova; tudo fica registrado em Descontos e aditivos.'],
+      ['Atividade de execução', 'Atividade que a ESTRUTURA MONTAGENS (fiscalização) recebeu de uma montadora por transferência de saldo. Ela é lançada pela empresa, como numa montadora, e não pelo avanço da obra.'],
       ['Código da inspeção', 'Número único de cada inspeção do SESMT (ex.: ROT-INSP-202601), criado ao salvar e impresso no relatório. Serve para achar e citar a inspeção depois.'],
       ['NR', 'Norma Regulamentadora do Ministério do Trabalho (ex.: NR-11 movimentação de cargas, NR-35 trabalho em altura).'],
       ['Não conformidade (NC)', 'Um serviço feito fora do padrão. A empresa responde com a correção e foto; a gerenciadora aprova ou reprova.'],
@@ -570,9 +571,11 @@ const TUT_TOPICOS = [
     ],
     dica: 'Equipamento mensal com responsável aparece como "locação mensal" no BM; o uso diário dele não é cobrado em duplicidade.' },
 
-  { id: 'bm', mod: 'fin', aba: 'bm', titulo: 'Medição (BM)', novo: '2026-12-18',
+  { id: 'bm', mod: 'fin', aba: 'bm', titulo: 'Medição (BM)', novo: '2026-12-22',
     resumo: 'O boletim de medição de cada empresa: catálogo de atividades, quantidades, valores e descontos.',
     passos: [
+      { t: 'Transferência para a ESTRUTURA MONTAGENS: ela numera os itens de outro jeito (a Portaria é o item 3.3.2 dela). As atividades que ela recebe entram no item dela ligado ao mesmo serviço da obra, como EXECUÇÃO (selo azul "execução"), separadas da fiscalização e no preço de quem cedeu. A execução é lançada em Lançamentos como em qualquer montadora e esse lançamento também move o avanço da fiscalização.' },
+      { t: 'Para mudar a quantidade ou o valor do que foi transferido: Medição (BM) › Catálogo de atividades, quadro "Transferências de saldo" › "Ajustar quantidade e valores". Escolha definir, adicionar ou deduzir, informe o motivo e confirme. Muda nos catálogos das duas empresas; os BMs fechados não mudam.', alvo: '#segBmEmp' },
       { t: 'ESTRUTURA MONTAGENS faz a fiscalização e o apoio técnico à montagem. Ela não lança produção: em Medição (BM), escolha ESTRUTURA MONTAGENS. Cada atividade é medida pelo avanço da obra: o que as montadoras já fizeram dividido pelo total delas. O % do item é a soma de peso × avanço, e o valor medido é esse % × o valor do item.', alvo: '#segBmEmp', novo: '2026-12-18' },
       { t: 'No Boletim da ESTRUTURA MONTAGENS, o quadro Fórmula de medição mostra, em cada atividade, de onde vem o avanço (código das atividades de montagem), quanto já foi feito na obra e quanto isso dá em reais. O BM1 (03/09), o BM2 (05/10) e o BM3 (05/11/2026) já vêm fechados, iguais à planilha: R$ 95.762,44, R$ 76.469,99 e R$ 99.421,79. O contrato já tem o aditivo da Área de Vivência (R$ 957.977,90). O acumulado e o saldo aparecem no Boletim. Se a medição do BM em aberto ficar negativa, faltam lançamentos das montadoras. O quadro também sai no BM baixado.', alvo: '#bmCorpo', novo: '2026-12-18' },
       { t: 'Para registrar quem entra ou sai da ESTRUTURA MONTAGENS: em Gestão › Pessoal › Colaboradores (ou no SESMT), cadastre a pessoa com a empresa ESTRUTURA MONTAGENS e a data de admissão. Na saída, mude o status e informe a data de desligamento. O efetivo do dia vai em Pessoal › Efetivo diário. Ela também aparece em Consumo (uso de equipamentos) e em Suprimentos › Consumo físico (retiradas de material).', novo: '2026-12-18' },

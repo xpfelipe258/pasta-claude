@@ -2296,6 +2296,7 @@ function acao_bm_transferir(array $corpo, array $usuario)
     $porItem = function ($lista) { $m = []; foreach ($lista as $a) $m[$a['item']][] = $a; return $m; };
     $itDe = $porItem($ativDe); $itPara = $porItem($ativPara);
     $prefixo = bm_tr_prefixo($para);
+    $cfgAv = bm_avanco_cfg(); $avPara = isset($cfgAv[$para]);   // empresa de fiscalização: recebe como execução, no item ligado ao da obra
     $linhas = []; $totDe = 0; $totPara = 0; $usados = [];
     foreach ($ativDe as $a) {
         $qtd = (float)$a['qtd']; $real = min($qtd, $fech[$a['codigo']] ?? 0); $jaT = (float)($ja[$a['codigo']] ?? 0);
@@ -2308,16 +2309,22 @@ function acao_bm_transferir(array $corpo, array $usuario)
             unset($sel[$a['codigo']]);
         } else $saldo = $disp;
         $pDe = bm_transf_preco($a, $itDe[$a['item']]);
-        $par = bm_tr_par($a, $ativPara);
+        $par = $avPara ? null : bm_tr_par($a, $ativPara);
         $pPara = $par ? bm_transf_preco($par, $itPara[$par['item']]) : null;
         $somada = $pPara && $pPara['unit'] > 0;   // atividade igual com preço: soma; sem ela, atividade nova a preço da cedente
         $unit = $somada ? $pPara['unit'] : $pDe['unit'];
-        if ($somada) $cod = $par['codigo']; else { $cod = bm_tr_codigo_novo($prefixo, $a['codigo'], $usados); $usados[] = $cod; }
+        $extra = [];
+        if ($somada) $cod = $par['codigo'];
+        elseif ($avPara) {
+            $dst = bm_tr_destino_avanco($a, $ativPara, $cfgAv);
+            $cod = bm_tr_codigo_item($prefixo, $dst['item'], $usados); $usados[] = $cod;
+            $extra = ['item_para' => $dst['item'], 'item_desc_para' => $dst['item_desc'], 'atividade_para' => mb_substr($a['atividade'] . ' — execução (transferida da ' . $de . ')', 0, 250), 'execucao' => $dst['chave']];
+        } else { $cod = bm_tr_codigo_novo($prefixo, $a['codigo'], $usados); $usados[] = $cod; }
         $vDe = round($saldo * $pDe['unit'], 2); $vPara = round($saldo * $unit, 2);
         $totDe += $vDe; $totPara += $vPara;
         $linhas[] = ['codigo_de' => $a['codigo'], 'codigo_para' => $cod, 'modo' => $somada ? 'somada' : 'nova', 'item' => $a['item'], 'item_desc' => $a['item_desc'], 'atividade' => $a['atividade'], 'unidade' => $a['unidade'],
             'qtd' => $qtd, 'realizado' => $real, 'ja_transferido' => round($jaT, 4), 'disponivel' => $disp, 'saldo' => $saldo, 'unit_de' => $pDe['unit'], 'unit_para' => $unit,
-            'qtd_para_antes' => $somada ? (float)$par['qtd'] : 0, 'preco_de_cedente' => !$somada, 'valor_de' => $vDe, 'valor_para' => $vPara];
+            'qtd_para_antes' => $somada ? (float)$par['qtd'] : 0, 'preco_de_cedente' => !$somada, 'valor_de' => $vDe, 'valor_para' => $vPara] + $extra;
     }
     if ($sel) throw new ErroValidacao('Atividade sem saldo disponível na seleção: ' . implode(', ', array_keys($sel)) . '.');
     $pers = bm_periodos_numerados($de); $corte = isset($pers[$n]) ? substr((string)$pers[$n], 0, 10) : '';

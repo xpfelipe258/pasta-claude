@@ -148,7 +148,7 @@ function dashobras_medicao($obraId, array $datas)
         // empresa medida pelo avanço da obra (fiscalização): quantidade × fração executada pelas montadoras nas atividades ligadas
         $cfgAv = function_exists('bm_avanco_cfg') ? bm_avanco_cfg() : [];
         $realizado = function ($a, $ate) use ($realBase, $cfgAv, $ativ) {
-            if (!isset($cfgAv[$a['empresa']])) { return $realBase($a, $ate); }
+            if (!bm_avanco_mede($cfgAv, $a)) { return $realBase($a, $ate); }   // execução recebida por transferência: lançada
             return (float)$a['qtd'] * bm_avanco_fracao(bm_avanco_fontes($cfgAv, $a), $ativ, $realBase, $ate, $cfgAv);
         };
         // itens (empresa + item): valor do contrato e pesos

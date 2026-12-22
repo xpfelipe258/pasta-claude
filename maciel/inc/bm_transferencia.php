@@ -55,6 +55,41 @@ function bm_tr_codigo_novo($prefixo, $codDe, array $usados)
     return $c;
 }
 
+// Empresa de fiscalização (medida pelo avanço da obra) que recebe saldo de uma montadora: a numeração dos itens dela não é a da obra
+// (ex.: a Portaria é o item 3.3.3 na obra e 3.3.2 na ESTRUTURA MONTAGENS). O destino é o item dela ligado (fontes) ao mesmo item da obra;
+// sem ligação, o item da obra (ou item-T, se o número já existir com outro conteúdo). A atividade nunca é somada à de fiscalização:
+// entra como atividade de EXECUÇÃO, lançada pela empresa, a preço da cedente (editável em Ajustar transferência).
+function bm_tr_destino_avanco(array $a, array $ativPara, array $cfg)
+{
+    $chave = bm_avanco_chave($a['codigo']);
+    $itemObra = preg_replace('/-[^-]+$/', '', $chave);
+    $conta = [];
+    foreach ($ativPara as $b) {
+        $exe = bm_avanco_execucao($cfg, $b['empresa']);
+        $chaves = isset($exe[$b['codigo']]) ? [(string)$exe[$b['codigo']]] : bm_avanco_fontes($cfg, $b);
+        foreach ($chaves as $f) if (preg_replace('/-[^-]+$/', '', (string)$f) === $itemObra) $conta[$b['item']] = ($conta[$b['item']] ?? 0) + 1;
+    }
+    if ($conta) {
+        arsort($conta); $item = (string)array_key_first($conta);
+        foreach ($ativPara as $b) if ((string)$b['item'] === $item) return ['item' => $item, 'item_desc' => $b['item_desc'], 'chave' => $chave];
+    }
+    $item = (string)$a['item'];
+    foreach ($ativPara as $b) if ((string)$b['item'] === $item) { $item .= '-T'; break; }
+    return ['item' => $item, 'item_desc' => $a['item_desc'], 'chave' => $chave];
+}
+
+// Próximo código livre num item da empresa (PREFIXO-item-NN).
+function bm_tr_codigo_item($prefixo, $item, array $usados)
+{
+    $n = 0;
+    foreach (q('SELECT codigo FROM bm_atividades WHERE codigo LIKE ?', [$prefixo . '-' . $item . '-%'])->fetchAll(PDO::FETCH_COLUMN) as $c) {
+        if (preg_match('/-(\d+)$/', $c, $m)) $n = max($n, (int)$m[1]);
+    }
+    foreach ($usados as $c) if (strpos($c, $prefixo . '-' . $item . '-') === 0 && preg_match('/-(\d+)$/', $c, $m)) $n = max($n, (int)$m[1]);
+    do { $n++; $c = $prefixo . '-' . $item . '-' . str_pad((string)$n, 2, '0', STR_PAD_LEFT); } while (in_array($c, $usados, true) || q('SELECT 1 FROM bm_atividades WHERE codigo = ?', [$c])->fetchColumn());
+    return $c;
+}
+
 // Ajusta um item do catálogo de uma empresa: $deltas = [codigo => [dq, dv]] (quantidade e valor R$ a somar; negativos para tirar),
 // $novas = linhas novas [codigo, item_desc, atividade, unidade, qtd, valor, controle, obs]. Cada atividade guarda o próprio valor
 // (o valor do item passa a ser a soma e os pesos são refeitos pelo valor), então o preço unitário das demais não muda.
@@ -111,7 +146,7 @@ function bm_tr_aplicar(array $reg)
 {
     $de = $reg['de']; $para = $reg['para'];
     $data = isset($reg['data']) ? implode('/', array_reverse(explode('-', $reg['data']))) : '';
-    $ded = []; $add = []; $novasPorItem = []; $descItem = []; $kGiver = [];
+    $ded = []; $add = []; $novasPorItem = []; $descItem = []; $kGiver = []; $exec = [];
     $ativDe = []; foreach (q('SELECT * FROM bm_atividades WHERE empresa = ?', [$de])->fetchAll() as $a) $ativDe[$a['codigo']] = $a;
     $ativPara = []; foreach (q('SELECT * FROM bm_atividades WHERE empresa = ?', [$para])->fetchAll() as $a) $ativPara[$a['codigo']] = $a;
     $servicos = [];
@@ -128,14 +163,24 @@ function bm_tr_aplicar(array $reg)
             $add[$b['item']][$b['codigo']] = [$s, round($s * (float)$l['unit_para'], 6)];
             if (bm_tr_servico_escopo($para, $b['controle'], $b['qtd'], $s)) $servicos[] = "$para " . $b['controle'];
         } else {
-            $novasPorItem[$a['item']][] = ['codigo' => $l['codigo_para'], 'item_desc' => $a['item_desc'], 'atividade' => $a['atividade'], 'unidade' => $a['unidade'],
+            $itP = (string)($l['item_para'] ?? $a['item']);
+            $novasPorItem[$itP][] = ['codigo' => $l['codigo_para'], 'item_desc' => $l['item_desc_para'] ?? $a['item_desc'], 'atividade' => $l['atividade_para'] ?? $a['atividade'], 'unidade' => $a['unidade'],
                 'qtd' => $s, 'valor' => round($s * (float)$l['unit_para'], 6), 'controle' => null,
                 'obs' => "Transferida da $de ({$a['codigo']}) após o BM{$reg['bm']} em $data — transferência nº {$reg['id']}"];
+            if (!isset($kGiver[$itP])) $kGiver[$itP] = $kGiver[$a['item']];
+            if (!empty($l['execucao'])) $exec[$l['codigo_para']] = (string)$l['execucao'];
         }
     }
     foreach ($ded as $item => $d) bm_tr_item_ajustar($de, $item, $d);
     $itens = array_unique(array_merge(array_keys($add), array_keys($novasPorItem)));
     foreach ($itens as $item) bm_tr_item_ajustar($para, (string)$item, $add[$item] ?? [], $novasPorItem[$item] ?? [], $kGiver[$item] ?? null);
+    if ($exec) {   // empresa de fiscalização: as atividades recebidas são de execução (lançadas), ligadas à chave da obra de origem
+        $cfg = bm_avanco_cfg();
+        if (isset($cfg[$para])) {
+            $cfg[$para]['execucao'] = (object)array_merge(bm_avanco_execucao($cfg, $para), $exec);
+            sistema_gravar('bm_avanco_obra', json_encode($cfg, JSON_UNESCAPED_UNICODE));
+        }
+    }
     return ['servicos' => $servicos];
 }
 
@@ -152,7 +197,7 @@ function bm_tr_descricoes(array $reg)
     $nov = array_values(array_filter($reg['linhas'], function ($l) { return ($l['modo'] ?? '') !== 'somada'; }));
     $nf = function ($v) { return rtrim(rtrim(number_format((float)$v, 2, ',', '.'), '0'), ','); };
     $ex = function ($ls) use ($nf) { $t = array_map(function ($l) use ($nf) { return bm_copia_sufixo($l['codigo_para']) . ' +' . $nf($l['saldo']) . ' ' . $l['unidade']; }, array_slice($ls, 0, 3)); return implode('; ', $t) . (count($ls) > 3 ? '…' : ''); };
-    $recebe = "Transferência nº {$reg['id']}: saldo recebido da {$reg['de']} após o BM{$reg['bm']} — " . count($som) . ' atividade(s) somada(s) às existentes' . ($som ? ' (' . $ex($som) . ')' : '') . ' e ' . count($nov) . ' nova(s)' . ($nov ? ' (' . $ex($nov) . ')' : '') . ", preço da {$reg['para']}";
+    $recebe = "Transferência nº {$reg['id']}: saldo recebido da {$reg['de']} após o BM{$reg['bm']} — " . count($som) . ' atividade(s) somada(s) às existentes' . ($som ? ' (' . $ex($som) . ')' : '') . ' e ' . count($nov) . ' nova(s)' . ($nov ? ' (' . $ex($nov) . ')' : '') . ($som ? ", preço da {$reg['para']}" : ", preço da {$reg['de']}") . (array_filter($nov, function ($l) { return !empty($l['execucao']); }) ? ' (execução)' : '');
     $cede = "Transferência nº {$reg['id']}: saldo cedido para a {$reg['para']} após o BM{$reg['bm']} — " . count($reg['linhas']) . ' atividade(s); quantidade e valor saem do catálogo da ' . $reg['de'];
     return ['recebe' => mb_substr($recebe, 0, 250), 'cede' => mb_substr($cede, 0, 250)];
 }

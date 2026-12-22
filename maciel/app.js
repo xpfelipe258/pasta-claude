@@ -1159,7 +1159,7 @@ function renderLanc() {
     return `<button data-emp="${esc(e.aba)}" class="${e.aba === empSel ? 'ativa' : ''}">${esc(e.nome)}${n ? ` <span class="contador">${n}</span>` : ''}</button>`;
   }).join('');
   const e = M.empresas.find(x => x.aba === empSel);
-  $('#btnLancarProducao').hidden = !lancPodeEditar() || !e || !bmAtiv(e.nome).length || bmEhAvanco(e.nome);   // fiscalização não lança produção
+  $('#btnLancarProducao').hidden = !lancPodeEditar() || !e || !bmAtiv(e.nome).length || bmAtiv(e.nome).every(bmMedeAvanco);   // fiscalização não lança produção (só as atividades de execução recebidas por transferência)
   renderLancCartoes(e);
   if (!e) return;
   $('#tabLanc').className = '';
@@ -1211,7 +1211,7 @@ function lancAtualizarCampos() {
 function abrirLancProducao(codigo) {
   if (!lancPodeEditar() || salvando) return;
   const e = M.empresas.find(x => x.aba === empSel);
-  const ats = e ? bmAtiv(e.nome) : [];
+  const ats = e ? bmAtiv(e.nome).filter(a => !bmMedeAvanco(a)) : [];
   if (!ats.length) { toast('Cadastre uma atividade no catálogo do BM.', true); return; }
   const dlg = $('#dlgLancProducao');
   dlg.dataset.aba = e.aba;
@@ -6608,6 +6608,12 @@ function bmManualAcum(a, ate) {
 // ligadas (Σ executado pelas montadoras ÷ Σ quantidade delas, mesmo código sem o prefixo). Configuração: M.bm_avanco_obra (inc/bm_avanco.php).
 const bmAvancoCfg = () => (M && M.bm_avanco_obra) || {};
 const bmEhAvanco = emp => !!bmAvancoCfg()[emp];
+// Atividade de EXECUÇÃO numa empresa de fiscalização (recebida por transferência de saldo de uma montadora): {codigo: chave da obra}.
+// É lançada como a de qualquer montadora e entra no avanço da obra pela chave de origem (ex.: 3.3.3-01 = Portaria na obra).
+const bmAvancoExec = emp => (bmAvancoCfg()[emp] || {}).execucao || {};
+const bmEhExecAv = a => !!a && bmEhAvanco(a.empresa) && Object.prototype.hasOwnProperty.call(bmAvancoExec(a.empresa), a.codigo);
+const bmMedeAvanco = a => !!a && bmEhAvanco(a.empresa) && !bmEhExecAv(a);
+const bmChaveObra = a => (bmEhExecAv(a) ? String(bmAvancoExec(a.empresa)[a.codigo]) : bmSufixo(a.codigo));
 function bmAvancoFontes(a) {
   const f = (bmAvancoCfg()[a.empresa] || {}).fontes || {};
   return Object.prototype.hasOwnProperty.call(f, a.codigo) ? (f[a.codigo] || []) : [bmSufixo(a.codigo)];
@@ -6621,7 +6627,7 @@ function bmAvancoObra(chaves, ate) {
   const alvo = new Set(chaves), ativs = [];
   let real = 0, qtd = 0;
   base.forEach(x => {
-    if (bmEhAvanco(x.empresa) || !alvo.has(bmSufixo(x.codigo))) return;
+    if (bmMedeAvanco(x) || !alvo.has(bmChaveObra(x))) return;
     const q = +x.qtd || 0; if (q <= 0) return;
     const r = Math.min(q, bmRealCapTransf(x.empresa, x, ate));
     qtd += q; real += r; ativs.push({ a: x, real: r, qtd: q });
@@ -6638,8 +6644,8 @@ function bmAvancoFormulaHtml(emp, p, r, rel) {
   r.itens.forEach(it => {
     linhas += `<tr class="${rel ? 'grp' : 'linha-item'}"><td colspan="2"><b>${esc(it.item)}</b> ${esc(cap(it.desc).slice(0, 110))}${it.desc.length > 110 ? '…' : ''}</td><td class="n"><b>${rs2(it.valor[R])}</b></td><td></td><td></td><td class="n"><b>${pc(it.pct)}</b></td><td class="n"><b>${rs2(it.pct * it.valor[R])}</b></td></tr>`;
     it.ats.forEach(x => {
-      const a = cat.get(x.a.codigo) || x.a, fontes = bmAvancoFontes(a), ob = fontes.length ? bmAvancoObra(fontes, p.fim) : null;
-      const quem = ob && ob.ativs.length ? [...new Set(ob.ativs.map(y => y.a.codigo))].join(', ') : (fontes.length ? fontes.join(', ') + ' (sem atividade na obra)' : 'sem atividade de montagem ligada');
+      const a = cat.get(x.a.codigo) || x.a, exe = bmEhExecAv(a), fontes = exe ? [] : bmAvancoFontes(a), ob = exe ? { real: x.real, qtd: +a.qtd || 0, frac: x.pct, ativs: [] } : fontes.length ? bmAvancoObra(fontes, p.fim) : null;
+      const quem = exe ? `execução própria (lançamentos) · obra ${bmChaveObra(a)}` : ob && ob.ativs.length ? [...new Set(ob.ativs.map(y => y.a.codigo))].join(', ') : (fontes.length ? fontes.join(', ') + ' (sem atividade na obra)' : 'sem atividade de montagem ligada');
       const peso = (x.a.peso || 0) / (it.somaPesos || 1);
       linhas += `<tr><td class="sub-ativ">${esc(x.a.atividade)}</td><td class="nota">${esc(quem)}</td><td class="n">${pc(peso)}</td>
         <td class="n">${ob ? nf(ob.real, 1) + ' de ' + nf(ob.qtd, 1) + ' ' + esc(x.a.unidade || '') : '—'}</td><td class="n">${ob ? pc(ob.frac) : '0,00%'}</td>
@@ -6653,7 +6659,7 @@ function bmAvancoFormulaHtml(emp, p, r, rel) {
     <div class="tabela-rolagem"><table class="tabela-bm" data-sem-limite><thead><tr><th>Item / atividade</th><th>Atividades de montagem da obra (fonte)</th><th class="n">Peso / valor</th><th class="n">Executado na obra</th><th class="n">Avanço da obra</th><th class="n">% no item</th><th class="n">Medido (R$)</th></tr></thead><tbody>${linhas}</tbody></table></div></div>`;
 }
 function bmRealizado(a, ate) {
-  if (bmEhAvanco(a.empresa)) return (+a.qtd || 0) * bmAvancoObra(bmAvancoFontes(a), ate).frac;
+  if (bmMedeAvanco(a)) return (+a.qtd || 0) * bmAvancoObra(bmAvancoFontes(a), ate).frac;
   if (bmManual()) return bmManualAcum(a, ate);
   if (a.controle) {
     const e = empresa(a.empresa), col = colDe(e, a.controle);
@@ -7260,7 +7266,7 @@ function renderBMPeriodos(box) {
 // Atividade igual na que recebe (mesmo código sem o prefixo e mesma unidade) = SOMADA; sem ela = atividade NOVA com o mesmo código.
 function bmTransfDestino(l, r) {
   if (l.modo === 'somada') return `<span class="farol f-verde">SOMADA</span> <span class="nota">${esc(l.codigo_para)}${l.qtd_para_antes != null && l.qtd_para_antes !== '' ? ` · ${nf(+l.qtd_para_antes, 2)} → ${nf(+l.qtd_para_antes + +l.saldo, 2)} ${esc(l.unidade || '')}` : ''}</span>`;
-  if (l.modo === 'nova') return `<span class="farol f-amarelo">NOVA</span> <span class="nota">${esc(l.codigo_para)}</span>`;
+  if (l.modo === 'nova') return `<span class="farol f-amarelo">NOVA</span>${l.execucao ? ' <span class="farol f-azul" title="Atividade de execução: lançada pela empresa, separada da fiscalização">EXECUÇÃO</span>' : ''} <span class="nota">${esc(l.codigo_para)}${l.item_para ? ' · item ' + esc(l.item_para) : ''}</span>`;
   return `<span class="nota">${esc(l.codigo_para || '—')}${r.item_para ? ' · item ' + esc(r.item_para) : ''}</span>`;   // transferência antiga (item ADT)
 }
 function bmTransfTabela(r, comCedente = true) {
@@ -7321,7 +7327,7 @@ function bmTransfAbrir(de) {
     try {
       ultimo = await postar(API + 'bm/transferir', { de, para, simular: true });
       if (!ultimo.linhas.length) { alvo.innerHTML = `<p class="vazio">A ${esc(de)} não tem saldo para transferir depois do BM${ultimo.bm}.</p>`; return; }
-      alvo.innerHTML = `<p><b>Após o BM${ultimo.bm} da ${esc(de)}:</b> ${ultimo.linhas.length} atividade(s) com saldo · todo o saldo = ${rs2(ultimo.total_de)} a preço da ${esc(de)} · ${rs2(ultimo.total_para)} a preço da ${esc(para)}</p>` + bmTransfSelHtml(ultimo);
+      alvo.innerHTML = `<p><b>Após o BM${ultimo.bm} da ${esc(de)}:</b> ${ultimo.linhas.length} atividade(s) com saldo · todo o saldo = ${rs2(ultimo.total_de)} a preço da ${esc(de)} · ${rs2(ultimo.total_para)} a preço da ${esc(para)}</p>${bmEhAvanco(para) ? `<p class="aviso">A ${esc(para)} é medida pelo avanço da obra (fiscalização) e numera os itens de outro jeito: as atividades entram como <b>EXECUÇÃO</b> (lançadas por ela) no item dela ligado ao mesmo item da obra, a preço da ${esc(de)}, sem somar à fiscalização. Depois de transferir, ajuste quantidade e valores em Catálogo › Transferências de saldo.</p>` : ''}` + bmTransfSelHtml(ultimo);
       const marcarTodas = v => { dlg.querySelectorAll('[data-bt-chk]').forEach(c => { c.checked = v; }); recalc(); };
       alvo.querySelector('[data-bt-chk-todas]').onchange = ev => marcarTodas(ev.target.checked);
       alvo.querySelector('[data-bt-todas]').onclick = () => marcarTodas(true);
@@ -7351,8 +7357,23 @@ function bmTransfVer(id) {
     <div class="tiles">${bmTile('Atividades transferidas', nf(r.linhas.length, 0), r.ajustado ? `${nSom} somada(s) · ${nNov} nova(s)` : 'saldo depois do fechamento do BM' + r.bm, 'var(--acento)')}${bmTile(`Valor cedido pela ${r.de}`, rs2(r.total_de), `quantidade transferida a preço da ${r.de}`, 'var(--vermelho)')}${bmTile(`Recebido pela ${r.para}`, rs2(r.total_para), r.ajustado ? `somado no catálogo · preço da ${r.para}` : `item ${r.item_para || ''} · preço da ${r.para}`, 'var(--verde)')}${bmTile('Diferença de preço', rs2(r.total_para - r.total_de), `${r.para} − ${r.de}`, 'var(--fg3)')}</div>
     ${bmTransfTabela(r)}
     ${(r.alteracoes || []).length ? `<details><summary>Histórico de ajustes (${r.alteracoes.length})</summary>${r.alteracoes.map(h => `<p><b>${esc(h.modo === 'catalogo' ? 'Saldo entre empresas' : 'Crédito/desconto no BM')}</b> · ${esc(h.em || '')} · ${esc(h.por || '')}<br>${esc(h.motivo || '')}${h.modo === 'financeiro' ? `<br>${esc(h.empresa)} · BM${esc(String(h.bm))} · ${rs2(h.valor)}` : ''}</p>`).join('')}</details>` : ''}
-    <div class="acoes"><button type="button" class="btn primario" data-bt-fechar>Fechar</button></div></form>`);
+    <div class="acoes">${bmTransfPodeAjustar(r) ? '<button type="button" class="btn" data-bt-ajustar>Ajustar quantidade e valores</button>' : ''}<button type="button" class="btn primario" data-bt-fechar>Fechar</button></div></form>`);
   dlg.querySelector('[data-bt-fechar]').onclick = () => dlg.close();
+  const aj = dlg.querySelector('[data-bt-ajustar]'); if (aj) aj.onclick = () => { dlg.close(); bmTransfEditar(r.id); };
+}
+const bmTransfPodeAjustar = r => !!r && !!r.ajustado && (D?.usuario?.perfil === 'admin' || !!D?.usuario?.admin_obra);
+// Catálogo: transferências de saldo em que a empresa cedeu ou recebeu atividades, com Ver e Ajustar (quantidade e valores).
+function bmTransfCatalogoHtml(emp) {
+  const ts = bmTransfs().filter(t => t.de === emp || t.para === emp);
+  if (!ts.length) return '';
+  return `<div class="bloco"><div class="bloco-cab"><h2>Transferências de saldo — ${esc(emp)}</h2></div>
+    <p class="nota">Atividades que a ${esc(emp)} cedeu ou recebeu de outra empresa. <b>Ajustar quantidade e valores</b> muda o que foi transferido nos catálogos das duas empresas (os BMs fechados não mudam) e fica no histórico da transferência.</p>
+    <div class="tabela-rolagem"><table data-sem-ferramentas><thead><tr><th>Nº</th><th>Data</th><th>De → para</th><th>Atividades (na empresa que recebe)</th><th class="n">Valor cedido</th><th class="n">Valor recebido</th><th></th></tr></thead><tbody>
+    ${ts.map(t => `<tr><td>${esc(String(t.id))}</td><td>${fdA(t.data)}</td><td>${esc(t.de)} → ${esc(t.para)}${(t.alteracoes || []).length ? `<div class="nota">ajustada ${t.alteracoes.length}×</div>` : ''}</td>
+      <td>${(t.linhas || []).map(l => `<div><span class="nota">${esc(l.codigo_para || l.codigo_de)}</span> ${esc(l.atividade_para || l.atividade)} · ${nf(+l.saldo || 0, 2)} ${esc(l.unidade || '')}</div>`).join('')}</td>
+      <td class="n">${rs2(t.total_de)}</td><td class="n">${rs2(t.total_para)}</td>
+      <td style="white-space:nowrap"><button class="link" data-bm-transf-ver="${t.id}">Ver</button>${bmTransfPodeAjustar(t) ? ` · <button class="link" data-bm-transf-editar="${t.id}">Ajustar quantidade e valores</button>` : ''}</td></tr>`).join('')}
+    </tbody></table></div></div>`;
 }
 
 
@@ -7367,7 +7388,7 @@ function bmTransfEditar(id, modo = 'catalogo') {
     ${modo === 'catalogo' ? `<p class="nota">Altera a quantidade e os valores dos catálogos da ${esc(r.de)} e da ${esc(r.para)}. Os BMs fechados permanecem registrados. Não gera crédito ou desconto no BM.</p>
       <label>Como ajustar <select data-te-op><option value="definir">Definir valores finais</option><option value="adicionar">Adicionar ao transferido</option><option value="deduzir">Deduzir do transferido</option></select></label>
       <div class="tabela-rolagem" style="max-height:48vh"><table data-sem-ferramentas><thead><tr><th>Atividade</th><th>Quantidade</th><th>Valor cedido (R$) · ${esc(r.de)}</th><th>Valor recebido (R$) · ${esc(r.para)}</th><th>Após o ajuste</th></tr></thead><tbody>
-      ${r.linhas.map((l, i) => `<tr data-te-linha="${i}"><td><b>${esc(l.codigo_de)}</b><br>${esc(l.atividade)}<div class="nota">Atual: ${nf(l.saldo, 4)} ${esc(l.unidade || '')} · ${rs2(l.valor_de)} / ${rs2(l.valor_para)}</div></td><td><input aria-label="Quantidade ${esc(l.codigo_de)}" type="number" min="0" step="0.0001" data-te-q value="${num(l.saldo)}" style="width:100px"> ${esc(l.unidade || '')}</td><td><input aria-label="Valor cedido ${esc(l.codigo_de)}" type="number" min="0" step="0.01" data-te-de value="${num(l.valor_de)}" style="width:120px"></td><td><input aria-label="Valor recebido ${esc(l.codigo_de)}" type="number" min="0" step="0.01" data-te-para value="${num(l.valor_para)}" style="width:120px"></td><td data-te-prev></td></tr>`).join('')}</tbody></table></div>`
+      ${r.linhas.map((l, i) => `<tr data-te-linha="${i}"><td><b>${esc(l.codigo_de)}</b>${l.codigo_para ? ` <span class="nota">→ ${esc(l.codigo_para)}</span>` : ''}<br>${esc(l.atividade)}<div class="nota">Atual: ${nf(l.saldo, 4)} ${esc(l.unidade || '')} · ${rs2(l.valor_de)} / ${rs2(l.valor_para)}</div></td><td><input aria-label="Quantidade ${esc(l.codigo_de)}" type="number" min="0" step="0.0001" data-te-q value="${num(l.saldo)}" style="width:100px"> ${esc(l.unidade || '')}</td><td><input aria-label="Valor cedido ${esc(l.codigo_de)}" type="number" min="0" step="0.01" data-te-de value="${num(l.valor_de)}" style="width:120px"></td><td><input aria-label="Valor recebido ${esc(l.codigo_de)}" type="number" min="0" step="0.01" data-te-para value="${num(l.valor_para)}" style="width:120px"></td><td data-te-prev></td></tr>`).join('')}</tbody></table></div>`
       : `<p class="nota">Lança um ajuste financeiro separado em Descontos e aditivos. Crédito aumenta o valor a faturar; desconto reduz. Não altera a quantidade nem o valor transferidos nos catálogos.</p>
       <div class="grade-2"><label>Empresa<select data-te-empresa>${[r.de, r.para].map(e => `<option${e === emp ? ' selected' : ''}>${esc(e)}</option>`).join('')}</select></label><label>BM em aberto<select data-te-bm></select></label>
       <label>Operação<select data-te-finop><option value="desconto">Deduzir — desconto no BM</option><option value="credito">Adicionar — crédito no BM</option></select></label><label>Quantidade<input type="number" min="0.0001" step="0.0001" value="1" data-te-quantidade required></label><label>Valor unitário (R$)<input type="number" min="0.000001" step="0.000001" data-te-unitario required></label></div>`}
@@ -7443,13 +7464,15 @@ function renderBMCatalogo(box) {
   its.forEach(it => {
     h += `<tr class="grupo-item"><td colspan="3"><b>${esc(it.item)}</b> ${esc(cap(it.desc))}</td><td class="n" colspan="2">Valor do item</td><td class="n"><b>${rs2(it.valor['RÓTULA'])}</b></td><td class="n"><b>${pc(it.valor['RÓTULA'] || 0)}</b></td><td></td>
       <td colspan="3">${it.pesosAjustados ? `<span class="farol f-amarelo">pesos somam ${nf(it.somaPesos * 100, 1)}%</span>` : ''}</td></tr>`;
-    it.ats.forEach(x => { const pr = bmPrecoAtividade(it, x.a); h += `<tr><td class="nota">${esc(x.a.codigo)}</td><td>${esc(x.a.atividade)}</td><td>${bmLegendaUnidade(x.a)}</td><td class="n">${nf(x.a.qtd, 2)}</td><td class="n">${nf((x.a.peso || 0) * 100, 1)}%</td>
+    it.ats.forEach(x => { const pr = bmPrecoAtividade(it, x.a), tn = (String(x.a.obs || '').match(/transferência nº (\d+)/) || [])[1]; h += `<tr><td class="nota">${esc(x.a.codigo)}</td><td>${esc(x.a.atividade)}${tn ? ` <span class="farol f-verde" title="Recebida na transferência de saldo nº ${tn}">transferência nº ${tn}</span>` : ''}${bmEhExecAv(x.a) ? ' <span class="farol f-azul" title="Lançada pela empresa (não é medida pelo avanço da obra)">execução</span>' : ''}</td><td>${bmLegendaUnidade(x.a)}</td><td class="n">${nf(x.a.qtd, 2)}</td><td class="n">${nf((x.a.peso || 0) * 100, 1)}%</td>
       <td class="n">${rs2(pr.total)}</td><td class="n">${pc(pr.total || 0)}</td><td class="n">${rs2(pr.unit)}</td>
       <td>${esc(x.a.controle || '')}</td><td>${x.a.controle ? (bmAtividadeUsaBaseFinanceira(x.a) ? `produção = catálogo (${esc(bmUnFinanceira(x.a) || '')})` : `1 ${esc(bmUnProducao(x.a))} = ${nf(bmFatorControle(x.a), 2)} ${esc(bmUnFinanceira(x.a) || '')}`) : '—'}</td><td><button class="link" data-editar-reg="bm_atividades" data-linha="${x.a.linha}">Editar</button></td></tr>`; });
   });
   h += `<tr class="grupo-item"><td colspan="5"><b>TOTAL DO CONTRATO — ${esc(bmEmp)}</b></td><td class="n"><b>${rs2(contrato)}</b></td><td class="n"><b>${contrato ? '100,00%' : '—'}</b></td><td colspan="4"></td></tr>`;
-  box.innerHTML = h + '</tbody></table></div></div>';
+  box.innerHTML = h + '</tbody></table></div></div>' + bmTransfCatalogoHtml(bmEmp);
   const bc = box.querySelector('[data-bm-copiar]'); if (bc) bc.onclick = () => bmCopiarAbrir(bmEmp);
+  box.querySelectorAll('[data-bm-transf-ver]').forEach(b => b.onclick = () => bmTransfVer(+b.dataset.bmTransfVer));
+  box.querySelectorAll('[data-bm-transf-editar]').forEach(b => b.onclick = () => bmTransfEditar(+b.dataset.bmTransfEditar));
 }
 const bmEmpresasCatalogo = () => [...new Set(bmTab('bm_atividades').map(a => a.empresa).filter(Boolean))];
 // Copiar atividades do catálogo de outra empresa (mesmo item e código, prefixo desta empresa). A coluna de produção ligada é criada junto,
@@ -7600,7 +7623,7 @@ function renderLancServico(e) {
       const ctl = a.controle ? colDe(e, a.controle) : null;
       const semanaUnd = ctl ? soma(e, ctl, s, add(s, 6)) : null;
       const acumUnd = ctl ? soma(e, ctl, '0000', ref) : null;
-      const av = bmEhAvanco(e.nome);   // fiscalização: sem lançamento próprio, o avanço vem da obra
+      const av = bmMedeAvanco(a);   // fiscalização: sem lançamento próprio, o avanço vem da obra (a execução recebida por transferência é lançada)
       const semana = av ? Math.max(0, bmRealizado(a, add(s, 6)) - bmRealizado(a, add(s, -1))) : ctl ? bmQtdFinanceira(a, semanaUnd) : bmSomaSemana(a, s, add(s, 6));
       const baseFin = bmAtividadeUsaBaseFinanceira(a);
       h += `<tr><td class="fixa sub-ativ">${esc(a.atividade)}${ctl ? (baseFin ? ' <span class="nota" title="Lançamento na mesma unidade financeira do catálogo">↔ catálogo</span>' : ` <span class="nota" title="Lançamento produtivo em und; financeiro convertido para a unidade do BM">↔ ${esc(bmUnProducao(a))}</span>`) : ''} ${typeof vcConsumoAbrir === 'function' && !av ? `<button type="button" class="link vc-cons-btn" data-cons-ativ="${esc(a.codigo)}" title="Vincular o consumo de material a esta atividade (baixa automática ao lançar a produção)">consumo${vcConsumoResumo(a.codigo)}</button>` : ''}</td><td>${bmLegendaUnidade(a)}</td><td class="n">${bmFmtQtdFinanceira(a, a.qtd, bmQtdContratadaUnd(a))}</td>`;

@@ -30,7 +30,7 @@ function bm_te_validar_catalogo(array $a, array $item, $dq, $dv) {
 function bm_transferencia_editar(array $c, array $u) {
     if (!usuario_admin_da_obra($u)) throw new ErroValidacao('Só o administrador da obra ajusta transferências.');
     // Ordem fixa evita duas edições simultâneas do mesmo catálogo.
-    q('SELECT id FROM bm_atividades ORDER BY id FOR UPDATE')->fetchAll();
+    if (bd()->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql') q('SELECT id FROM bm_atividades ORDER BY id FOR UPDATE')->fetchAll();   // SQLite (teste local) não tem FOR UPDATE
     $lista = bm_transf_ler(); $ix = null;
     foreach ($lista as $i => $t) if ((int)$t['id'] === (int)($c['id'] ?? 0)) { $ix = $i; break; }
     if ($ix === null) throw new ErroValidacao('Transferência não encontrada.');

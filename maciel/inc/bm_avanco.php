@@ -90,8 +90,8 @@ function bm_avanco_semear_estrutura()
             }
         }
         $cfg = bm_avanco_cfg();
-        $cfg[$emp] = ['sigla' => $d['prefixo'], 'contrato' => $d['contrato'], 'aditivos' => $d['aditivos'] ?? '',
-            'fontes' => (object)array_merge($fontes, (array)($cfg[$emp]['fontes'] ?? []))];
+        $cfg[$emp] = array_merge($cfg[$emp] ?? [], ['sigla' => $d['prefixo'], 'contrato' => $d['contrato'], 'aditivos' => $d['aditivos'] ?? '',
+            'fontes' => (object)array_merge($fontes, (array)($cfg[$emp]['fontes'] ?? []))]);   // mantém 'execucao' (atividades recebidas por transferência)
         sistema_gravar('bm_avanco_obra', json_encode($cfg, JSON_UNESCAPED_UNICODE));
         $agora = (new DateTimeImmutable('now', new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d H:i:s');
         if (sistema_ler('bm_avanco_se_semeado', '') === '') { sistema_gravar('bm_avanco_se_semeado', $agora); }
@@ -110,7 +110,7 @@ function bm_avanco_fracao(array $chaves, array $ativ, callable $realizado, $ate,
     $alvo = array_flip($chaves);
     $real = 0.0; $qtd = 0.0;
     foreach ($ativ as $x) {
-        if (isset($cfg[$x['empresa']]) || !isset($alvo[bm_avanco_chave($x['codigo'])])) { continue; }
+        if (bm_avanco_mede($cfg, $x) || !isset($alvo[bm_avanco_chave_obra($cfg, $x)])) { continue; }
         $q = (float)$x['qtd'];
         if ($q <= 0) { continue; }
         $qtd += $q; $real += min($q, (float)$realizado($x, $ate));
@@ -124,3 +124,23 @@ function bm_avanco_fontes(array $cfg, array $a)
     $f = is_array($f) ? $f : (array)$f;
     return array_key_exists($a['codigo'], $f) ? array_values((array)$f[$a['codigo']]) : [bm_avanco_chave($a['codigo'])];
 }
+
+// Atividades de EXECUÇÃO de uma empresa de fiscalização (recebidas por transferência de saldo de uma montadora): {codigo: chave da obra}.
+// Elas não são medidas pelo avanço: são lançadas como as de qualquer montadora e entram no avanço da obra pela chave de origem (ex. 3.3.3-01).
+function bm_avanco_execucao(array $cfg, $emp)
+{
+    $e = $cfg[$emp]['execucao'] ?? [];
+    return is_array($e) ? $e : (array)$e;
+}
+
+function bm_avanco_mede(array $cfg, array $a)
+{
+    return isset($cfg[$a['empresa']]) && !array_key_exists($a['codigo'], bm_avanco_execucao($cfg, $a['empresa']));
+}
+
+function bm_avanco_chave_obra(array $cfg, array $a)
+{
+    $e = bm_avanco_execucao($cfg, $a['empresa']);
+    return isset($e[$a['codigo']]) ? (string)$e[$a['codigo']] : bm_avanco_chave($a['codigo']);
+}
+
