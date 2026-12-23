@@ -4758,6 +4758,15 @@ function apResumoTxt(ctx) {
 
 // Barra fixa no topo: empresa que montou (vale para os próximos cliques), resumo e ações.
 function apBarraHtml(ctx) {
+  if (apEst.modo === 'geral') return '<span class="nota">Mapa geral: só consulta. Para apontar, escolha um dos mapas acima.</span>';
+  if (apEst.modo === 'anex') {   // anexos: a empresa que montou filtra as atividades do prédio (inclusive a de execução recebida por transferência)
+    if (!AX.predio && AX.dados) AX.predio = Object.keys(AX.dados.predios || {})[0] || '';
+    const emps = axEmpresasPredio();
+    return `<span class="ap-pincel"><span class="ap-pincel-rot">Empresa que montou</span>
+      <span class="seg" id="segAxEmp"><button type="button" data-ax-emp="" class="${AX.emp ? '' : 'ativa'}">Pela atividade</button>${emps.map(e => `<button type="button" data-ax-emp="${esc(e)}" class="${e === AX.emp ? 'ativa' : ''}" style="--c:${corEmp(e)}">${esc(e)}</button>`).join('')}</span></span>
+    <span class="ap-resumo">${AX.sel.size ? `${nf(AX.sel.size)} peça(s) selecionada(s)` : 'Nada selecionado'}</span>
+    <span class="ap-botoes"><button class="btn" type="button" data-ax-limpar ${AX.sel.size ? '' : 'disabled'}>Limpar seleção</button><button class="btn primario" type="button" data-ax-salvar ${AX.sel.size && AX.atividade ? '' : 'disabled'}>Salvar apontamento</button></span>`;
+  }
   const emps = apEmpresas(ctx);
   return `<span class="ap-pincel ${apEst.empresa ? '' : 'pede'}"><span class="ap-pincel-rot">Empresa que montou</span>
       <span class="seg" id="segApEmp">${emps.map(e => `<button data-ap-emp="${esc(e.nome)}" class="${e.nome === apEst.empresa ? 'ativa' : ''}" style="--c:${corEmp(e.nome)}">${esc(e.nome)}</button>`).join('')}</span>
@@ -5393,7 +5402,7 @@ function apGeralHtml() {
 
 // ---- Anexos da G200 (Portaria, Eclusa, Refeitório, Vestiário): planta do prédio com cada peça montável do IFC, clicável.
 // O apontamento é por peça (GUID) numa atividade do catálogo do BM (rota apontamento-pecas): a peça fica montada aqui, no mapa geral, no RDO e no Modelo 3D.
-const AX = { dados: null, pend: null, predio: '', produto: '', atividade: '', sel: new Set(), zoom: 1 };
+const AX = { dados: null, pend: null, predio: '', produto: '', atividade: '', emp: '', sel: new Set(), zoom: 1 };
 function axCarregar() {
   if (AX.dados || AX.pend) return AX.dados;
   AX.pend = fetch(API + 'anexos-mapa', { cache: 'no-store' }).then(r => r.ok ? r.json() : { pecas: [], predios: {} }).catch(() => ({ pecas: [], predios: {} }))
@@ -5424,11 +5433,18 @@ function axSvg(predio, pecas, feitas, sel, interativo, corE, W = 1100, contexto 
   });
   return o + '</svg>';
 }
+// atividade que pode receber apontamento por peça: não é fiscalização (medida pelo avanço) e ainda tem quantidade no catálogo
+// (a que foi toda repassada a outra empresa fica com quantidade 0 e sai da lista; quem recebeu ganhou a atividade de execução)
+const axApontavel = a => !!a && !bmMedeAvanco(a) && Number(a.qtd) > 0;
 function axAtividades(predio) {   // atividades do catálogo do BM ligadas ao prédio (pelo nome do item) — de qualquer empresa
   const k = ganNorm(predio).replace('ECLUSA', 'ECLUSA');
-  const ats = bmTab('bm_atividades').filter(a => !bmMedeAvanco(a) && ganNorm((a.item_desc || '') + ' ' + (a.atividade || '')).includes(k));   // fiscalização (medida pelo avanço) não recebe apontamento por peça
-  return (ats.length ? ats : bmTab('bm_atividades')).sort((a, b) => String(a.codigo).localeCompare(String(b.codigo), 'pt', { numeric: true }));
+  const ats = bmTab('bm_atividades').filter(a => axApontavel(a) && ganNorm((a.item_desc || '') + ' ' + (a.atividade || '')).includes(k));
+  return (ats.length ? ats : bmTab('bm_atividades').filter(axApontavel)).sort((a, b) => String(a.codigo).localeCompare(String(b.codigo), 'pt', { numeric: true }));
 }
+// empresas que podem ter montado peças do prédio aberto: as que têm atividade com saldo nele (inclusive a recebida por transferência)
+const axEmpresasPredio = () => AX.predio ? [...new Set(axAtividades(AX.predio).map(a => a.empresa))].filter(e => !empInativa(e)) : [];
+// mesma atividade da obra (chave sem o prefixo da empresa; a de execução recebida por transferência usa a chave de origem)
+const axMesmaChave = (a, chave) => !!chave && (vcChaveAtiv(a.codigo) === chave || bmChaveObra(a) === chave || bmSufixo(a.codigo) === bmSufixo(chave));
 // atividade de cada peça pelo IFC: vínculo confirmado em Suprimentos › Vínculos (produto + prédio) ou a sugestão automática da mesma tela
 function axChaveSugerida(produto, predio) {
   if (typeof vcSugerir !== 'function') return '';
@@ -5448,13 +5464,16 @@ function apAnexHtml() {
   const doPredio = d.pecas.filter(p => p[0] === AX.predio), produtos = [...new Set(doPredio.map(p => p[1]))].sort();
   if (AX.produto && !produtos.includes(AX.produto)) AX.produto = '';
   const vis = doPredio.filter(p => !AX.produto || p[1] === AX.produto), feitas = axFeitas(), m3 = axDo3d();
-  let ats = axAtividades(AX.predio);
+  const todasAts = axAtividades(AX.predio);
+  if (AX.emp && !axEmpresasPredio().includes(AX.emp)) AX.emp = '';
+  let ats = AX.emp ? todasAts.filter(a => a.empresa === AX.emp) : todasAts;
   const chaveIfc = AX.produto ? axChaveSugerida(AX.produto, AX.predio) : '';
-  const sugeridas = chaveIfc ? bmTab('bm_atividades').filter(a => vcChaveAtiv(a.codigo) === chaveIfc) : [];
+  const sugeridas = chaveIfc ? bmTab('bm_atividades').filter(a => axApontavel(a) && axMesmaChave(a, chaveIfc) && (!AX.emp || a.empresa === AX.emp)) : [];
   if (sugeridas.length) ats = [...sugeridas, ...ats.filter(a => !sugeridas.includes(a))];
   if (!AX.ativManual && sugeridas.length) AX.atividade = sugeridas[0].codigo;
   if (!ats.some(a => a.codigo === AX.atividade)) AX.atividade = ats[0]?.codigo || '';
   const at = ats.find(a => a.codigo === AX.atividade);
+  const semAtivEmp = AX.emp && !ats.length;
   const nF = doPredio.filter(p => feitas.has(p[7]) || m3[p[7]]).length;
   const emps = [...new Set([...feitas.values()].map(a => a.empresa))];
   const corE = e => apgCorEmp(e, emps);
@@ -5464,6 +5483,7 @@ function apAnexHtml() {
       <label class="rot-sel">Produto <select data-ax-produto><option value="">Todos (${nf(doPredio.length)})</option>${produtos.map(n => `<option ${n === AX.produto ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
       <label class="rot-sel">Atividade do BM <select data-ax-ativ>${ats.map(a => `<option value="${esc(a.codigo)}" ${a.codigo === AX.atividade ? 'selected' : ''}>${esc(a.codigo)} · ${esc(a.atividade)} · ${esc(a.empresa)}${sugeridas.includes(a) ? ' · sugerida pelo IFC' : ''}</option>`).join('')}</select></label>
     </div>
+    <div class="ap-linha"><span class="nota">${at ? `Empresa que montou: <b>${esc(at.empresa)}</b>${bmEhExecAv(at) ? ' · atividade de execução recebida por transferência' : ''} (troque na barra do topo)` : semAtivEmp ? `<b>${esc(AX.emp)}</b> não tem atividade com saldo em ${esc(AX.predio)}.` : 'Escolha a empresa que montou (barra do topo) ou a atividade.'}</span></div>
     <div class="ap-linha"><span class="nota"><b>${nf(nF)} de ${nf(doPredio.length)}</b> peças montadas em ${esc(AX.predio)} · ${nf(AX.sel.size)} selecionada(s)${at ? ` · lança em <b>${esc(at.atividade)}</b> (${esc(at.empresa)}, ${esc(at.unidade || '')})` : ''}</span>
       <button type="button" class="btn" data-ax-todas ${pend.length ? '' : 'disabled'}>Selecionar pendentes visíveis (${nf(pend.length)})</button>
       <button type="button" class="btn" data-ax-limpar ${AX.sel.size ? '' : 'disabled'}>Limpar</button>
@@ -5479,7 +5499,7 @@ async function axSalvar() {
   const prods = new Set(AX.dados.pecas.filter(p => AX.sel.has(p[7])).map(p => p[1]));
   if (prods.size > 1 && !confirm(`A seleção tem ${prods.size} produtos diferentes (${[...prods].join(', ')}) e todas vão para a mesma atividade. Para usar a atividade de cada produto pelo IFC, filtre por produto. Continuar assim?`)) return;
   try {
-    const r = await postar(API + 'apontamento-pecas', { anexos: true, data: apEst.data, atividade: AX.atividade, pecas, lanca_producao: !apEst.regular, obs: ($('#apObs')?.value || '').trim() || null });
+    const r = await postar(API + 'apontamento-pecas', { anexos: true, data: apEst.data, atividade: AX.atividade, empresa: AX.emp || null, pecas, lanca_producao: !apEst.regular, obs: ($('#apObs')?.value || '').trim() || null });
     AX.sel = new Set(); await carregar(); toast(`${nf(r.salvos)} peça(s) apontada(s) · ${r.empresa} · ${nf(r.quantidade)} ${r.unidade || ''}`);
   } catch (err) { toast(err.message, true); }
 }
@@ -5748,7 +5768,38 @@ function apHistBarra(total, mostrando) {
   el.innerHTML = `<button class="btn" id="apHistSelTodos">${vis.length && marcadas === vis.length ? 'Desmarcar todos' : 'Selecionar todos'}${vis.length ? ` (${vis.length})` : ''}</button>
     ${total > 40 || apEst.histTodos ? `<button class="btn" id="apHistVerTodos">${apEst.histTodos ? 'Ver só os últimos 40' : `Ver todos os ${nf(total)} apontamentos`}</button>` : ''}
     <span class="nota">${n ? `<b>${nf(n)}</b> selecionado(s)` : `Mostrando ${nf(mostrando)} de ${nf(total)} apontamentos`}</span>
+    ${apHistSoPecas() ? `<button class="btn" id="apHistTrocar">Trocar empresa que montou (${nf(n)})</button>` : ''}
     <button class="btn perigo" id="apHistExcluir" ${n ? '' : 'disabled'}>Excluir selecionados${n ? ` (${nf(n)})` : ''}</button>`;
+}
+// apontamentos de peça (anexos) selecionados: podem trocar de empresa que montou
+const apHistPecasSel = () => { const ids = new Set([...apEst.histSel].map(Number)); return (T.apontamentos || []).filter(a => ids.has(Number(a.linha)) && (a.tipo || '').toUpperCase() === 'PECA'); };
+const apHistSoPecas = () => apEst.histSel.size > 0 && apHistPecasSel().length === apEst.histSel.size;
+function apHistTrocarAbrir() {
+  const sel = apHistPecasSel();
+  if (!sel.length) return;
+  const cat = bmTab('bm_atividades'), porCod = new Map(cat.map(a => [a.codigo, a]));
+  const chaves = [...new Set(sel.map(a => { const x = porCod.get(a.eixo); return x ? bmChaveObra(x) : bmSufixo(a.eixo || ''); }))];
+  const predios = [...new Set(sel.map(a => a.rua).filter(Boolean))];
+  let ops = cat.filter(a => axApontavel(a) && chaves.some(k => axMesmaChave(a, k)));
+  if (!ops.length) ops = predios.flatMap(p => axAtividades(p));
+  ops = [...new Map(ops.map(a => [a.codigo, a])).values()];
+  let dlg = $('#dlgApTrocar');
+  if (!dlg) { dlg = document.createElement('dialog'); dlg.id = 'dlgApTrocar'; dlg.className = 'bm-transf-dlg'; document.body.appendChild(dlg); }
+  const emps = [...new Set(sel.map(a => a.empresa))].join(', ');
+  dlg.innerHTML = `<form method="dialog" class="ap-trocar">
+    <h3>Trocar a empresa que montou</h3>
+    <p class="nota">${nf(sel.length)} peça(s) de ${esc(predios.join(', ') || 'anexos')}, hoje em <b>${esc(emps)}</b>. A produção sai da atividade antiga e entra na atividade escolhida, no mesmo dia do apontamento.</p>
+    <label class="rot-sel">Atividade da empresa que montou <select id="apTrocarAtiv">${ops.map(a => `<option value="${esc(a.codigo)}" ${bmEhExecAv(a) ? 'selected' : ''}>${esc(a.empresa)} · ${esc(a.codigo)} · ${esc(a.atividade)} (${nf(a.qtd)} ${esc(a.unidade || '')})</option>`).join('')}</select></label>
+    <label class="caixa"><input type="checkbox" id="apTrocarLancar" checked> Lançar a produção na empresa nova (desmarque para manter como regularização)</label>
+    <div class="ap-botoes"><button class="btn" value="cancelar">Cancelar</button><button type="button" class="btn primario" id="apTrocarOk" ${ops.length ? '' : 'disabled'}>Trocar empresa</button></div>
+  </form>`;
+  dlg.querySelector('#apTrocarOk').onclick = async () => {
+    try {
+      const r = await postar(API + 'apontamento-pecas', { trocar_empresa: true, anexos: true, linhas: sel.map(a => Number(a.linha)), atividade: dlg.querySelector('#apTrocarAtiv').value, lanca_producao: dlg.querySelector('#apTrocarLancar').checked });
+      dlg.close(); apEst.histSel = new Set(); await carregar(); toast(`${nf(r.trocados)} peça(s) passaram para ${r.empresa} (${r.atividade})`);
+    } catch (err) { toast(err.message, true); }
+  };
+  dlg.showModal();
 }
 function apHistMarcar(linhas, marcar) {
   linhas.forEach(c => { c.checked = marcar; c.closest('tr').classList.toggle('ap-hist-sel', marcar); if (marcar) apEst.histSel.add(c.dataset.apHistSel); else apEst.histSel.delete(c.dataset.apHistSel); });
@@ -5994,6 +6045,8 @@ function ligarApontamento() {
     if (axg) { const g = axg.dataset.axGuid; if (AX.sel.has(g)) AX.sel.delete(g); else AX.sel.add(g); return renderApont(); }
     const axp = ev.target.closest('[data-ax-predio]');
     if (axp) { AX.predio = axp.dataset.axPredio; AX.produto = ''; AX.sel = new Set(); return renderApont(); }
+    const axe = ev.target.closest('[data-ax-emp]');
+    if (axe) { AX.emp = axe.dataset.axEmp; AX.ativManual = false; return renderApont(); }
     if (ev.target.closest('[data-ax-todas]')) { const d = AX.dados, f = axFeitas(), m3 = axDo3d(); d.pecas.filter(p => p[0] === AX.predio && (!AX.produto || p[1] === AX.produto) && !f.has(p[7]) && !m3[p[7]]).forEach(p => AX.sel.add(p[7])); return renderApont(); }
     if (ev.target.closest('[data-ax-limpar]')) { AX.sel = new Set(); return renderApont(); }
     if (ev.target.closest('[data-ax-salvar]')) return axSalvar();
@@ -6050,6 +6103,7 @@ function ligarApontamento() {
     if (ev.target.id === 'apHistSelTodos') { const vis = apHistLinhasVisiveis(); return apHistMarcar(vis, !(vis.length && vis.every(c => c.checked))); }
     if (ev.target.id === 'apHistVerTodos') { apEst.histTodos = !apEst.histTodos; return renderApont(); }
     if (ev.target.id === 'apHistExcluir') return apHistExcluir(ev.target);
+    if (ev.target.id === 'apHistTrocar') return apHistTrocarAbrir();
     if (ev.target.id === 'apHfLimpar') { apEst.histFiltro = { emp: '', tipo: '', prod: '', ini: '', fim: '', q: '' }; apHistFiltrosHtml([...(T.apontamentos || [])]); return apHistFiltrar(); }
     const ex = ev.target.closest('[data-ap-excluir]');
     if (ex) {

@@ -3936,6 +3936,101 @@ function fechamento_bm_lancar(array $mov)
 
 // ---- Apontamento por peça (obras criadas pela importação automática): cada conjunto do IFC é apontado numa atividade do catálogo do BM.
 // A produção vai para o serviço do controle ligado à atividade (campo "controle") ou, sem ele, para os apontamentos do BM.
+// A atividade recebe apontamento por peça? Fiscalização (medida pelo avanço da obra) não; atividade sem quantidade (toda repassada
+// a outra empresa por transferência de saldo) também não. Se a tela mandou a empresa que montou, tem de ser a da atividade.
+function pecas_atividade_apontavel(array $atv, $empresa = null)
+{
+    require_once __DIR__ . '/inc/bm_avanco.php';
+    if (bm_avanco_mede(bm_avanco_cfg(), $atv)) {
+        throw new ErroValidacao('A atividade ' . $atv['codigo'] . ' é de fiscalização (medida pelo avanço da obra) e não recebe apontamento. Escolha a atividade de execução.');
+    }
+    if ((float)$atv['qtd'] <= 0) {
+        throw new ErroValidacao('A atividade ' . $atv['codigo'] . ' (' . $atv['empresa'] . ') está sem quantidade no catálogo (foi repassada a outra empresa). Escolha a empresa que recebeu a atividade.');
+    }
+    if ($empresa !== null && $empresa !== '' && (string)$empresa !== (string)$atv['empresa']) {
+        throw new ErroValidacao('A atividade ' . $atv['codigo'] . ' é da ' . $atv['empresa'] . ', não da ' . $empresa . '.');
+    }
+}
+
+// Peças (GUID) já apontadas na mesma atividade da obra, em qualquer empresa: mesma chave sem o prefixo (atividade copiada) ou a
+// chave de origem da atividade de execução recebida por transferência (ex.: SE-3.3.2-04 ↔ CMM-3.3.3-01). guid => linha
+function pecas_apontadas_mesma_atividade(array $atv, $ignorarIds = [])
+{
+    require_once __DIR__ . '/inc/bm_avanco.php';
+    $cfg = bm_avanco_cfg();
+    $chave = bm_avanco_chave_obra($cfg, $atv);
+    $cods = [$atv['codigo'] => 1];
+    foreach (q('SELECT codigo, empresa FROM bm_atividades')->fetchAll() as $x) {
+        if (bm_avanco_chave_obra($cfg, $x) === $chave || bm_copia_sufixo($x['codigo']) === bm_copia_sufixo($atv['codigo'])) {
+            $cods[$x['codigo']] = 1;
+        }
+    }
+    $ign = array_flip(array_map('intval', (array)$ignorarIds));
+    $out = [];
+    foreach (q("SELECT id, letra, eixo, empresa, data FROM apontamentos WHERE tipo = 'PECA'")->fetchAll() as $r) {
+        if (isset($cods[$r['eixo']]) && !isset($ign[(int)$r['id']])) {
+            $out[$r['letra']] = $r;
+        }
+    }
+    return $out;
+}
+
+// Troca a empresa que montou peças já apontadas (anexos): tira a produção da atividade antiga e lança na atividade escolhida,
+// da empresa certa (ex.: as vigas da Portaria apontadas na EJ/CMM passam para a execução da ESTRUTURA MONTAGENS).
+function pecas_trocar_empresa(array $corpo, array $usuario)
+{
+    $ids = array_values(array_unique(array_map('intval', (array)($corpo['linhas'] ?? []))));
+    if (!$ids) {
+        throw new ErroValidacao('Selecione os apontamentos de peça que vão trocar de empresa.');
+    }
+    $dest = q('SELECT * FROM bm_atividades WHERE codigo = ?', [(string)($corpo['atividade'] ?? '')])->fetch();
+    if (!$dest) {
+        throw new ErroValidacao('Escolha a atividade da empresa que montou.');
+    }
+    pecas_atividade_apontavel($dest, $corpo['empresa'] ?? null);
+    $lancar = array_key_exists('lanca_producao', $corpo) ? !empty($corpo['lanca_producao']) : null;   // null = mantém como estava
+    $linhas = [];
+    foreach ($ids as $id) {
+        $r = q("SELECT * FROM apontamentos WHERE id = ? AND tipo = 'PECA'", [$id])->fetch();
+        if (!$r) {
+            throw new ErroValidacao('Apontamento não encontrado (os dados podem ter mudado). Recarregue a tela.');
+        }
+        $linhas[] = $r;
+    }
+    $ja = pecas_apontadas_mesma_atividade($dest, $ids);
+    foreach ($linhas as $r) {
+        if (isset($ja[$r['letra']])) {
+            throw new ErroValidacao('A peça ' . $r['viga_id'] . ' já está apontada na atividade ' . $ja[$r['letra']]['eixo'] . ' (' . $ja[$r['letra']]['empresa'] . ').');
+        }
+    }
+    $menos = [];
+    $mais = [];
+    foreach ($linhas as $r) {
+        $antes = mb_strtoupper((string)$r['lanca_producao']) === 'SIM';
+        $depois = $lancar === null ? $antes : $lancar;
+        if ($antes) {
+            $k = $r['empresa'] . '|' . $r['eixo'] . '|' . $r['data'];
+            $menos[$k] = ($menos[$k] ?? 0) + (float)$r['qtd'];
+        }
+        if ($depois) {
+            $mais[$r['data']] = ($mais[$r['data']] ?? 0) + (float)$r['qtd'];
+        }
+        q('UPDATE apontamentos SET empresa = ?, eixo = ?, lanca_producao = ? WHERE id = ?', [$dest['empresa'], $dest['codigo'], $depois ? 'SIM' : 'NAO', (int)$r['id']]);
+    }
+    $lanc = [];
+    foreach ($menos as $k => $v) {
+        list($emp, $cod, $dia) = explode('|', $k, 3);
+        $atv = q('SELECT * FROM bm_atividades WHERE codigo = ?', [$cod])->fetch();
+        if ($atv) {
+            $lanc[] = pecas_credito($emp, $atv, $dia, -$v, $usuario);
+        }
+    }
+    foreach ($mais as $dia => $v) {
+        $lanc[] = pecas_credito($dest['empresa'], $dest, $dia, $v, $usuario);
+    }
+    return ['trocados' => count($linhas), 'empresa' => $dest['empresa'], 'atividade' => $dest['codigo'], 'lancamentos' => array_values(array_filter($lanc))];
+}
+
 function pecas_credito($empresa, array $atv, $data, $delta, array $usuario)
 {
     if (abs($delta) < 1e-9) {
@@ -3991,6 +4086,9 @@ function acao_apontamento_pecas(array $corpo, array $usuario)
     if (!is_array($mapa)) {
         throw new ErroValidacao('Esta obra não tem o mapa de peças (vem da importação automática).');
     }
+    if (!empty($corpo['trocar_empresa'])) {
+        return pecas_trocar_empresa($corpo, $usuario);
+    }
     if (!empty($corpo['excluir'])) {
         $ids = array_values(array_unique(array_map('intval', (array)($corpo['linhas'] ?? []))));
         if (!$ids) {
@@ -4028,6 +4126,7 @@ function acao_apontamento_pecas(array $corpo, array $usuario)
         throw new ErroValidacao('Escolha a atividade do catálogo do BM.');
     }
     $empresa = (string)$atv['empresa'];
+    pecas_atividade_apontavel($atv, $corpo['empresa'] ?? null);
     $pecas = is_array($corpo['pecas'] ?? null) ? $corpo['pecas'] : [];
     if (!$pecas || count($pecas) > 3000) {
         throw new ErroValidacao('Selecione de 1 a 3.000 peças no mapa.');
@@ -4044,8 +4143,8 @@ function acao_apontamento_pecas(array $corpo, array $usuario)
         }
     }
     $ja = [];
-    foreach (q("SELECT letra FROM apontamentos WHERE tipo = 'PECA' AND (eixo = ? OR eixo LIKE ?)", [$atv['codigo'], '%-' . bm_copia_sufixo($atv['codigo'])])->fetchAll() as $r) {   // também a mesma atividade copiada para outra empresa
-        $ja[$r['letra']] = true;
+    foreach (pecas_apontadas_mesma_atividade($atv) as $g => $r) {   // também a mesma atividade em outra empresa (copiada ou repassada por transferência)
+        $ja[$g] = true;
     }
     $novas = [];
     foreach ($pecas as $p) {

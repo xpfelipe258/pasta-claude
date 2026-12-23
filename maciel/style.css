@@ -2329,3 +2329,8 @@ tr.sol-det table { margin: 6px 0 10px; }
 #tabEstRem tr.mat-sel td { background: color-mix(in srgb, var(--acento) 10%, transparent); }
 .rem-sel-barra[hidden] { display: none; }
 .somente-leitura .rem-sel-barra .btn.primario { display: inline-block !important; }   /* relatório também para quem só consulta */
+/* Apontar montagem › histórico: trocar a empresa que montou peças dos anexos */
+#dlgApTrocar { width: min(720px, 96vw); }
+#dlgApTrocar .ap-trocar { display: flex; flex-direction: column; gap: 12px; }
+#dlgApTrocar .ap-trocar select { width: 100%; }
+#dlgApTrocar .ap-botoes { display: flex; justify-content: flex-end; gap: 8px; }
