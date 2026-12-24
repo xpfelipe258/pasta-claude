@@ -49,15 +49,20 @@ function qc_crono_dias_entre($a,$b,array $cfg){
  for($i=0;$i<3700&&$d<$y;$i++){$d=(new DateTimeImmutable($d,new DateTimeZone('America/Bahia')))->modify('+1 day')->format('Y-m-d');$w=(int)(new DateTimeImmutable($d))->format('N');$work=empty($cfg['somente_semana'])||$w<=5;$rest=!empty($cfg['recesso_inicio'])&&!empty($cfg['recesso_fim'])&&$d>=$cfg['recesso_inicio']&&$d<=$cfg['recesso_fim'];if($work&&!$rest&&$d<=$y)$n++;}
  return $sinal*$n;
 }
-function qc_crono_somar($date,$n,array $cfg){if($date===''||$n<=0)return $date;$d=qc_crono_dia($date,$cfg);for($i=0;$i<$n;$i++)$d=qc_crono_proximo($d,$cfg);return $d;}
+function qc_crono_util($date,array $cfg){$w=(int)(new DateTimeImmutable($date))->format('N');$work=empty($cfg['somente_semana'])||$w<=5;$rest=!empty($cfg['recesso_inicio'])&&!empty($cfg['recesso_fim'])&&$date>=$cfg['recesso_inicio']&&$date<=$cfg['recesso_fim'];return $work&&!$rest;}
+// dia de trabalho anterior (o calendário do cronograma pula fim de semana e recesso)
+function qc_crono_anterior($date,array $cfg){$d=new DateTimeImmutable($date,new DateTimeZone('America/Bahia'));for($i=0;$i<3700;$i++){$d=$d->modify('-1 day');$s=$d->format('Y-m-d');if(qc_crono_util($s,$cfg))return $s;}throw new InvalidArgumentException('Calendário sem dias disponíveis.');}
+// soma (n > 0) ou tira (n < 0) dias de trabalho
+function qc_crono_somar($date,$n,array $cfg){if($date===''||$n==0)return $date;if($n>0){$d=qc_crono_dia($date,$cfg);for($i=0;$i<$n;$i++)$d=qc_crono_proximo($d,$cfg);return $d;}$d=$date;for($i=0;$i<-$n;$i++)$d=qc_crono_anterior($d,$cfg);return $d;}
 /*
- * O trecho salvo terminou (planejado) mais tarde: os trechos seguintes da mesma equipe (mesmo cronograma e mapa)
- * vão para frente na mesma quantidade de dias de trabalho, porque cada um começa depois do fim do anterior.
+ * O término planejado do trecho salvo mudou: os trechos seguintes da mesma equipe (mesmo cronograma e mapa)
+ * vão para frente (término mais tarde) ou para trás (mais cedo) na mesma quantidade de dias de trabalho,
+ * porque cada um começa depois do fim do anterior.
  * Devolve [quantos trechos foram deslocados, dias de trabalho].
  */
 function qc_crono_empurrar(array $doc,array $prior,array $rows,array $u,$now){
  if(empty($prior['cronograma']['id'])||!empty($doc['auto_limites']))return [0,0];
- $cfg=$prior['cronograma']['config']??[];$dias=qc_crono_dias_entre($prior['fim_previsto']??'',$doc['fim_previsto'],$cfg);if($dias<=0)return [0,0];
+ $cfg=$prior['cronograma']['config']??[];$dias=qc_crono_dias_entre($prior['fim_previsto']??'',$doc['fim_previsto'],$cfg);if($dias==0)return [0,0];
  $pos=qc_crono_ordem($doc['local']);$seg=[];
  foreach($rows as$row){if($row['grupo']!==$doc['grupo']||$row['local']===$doc['local'])continue;$o=json_decode($row['documento'],true);
   if(($o['cronograma']['id']??'')!==$prior['cronograma']['id']||($o['mapa']??'')!==$doc['mapa']||!empty($o['auto_limites']))continue;

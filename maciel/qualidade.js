@@ -311,7 +311,7 @@ function qualChkCarregar(forcar) {
   QUAL.chkCarregando = true; QUAL.chkTentou = true;
   Promise.resolve(C.load()).catch(() => {}).finally(() => {
     QUAL.chkCarregando = false; QUAL.chkEm = Date.now();
-    if (C.state.data && C.state.data.ncs_abertas) { toast(`${C.state.data.ncs_abertas} não conformidade(s) aberta(s) automaticamente para itens de checklist atrasados.`); Promise.resolve(carregar()).catch(() => {}); }
+    if (C.state.data && (C.state.data.ncs_abertas || C.state.data.ncs_retiradas)) { const d = C.state.data; toast([d.ncs_abertas ? `${d.ncs_abertas} não conformidade(s) aberta(s) automaticamente para itens de checklist atrasados.` : '', d.ncs_retiradas ? `${d.ncs_retiradas} não conformidade(s) do checklist retirada(s): as datas foram ajustadas e o item não está mais atrasado.` : ''].filter(Boolean).join(' ')); Promise.resolve(carregar()).catch(() => {}); }
     if (abaAtual === 'qualidade' && QUAL.sub === 'dashboard') renderQualidade();
   });
 }
