@@ -36,3 +36,39 @@ function qc_programar_cronograma(array $cfg,array $u){
  }registrar_global('checklist_cronograma',['obra'=>obra_atual_id(),'grupo'=>$cfg['grupo'],'inicio'=>$cfg['inicio'],'locais'=>count($plan),'por'=>$u['nome']]);if(function_exists('qualidade_versao_subir'))qualidade_versao_subir();$db->commit();return ['ok'=>true,'locais'=>count($plan)];
  }catch(Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
 }
+
+// Ordem dos trechos na fila de cada equipe: vertical V-11…V-20; horizontal rua a rua, A antes de F.
+function qc_crono_ordem($local){
+ if(preg_match('/^V-(\d+)$/D',$local,$m))return (int)$m[1]*10;
+ if(preg_match('/^H-(A|F)-(\d+)-\d+$/D',$local,$m))return (int)$m[2]*10+($m[1]==='A'?0:1);
+ return 0;
+}
+// Dias de trabalho do calendário do cronograma entre duas datas (positivo se $b é depois de $a).
+function qc_crono_dias_entre($a,$b,array $cfg){
+ if($a===''||$b===''||$a===$b)return 0;$sinal=$b>$a?1:-1;[$x,$y]=$sinal>0?[$a,$b]:[$b,$a];$n=0;$d=$x;
+ for($i=0;$i<3700&&$d<$y;$i++){$d=(new DateTimeImmutable($d,new DateTimeZone('America/Bahia')))->modify('+1 day')->format('Y-m-d');$w=(int)(new DateTimeImmutable($d))->format('N');$work=empty($cfg['somente_semana'])||$w<=5;$rest=!empty($cfg['recesso_inicio'])&&!empty($cfg['recesso_fim'])&&$d>=$cfg['recesso_inicio']&&$d<=$cfg['recesso_fim'];if($work&&!$rest&&$d<=$y)$n++;}
+ return $sinal*$n;
+}
+function qc_crono_somar($date,$n,array $cfg){if($date===''||$n<=0)return $date;$d=qc_crono_dia($date,$cfg);for($i=0;$i<$n;$i++)$d=qc_crono_proximo($d,$cfg);return $d;}
+/*
+ * O trecho salvo terminou (planejado) mais tarde: os trechos seguintes da mesma equipe (mesmo cronograma e mapa)
+ * vão para frente na mesma quantidade de dias de trabalho, porque cada um começa depois do fim do anterior.
+ * Devolve [quantos trechos foram deslocados, dias de trabalho].
+ */
+function qc_crono_empurrar(array $doc,array $prior,array $rows,array $u,$now){
+ if(empty($prior['cronograma']['id'])||!empty($doc['auto_limites']))return [0,0];
+ $cfg=$prior['cronograma']['config']??[];$dias=qc_crono_dias_entre($prior['fim_previsto']??'',$doc['fim_previsto'],$cfg);if($dias<=0)return [0,0];
+ $pos=qc_crono_ordem($doc['local']);$seg=[];
+ foreach($rows as$row){if($row['grupo']!==$doc['grupo']||$row['local']===$doc['local'])continue;$o=json_decode($row['documento'],true);
+  if(($o['cronograma']['id']??'')!==$prior['cronograma']['id']||($o['mapa']??'')!==$doc['mapa']||!empty($o['auto_limites']))continue;
+  if(qc_crono_ordem($row['local'])>$pos)$seg[]=[$row,$o];}
+ usort($seg,fn($a,$b)=>qc_crono_ordem($a[0]['local'])<=>qc_crono_ordem($b[0]['local']));$n=0;
+ foreach($seg as[$row,$o]){
+  $prev=$o;$o['inicio_previsto']=qc_crono_somar($o['inicio_previsto']??'',$dias,$cfg);$o['fim_previsto']=qc_crono_somar($o['fim_previsto']??'',$dias,$cfg);
+  foreach($o['itens']??[] as$k=>$t){$o['itens'][$k]['inicio_previsto']=qc_crono_somar($t['inicio_previsto']??'',$dias,$cfg);$o['itens'][$k]['fim_previsto']=qc_crono_somar($t['fim_previsto']??'',$dias,$cfg);}
+  $o['por']=$u['nome'];$o['em']=$now;$o['deslocado_por']=['local'=>$doc['local'],'dias'=>$dias];$o['historico']=$o['historico']??[];$h=$o;unset($h['historico']);$o['historico'][]=$h;
+  $st=q_global('UPDATE qualidade_checklist_locais SET documento=?,versao=versao+1 WHERE id=? AND obra_id=? AND versao=?',[json_encode($o,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),$row['id'],obra_atual_id(),$row['versao']]);
+  if($st->rowCount()!==1)throw new UnexpectedValueException('O local '.$row['local'].' foi alterado por outra pessoa. Recarregue antes de salvar.');$n++;}
+ if($n)registrar_global('checklist_cronograma_empurrar',['obra'=>obra_atual_id(),'grupo'=>$doc['grupo'],'local'=>$doc['local'],'dias'=>$dias,'trechos'=>$n,'por'=>$u['nome']]);
+ return [$n,$dias];
+}
