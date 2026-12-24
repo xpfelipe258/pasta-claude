@@ -67,6 +67,8 @@ function qc_validate(array $in,array $cat,string $today){
  foreach(['fixacao','torque','pintura']as$id){$matches=array_values(array_filter($tasks,fn($t)=>is_array($t)&&($t['id']??'')===$id));if(count($matches)!==1)throw new InvalidArgumentException('Item ausente ou repetido.');$t=$matches[0];$s=$t['situacao']??'';if(!in_array($s,['pendente','andamento','ok'],true))throw new InvalidArgumentException('Situação inválida.');
   $a=qc_date($t['inicio_previsto']??$pi,true);$b=qc_date($t['fim_previsto']??$pf,true);$c=qc_date($t['inicio']??'');$d=qc_date($t['fim']??'');
   if($b<$a)throw new InvalidArgumentException('O término previsto de '.$id.' não pode ser antes do início previsto.');
+  // a situação acompanha as datas reais: com início real o item está em andamento; com término real, OK
+  if($d!==''&&($s==='pendente'||$s==='andamento'))$s='ok';elseif($c!==''&&$s==='pendente')$s='andamento';
   if($s==='pendente'&&($c!==''||$d!==''))throw new InvalidArgumentException('Item não iniciado não pode ter datas reais.');
   if($s!=='pendente'&&$c==='')throw new InvalidArgumentException('Informe o início real de '.$id.'.');
   if($s==='ok'&&($d===''||$d<$c))throw new InvalidArgumentException('Informe um término válido para '.$id.' OK.');
