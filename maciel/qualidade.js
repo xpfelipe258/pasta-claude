@@ -68,6 +68,8 @@ const qualResumo = lista => ({
 const qualSelo = (txt, cor) => `<span class="farol f-${cor}">${esc(txt)}</span>`;
 // situação que a tela mostra: a empresa que já respondeu a sua parte de uma NC compartilhada vê RESPONDIDA (aguardando as outras empresas e a gerenciadora)
 const qualSitTela = n => { const e = qualMinhaEmpresa(); return e && qualMulti(n) && qualAberta(n) && qualRespDe(n, e).respondida_em ? 'respondida' : n.situacao; };
+// cor da linha na lista (gestão visual): respondida = azul, concluída = verde, atrasada = vermelho, pendente (aguardando resposta / em andamento) = laranja
+const qualClasseLinha = n => { const s = qualSitTela(n); return s === 'respondida' ? 'qual-linha-resp' : s === 'concluida' ? 'qual-linha-ok' : qualAtrasada(n) ? 'qual-linha-atraso' : 'qual-linha-pend'; };
 const qualSeloSit = n => { const s = qualSitTela(n); return qualSelo(QUAL_SIT[s] || s || '—', QUAL_COR_SIT[s] || 'amarelo') + (n.situacao === 'concluida' && n.ressalva ? ' ' + qualSelo('COM RESSALVA', 'amarelo') : ''); };
 
 
@@ -413,7 +415,7 @@ function renderQualidade() {
         ${lista.length ? lista.map(n => {
           const antes = qualFotosDe(n.linha, 'antes').length, depois = qualFotosDe(n.linha, 'depois').length;
           const acaoRot = qualAberta(n) && !gestao ? 'Responder' : n.situacao === 'respondida' && qualEhAdmin() ? 'Analisar' : (ro || (gestao && n.situacao === 'concluida') || (!gestao && !qualAberta(n))) ? 'Abrir' : 'Editar';
-          return `<tr${qualSitTela(n) === 'respondida' ? ' class="qual-linha-resp"' : qualAtrasada(n) ? ' class="qual-linha-atraso"' : ''}><td class="qual-sel-col"><input type="checkbox" data-qual-sel="${n.linha}" ${QUAL.sel.has(n.linha) ? 'checked' : ''} title="Selecionar para o relatório"></td><td><b>${esc(n.codigo || '')}</b></td><td>${fdA(n.data)}</td><td>${esc(qualEmpTxt(n))}</td>
+          return `<tr class="${qualClasseLinha(n)}"><td class="qual-sel-col"><input type="checkbox" data-qual-sel="${n.linha}" ${QUAL.sel.has(n.linha) ? 'checked' : ''} title="Selecionar para o relatório"></td><td><b>${esc(n.codigo || '')}</b></td><td>${fdA(n.data)}</td><td>${esc(qualEmpTxt(n))}</td>
             <td><a href="#" class="link" data-qual-abrir="${n.linha}"><b>${esc(n.titulo || '')}</b></a>${n.descricao ? `<div class="nota qual-desc">${esc(n.descricao)}</div>` : ''}${n.devolucao && qualAberta(n) ? `<div class="qual-devol">↩ ${esc(n.devolucao)}</div>` : ''}</td>
             <td>${esc(n.local || '')}</td>
             <td>${qualSelo(QUAL_GRAV[n.gravidade] || n.gravidade || '—', QUAL_COR_GRAV[n.gravidade] || 'amarelo')}</td>

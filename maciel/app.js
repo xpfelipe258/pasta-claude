@@ -6462,7 +6462,7 @@ function renderEquip() {
   const tile = (rot, val, sub, cc) => `<div class="tile" style="--c:${cc}"><div class="rot"><span>${esc(rot)}</span></div><div class="val">${val}</div><div class="sub">${sub}</div></div>`;
   $('#eqTiles').innerHTML = tile('Custo total no período', rs(totEq + totComb), `Equipamentos ${rs(totEq)} · combustível ${rs(totComb)}`, 'var(--fg)') +
     tile('Combustível', nf(totL, 0) + ' L', `${rs(totComb)} · média ${totL ? 'R$ ' + nf(totComb / totL, 2) : '—'}/L`, 'var(--acento)') +
-    (eqMinhaEmpresa() ? [eqMinhaEmpresa()] : obraLegada() ? [...new Set(['EJ', 'CMM', 'GLOBO AÇOS', ...Object.keys(bmAvancoCfg())])] : empresasDaObra()).map(n => { const o = porEmp[n]; return tile(n, rs(o ? o.eq + o.comb : 0), o ? `${rs(o.eq)} equip. + ${rs(o.comb)} comb. · ${nf(o.l)} L` : 'sem registros no período', corEmp(n)); }).join('');
+    (eqMinhaEmpresa() ? [eqMinhaEmpresa()] : [...new Set([...(obraLegada() ? ['EJ', 'CMM', 'GLOBO AÇOS', ...Object.keys(bmAvancoCfg())] : empresasDaObra()), ...empresasDpExtras()])]).map(n => { const o = porEmp[n]; return tile(n, rs(o ? o.eq + o.comb : 0), o ? `${rs(o.eq)} equip. + ${rs(o.comb)} comb. · ${nf(o.l)} L` : 'sem registros no período', corEmp(n)); }).join('');
 
   const c = corte();
   $('#tabEqEmp').innerHTML = `<thead><tr><th>Empresa</th><th class="n">Equipamentos</th><th class="n">Combustível</th><th class="n">Litros</th><th class="n">Total</th><th class="n">% do custo</th><th class="n">Dias com uso</th><th class="n">Produção no período</th><th class="n">Custo por unidade produzida</th></tr></thead><tbody>` +
@@ -7808,6 +7808,7 @@ function abrirDialogo(tabela, linha, preset = {}) {
       // efetivo de pessoal: também as empresas que só existem no DP (RÓTULA, empresa nova) e a opção de cadastrar outra empresa
       const novaEmp = tipo === 'empresa' && tabela === 'dp_efetivo' && !window.USUARIO_RESTRITO;
       if (novaEmp) dpEmpresas().forEach(n => { if (!ops.includes(n)) ops.push(n); });
+      else if (tipo === 'empresa' && (tabela === 'usos' || tabela === 'equipamentos') && !window.USUARIO_RESTRITO) empresasDpExtras().forEach(n => { if (!ops.includes(n)) ops.push(n); });
       if (tipo === 'empresa') ops.sort((x, y) => x.localeCompare(y, 'pt-BR'));
       inp = `<select name="${k}" ${req} ${novaEmp ? 'data-emp-nova-sel' : ''}><option value="">${obrig ? 'Selecione…' : '—'}</option>${ops.map(o => `<option value="${esc(o)}" ${String(v) === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}${novaEmp ? '<option value="__nova__">+ Nova empresa (digitar o nome)…</option>' : ''}</select>`
         + (novaEmp ? `<input name="${k}__nova" type="text" maxlength="40" placeholder="Nome da nova empresa" data-emp-nova hidden>` : '');
@@ -8073,7 +8074,7 @@ function fornecedorDeSetor(txt) {
   const m = String(txt || '').trim().match(/^fornecedor\s*(?:[—–-]\s*(.*))?$/i);
   return m ? { isForn: true, nome: (m[1] || '').trim() } : { isForn: false, nome: '' };
 }
-function fornecedoresImpacto() { return window.USUARIO_RESTRITO ? [...new Set((M?.empresas || []).map(e => e.nome))] : [...new Set([...(M?.empresas || []).map(e => e.nome), 'CMM', 'EJ', 'GLOBO AÇOS'])]; }
+function fornecedoresImpacto() { return window.USUARIO_RESTRITO ? [...new Set((M?.empresas || []).map(e => e.nome))] : [...new Set([...(M?.empresas || []).map(e => e.nome), 'CMM', 'EJ', 'GLOBO AÇOS', ...empresasDpExtras()])]; }
 function atualizarFornecedorImpacto(f) {
   const box = $('#impFornecedorBox'); if (!box) return;
   const fz = fornecedorDeSetor(f.elements.setor.value);
@@ -8518,6 +8519,12 @@ function baixarRelImpacto(ini, fim, empFiltro = [], opc = {}) {
   const html = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Relatório de impactos</title>${css}</head><body><button class="no-print" onclick="window.print()">Imprimir / salvar PDF</button><h1>Relatório de impactos</h1><p class="sub">Período: <b>${fdA(ini)} a ${fdA(fim)}</b> · Empresas: <b>${esc(empsRel.join(' / '))}</b> · Gerado em ${fdA(hoje())}</p>${sec('cards') ? `<div class="cards"><div class="card"><div>Impactos</div><div class="val">${imp.length}</div></div><div class="card"><div>Atividades impactadas</div><div class="val">${servicos.length}</div></div><div class="card"><div>Custo equipamentos</div><div class="val">${rs(totalEquip)}</div></div><div class="card"><div>Efetivo lançado</div><div class="val">${nf(totalPessoasDia,0)}</div></div></div>` : ''}${sec('ranking') ? `${htmlRankingImpactos(imp, empFiltro, { ini, fim: minD(fim, ref) })}` : ''}${sec('impactos') ? `<h2>Impactos</h2><table><thead><tr><th>Data</th><th>Empresas</th><th>Serviço</th><th>Setor responsável</th><th>Motivo</th><th class="n">Dias úteis no período</th><th>Efetivo no dia</th><th>Efeito</th><th>Efeito cascata</th><th>Situação · como foi solucionado · por quem</th></tr></thead><tbody>${rowsImp}</tbody></table>` : ''}${sec('remessas') ? `<h2>Remessas em atraso</h2><table><thead><tr><th>Remessa</th><th>Prevista</th><th>Chegada real</th><th class="n">Dias corridos</th><th class="n">Dias úteis (impacto)</th><th class="n">Qtd.</th><th>Materiais</th></tr></thead><tbody>${rowsRemAtr}</tbody><tfoot><tr><th colspan="3">Dias úteis do período com remessa em atraso (sem repetir o mesmo dia)</th><th class="n">—</th><th class="n">${nf(somaMapa(mapaImpactos(remAtr.map(impactoDeRemessa), limRel)),0)}</th><th class="n">${nf(soma0(remAtr, r => r.qtdTotal),1)}</th><th></th></tr></tfoot></table>` : ''}${sec('produtividade') ? `<h2>Produtividade das empresas nas atividades impactadas</h2><table><thead><tr><th>Empresa</th><th>Atividade</th><th class="n">Previsto</th><th class="n">Realizado</th><th class="n">Ating.</th></tr></thead><tbody>${rowsProd}</tbody></table>${prodRows.some(r => r.un) ? '<p class="nota-rel">Atividades em m² (perfilagem, telhar e fechamento): previsto = cronograma do cliente no período (contrato do catálogo do BM ÷ dias úteis, limitado ao contrato) e realizado = maior entre lançamentos e BM — o mesmo critério do Dashboard cliente e do Avanço físico.</p>' : ''}` : ''}${sec('equipamentos') ? `<h2>Total de equipamentos no período</h2><table><thead>${headEqTot}</thead><tbody>${rowsEqTot}</tbody>${footEqTot}</table>` : ''}${sec('pessoal') ? `<h2>Pessoal por dia</h2><table><thead>${headDP}</thead><tbody>${rowsDP}</tbody>${footDP}</table><p class="nota-rel">Efetivo lançado no DP por empresa em cada data do período. “Impactos em andamento” = impactos abertos naquele dia (da data do impacto até a solução).</p>` : ''}</body></html>`;
   reAbrirPrevia(html, `relatorio_impactos_${ini}_${fim}.html`, `Relatório de impactos · ${fdA(ini)} a ${fdA(fim)}`);   // visualização antes de baixar
 }
+// empresas criadas só no lançamento do efetivo (Pessoal › + Nova empresa): entram também em Consumo e Impactos
+function empresasDpExtras() {
+  const cad = new Set((M.empresas || []).map(e => normEmp(e.nome)));
+  const fixas = obraLegada() ? ['EJ', 'CMM', 'GLOBO AÇOS', ...Object.keys(bmAvancoCfg())].map(normEmp) : [];
+  return [...new Set((T.dp_efetivo || []).map(r => normEmp(r.empresa)).filter(n => n && n !== 'RÓTULA' && !cad.has(n) && !fixas.includes(n)))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+}
 function dpEmpresas() {
   const nomes = new Set((M.empresas || []).map(e => e.nome).filter(Boolean));
   nomes.add('RÓTULA');
@@ -8807,7 +8814,7 @@ function atualizarServicoOutro(f) {
 }
 function preencherServicosImpacto(f, atual) {
   const emps = impEmpsMarcadas(f), sel = f.elements.servico;
-  const grupos = M.empresas.filter(e => emps.includes(e.nome));
+  const grupos = emps.map(n => M.empresas.find(e => e.nome === n) || { nome: n, servicos: [] });   // empresa criada só no efetivo: sem serviços cadastrados (usa "Outros…")
   const eraOutro = sel.value === '__outro';
   const opt = v => `<option value="${esc(v)}">${esc(v)}</option>`;
   let h = grupos.length ? '<option value="">Selecione o serviço</option>' : '<option value="">Marque a empresa primeiro</option>';
@@ -8854,7 +8861,7 @@ function abrirFormImp(linha) {
   $('#btnExcluirImp').dataset.confirmar = '';
   $('#btnExcluirImp').textContent = 'Excluir';
   const boxEmpImp = f.querySelector('#impEmpresas');
-  if (boxEmpImp) boxEmpImp.innerHTML = M.empresas.map(e => `<label class="imp-emp"${empInativa(e.nome) ? ' hidden data-inativa' : ''}><input type="checkbox" name="empresasSel" value="${esc(e.nome)}"><span>${esc(e.nome)}</span></label>`).join('');
+  if (boxEmpImp) boxEmpImp.innerHTML = [...M.empresas.map(e => e.nome), ...(window.USUARIO_RESTRITO ? [] : empresasDpExtras())].map(nome => `<label class="imp-emp"${empInativa(nome) ? ' hidden data-inativa' : ''}><input type="checkbox" name="empresasSel" value="${esc(nome)}"><span>${esc(nome)}</span></label>`).join('');
   f.elements.fornecedorSel.innerHTML = '<option value="">Selecione o fornecedor</option>' + fornecedoresImpacto().map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('') + '<option value="__outro">Outros…</option>';
   f.elements.fornecedorOutro.value = '';
   f.elements.servicoOutro.value = '';
