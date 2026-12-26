@@ -7805,8 +7805,12 @@ function abrirDialogo(tabela, linha, preset = {}) {
     else if (tipo === 'empresa' || tipo === 'equipamento') {   // escolha numa lista, como o campo "Uso" (o valor já gravado entra na lista mesmo que não esteja mais cadastrado)
       const base = tipo === 'empresa' ? [...document.querySelectorAll('#listaEmpresas option')].map(o => o.value) : T.equipamentos.map(e => e.equipamento);
       const ops = [...new Set([...base, ...(v ? [String(v)] : [])])].filter(Boolean);
+      // efetivo de pessoal: também as empresas que só existem no DP (RÓTULA, empresa nova) e a opção de cadastrar outra empresa
+      const novaEmp = tipo === 'empresa' && tabela === 'dp_efetivo' && !window.USUARIO_RESTRITO;
+      if (novaEmp) dpEmpresas().forEach(n => { if (!ops.includes(n)) ops.push(n); });
       if (tipo === 'empresa') ops.sort((x, y) => x.localeCompare(y, 'pt-BR'));
-      inp = `<select name="${k}" ${req}><option value="">${obrig ? 'Selecione…' : '—'}</option>${ops.map(o => `<option value="${esc(o)}" ${String(v) === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+      inp = `<select name="${k}" ${req} ${novaEmp ? 'data-emp-nova-sel' : ''}><option value="">${obrig ? 'Selecione…' : '—'}</option>${ops.map(o => `<option value="${esc(o)}" ${String(v) === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}${novaEmp ? '<option value="__nova__">+ Nova empresa (digitar o nome)…</option>' : ''}</select>`
+        + (novaEmp ? `<input name="${k}__nova" type="text" maxlength="40" placeholder="Nome da nova empresa" data-emp-nova hidden>` : '');
     }
     else {
       const lista = { servico: 'listaServicos', empresa: 'listaEmpresas', equipamento: 'listaEquip' }[tipo];
@@ -7815,6 +7819,10 @@ function abrirDialogo(tabela, linha, preset = {}) {
     }
     return `<label class="${cls || ''}"><span class="${obrig ? 'obrig' : ''}">${rot}</span>${inp}</label>`;
   }).join('');
+  $('#dlgCampos').querySelectorAll('[data-emp-nova-sel]').forEach(sel => {   // "+ Nova empresa": abre o campo para digitar o nome
+    const txt = sel.parentElement.querySelector('[data-emp-nova]');
+    sel.addEventListener('change', () => { const on = sel.value === '__nova__'; txt.hidden = !on; txt.required = on; if (on) txt.focus(); });
+  });
   if (tabela === 'equipamentos') $('#dlgCampos').insertAdjacentHTML('beforeend', eqDocsBloco(reg));   // ART, laudos, planos: anexos do equipamento
   $('#dlgExcluir').hidden = !reg;
   $('#dlgExcluir').dataset.confirmar = '';
@@ -7920,6 +7928,7 @@ async function salvarDialogo(ev) {
   const campos = {};
   FORMS[tabela].campos.forEach(([k, , tipo]) => {
     let v = f.elements.namedItem(k).value.trim();   // namedItem: o campo "item" (BM) colidia com form.elements.item()
+    if (tipo === 'empresa' && v === '__nova__') v = (f.elements.namedItem(k + '__nova')?.value || '').trim().replace(/\s+/g, ' ');   // empresa nova digitada
     if (tipo === 'num' && v && v.includes(',')) v = v.replace(/\./g, '').replace(',', '.');
     if (tipo === 'ro') { campos[k] = v; return; }
     if (['text', 'empresa', 'equipamento', 'servico'].includes(tipo) && !['obs', 'material', 'atividade', 'item_desc', 'descricao', 'unidade'].includes(k) && !(tabela === 'materiais_edit' && ['produto', 'local', 'etapa', 'fornecedor'].includes(k))) v = v.toUpperCase();
@@ -7935,8 +7944,10 @@ async function salvarDialogo(ev) {
       if (j) EP = j;
       renderEstoquePlanilha();
     } else {
+      if (tabela === 'dp_efetivo' && (!campos.empresa || campos.empresa.length < 2)) throw new Error('Informe o nome da empresa (ao menos 2 letras).');
       await postar(API + 'registro', { tabela, linha, campos });
       dlg.close();
+      if (tabela === 'dp_efetivo' && campos.empresa) dpEmpSel = normEmp(campos.empresa);   // abre a aba da empresa do efetivo lançado (inclusive a nova)
       await carregar();
     }
     toast(`Salvo ${ONDE}`);
