@@ -59,6 +59,7 @@ const TUT_TOPICOS = [
   { id: 'glossario', mod: 'ini', aba: 'tutorial', titulo: 'Palavras usadas no sistema (glossário)', novo: '2026-11-17',
     resumo: 'O significado, em linguagem simples, das palavras que aparecem nas telas.',
     termos: [
+      ['Auditoria do IFC', 'Comparação entre as peças de estrutura metálica dos modelos IFC (Modelo 3D) e o cadastro de Materiais. Mostra as marcas que faltam cadastrar, com a quantidade encontrada no modelo; concreto e peças não metálicas ficam de fora.'],
       ['Efetivo necessário', 'Soma das pessoas alocadas nas atividades que acontecem no mesmo dia, dentro do plano selecionado. Equipes compartilhadas precisam ter as alocações ajustadas.'],
       ['Pessoas-dia', 'Soma das pessoas planejadas em cada dia útil: uma equipe de 5 pessoas por 3 dias representa 15 pessoas-dia. Não é a quantidade de pessoas únicas.'],
       ['Recorte de remessas', 'Período e situações escolhidos para mostrar somente as remessas que atendem aos filtros, sem alterar o recebido total do cadastro.'],
@@ -280,6 +281,7 @@ const TUT_TOPICOS = [
       { t: 'A empresa recebe a não conformidade como alerta: o sistema abre direto na aba Qualidade dela, com o contador vermelho no menu e um aviso por e-mail.', alvo: '#qualCorpo' },
       { t: 'Empresa: abra a não conformidade, escreva o que foi corrigido e anexe a(s) foto(s) do "depois". "Salvar rascunho" guarda o texto para terminar depois, sem enviar.' },
       { t: 'Empresa: quando terminar, clique em "Salvar e enviar resposta" antes do prazo. A linha da não conformidade fica AZUL, com o status RESPONDIDA (aguardando a aprovação da gerenciadora).', alvo: '#qualCorpo' },
+      { t: 'O Relatório de não conformidades (e o Relatório de qualidade geral) usa as mesmas cores na tabela e na faixa do título de cada ficha, com a legenda das cores acima da tabela.', novo: '2026-12-29' },
       { t: 'Cores da lista de não conformidades: LARANJA = pendente (aguardando a resposta da empresa ou em andamento, ainda no prazo); VERMELHO = atrasada (o prazo para responder venceu sem resposta); AZUL = respondida, esperando a análise da gerenciadora; VERDE = concluída (aprovada). Assim dá para ver de longe o que precisa de ação.', alvo: '#qualCorpo', novo: '2026-12-26' },
       { t: 'Gerenciadora (administrador): abra a linha azul (botão "Analisar"), confira o texto e as fotos e escreva a ressalva, se houver.' },
       { t: '"✔ Aprovar" conclui a não conformidade. A ressalva é opcional; quando escrita, aparece como "com ressalva" na lista, na ficha e no relatório.' },
@@ -522,6 +524,7 @@ const TUT_TOPICOS = [
       { t: 'Em "Vínculos" cada grupo (produto + local) recebe uma atividade do catálogo do BM. O sistema sugere; você confirma, corrige ou ignora.', alvo: '#vcCorpo' },
       { t: 'Cada confirmação registra quem confirmou e quando. Há botão para confirmar todas as sugestões de confiança alta.' },
       { t: '"Pronto para iniciar" mostra, por atividade, o material pronto, o que limita o início e o status (pronto, parcial, falta material).', alvo: '#vpCorpo', aba: 'estpronto' },
+      { t: 'Peça do projeto que não está cadastrada: em Vínculos › "Regras e fixadores", no quadro "Auditoria do IFC × cadastro de Materiais", clique em "Auditar os modelos IFC agora". O sistema lê todos os modelos IFC enviados no Modelo 3D e lista as marcas de estrutura metálica (ex.: VESQ01) que ainda não existem em Materiais, com a quantidade encontrada no modelo, o perfil, a fase e o peso. Concreto armado, pré-moldado, grout e peças que não são metálicas ficam de fora. Marque as TAGs e clique em "Cadastrar N TAG(s) com a quantidade do IFC": elas entram em Materiais e Remessas com o planejado igual ao que foi encontrado.', aba: 'estvinc', novo: '2026-12-29' },
     ] },
 
   { id: 'remoe', mod: 'sup', aba: 'estoe', titulo: 'Remessas em aberto (Ordem de Embarque)', novo: '2026-12-21',

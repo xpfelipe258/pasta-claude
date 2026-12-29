@@ -329,7 +329,7 @@ function vcRegrasHtml(cat, regra) {
   return `<div class="bloco"><div class="bloco-cab"><h2>Serviços com lista por regra</h2><span class="nota">Já definidos no projeto (regras_baixa.json). Entram nas atividades sem precisar de confirmação.</span></div>
     <div class="tabela-rolagem"><table data-sem-ferramentas><thead><tr><th>Serviço</th><th>Atividade do catálogo</th><th class="n">Materiais</th><th class="n">Unidades do galpão</th></tr></thead><tbody>${sv}</tbody></table></div></div>
     <div class="bloco"><div class="bloco-cab"><h2>Fixadores e onde são usados</h2><span class="nota">${fix.length} fixadores no cadastro. "Sem uso" quer dizer que nenhuma regra ou kit consome o fixador.</span></div>
-    <div class="tabela-rolagem"><table data-sem-ferramentas><thead><tr><th>TAG</th><th>Fixador</th><th class="n">Planejado</th><th class="n">Chegou</th><th>Atividades que usam</th></tr></thead><tbody>${linhasFix}</tbody></table></div></div>` + vcFixadoresProjetoHtml(vcPerm()) + vcEstruturaProjetoHtml(vcPerm()) + vcParafusosHtml(vcPerm());
+    <div class="tabela-rolagem"><table data-sem-ferramentas><thead><tr><th>TAG</th><th>Fixador</th><th class="n">Planejado</th><th class="n">Chegou</th><th>Atividades que usam</th></tr></thead><tbody>${linhasFix}</tbody></table></div></div>` + vcIfcAuditoriaHtml(vcPerm())+ vcFixadoresProjetoHtml(vcPerm()) + vcEstruturaProjetoHtml(vcPerm()) + vcParafusosHtml(vcPerm());
 }
 
 // ---------------------------------------------------------------- Parafusos, arruelas e porcas do projeto (modelos TRB)
@@ -583,6 +583,52 @@ function vcEstruturaProjetoHtml(podeEditar) {
     <details class="vc-ativ"><summary><b>Faltando no cadastro</b> <span class="nota">${faltam.length} TAG(s) que o projeto tem e o cadastro de Materiais não</span></summary>${tabela([...cabBase, 'Escopo / local'], linhasFalta)}</details>
     <details class="vc-ativ"><summary><b>Só no cadastro</b> <span class="nota">${soCad.length} TAG(s) sem lista de partes nem IFC (ex.: banzos e diagonais de joist, escada, telhas)</span></summary>${tabela(['TAG', 'Produto', 'n:Planejado', 'Tipo'], linhasSo)}</details>
     <div class="barra-acoes">${btn}</div></div>`;
+}
+// ------- Auditoria IFC × cadastro: lê no servidor todos os IFC do Modelo 3D e aponta as marcas METÁLICAS que o cadastro de Materiais não tem
+VC.ifa = null; VC.ifaCarregando = false; VC.ifaErro = ''; VC.ifaSel = new Set();
+function vcIfcAuditoriaHtml(podeEditar) {
+  const A = VC.ifa;
+  const cab = `<div class="bloco-cab"><h2>Auditoria do IFC × cadastro de Materiais (estrutura metálica)</h2><span class="nota">Lê todos os modelos IFC do Modelo 3D da obra e lista as marcas (TAG) de estrutura metálica que ainda não estão no cadastro. Concreto armado, pré-moldado, grout e materiais não metálicos ficam de fora; parafusos, porcas e arruelas têm conciliação própria (abaixo).</span></div>`;
+  if (VC.ifaCarregando) return `<div class="bloco" id="vcIfa">${cab}<p class="nota">Lendo os modelos IFC no servidor… (a primeira leitura de cada modelo pode levar até 1 minuto; depois fica guardada).</p></div>`;
+  if (!A) return `<div class="bloco" id="vcIfa">${cab}${VC.ifaErro ? `<p class="farol f-pendente">${esc(VC.ifaErro)}</p>` : ''}<div class="barra-acoes"><button class="btn primario" type="button" data-vc-ifa-auditar>Auditar os modelos IFC agora</button></div></div>`;
+  const tile = (r, v, s2, c) => `<div class="tile" style="--c:${c}"><div class="rot"><span>${r}</span></div><div class="val">${v}</div><div class="sub">${s2}</div></div>`;
+  const pesoT = soma0(A.faltam, p => p.peso_total || 0) / 1000;
+  const linhas = A.faltam.map(p => `<tr><td class="mat-ck">${podeEditar ? `<input type="checkbox" data-vc-ifa-sel="${esc(p.tag)}" ${VC.ifaSel.has(p.tag) ? 'checked' : ''}>` : ''}</td><td><b>${esc(p.tag)}</b></td><td>${esc(p.produto)}<div class="nota">${esc(p.perfil || '')}${p.material ? ' · ' + esc(p.material) : ''}</div></td><td>${esc(p.fase || '—')}${p.fases.length > 1 ? `<div class="nota">+ ${p.fases.length - 1} fase(s)</div>` : ''}</td><td class="n"><b>${nf(p.qtd, 0)}</b></td><td class="n">${p.peso_unit > 0 ? nf(p.peso_unit, 2) : '—'}</td><td class="n">${p.peso_total > 0 ? nf(p.peso_total / 1000, 3) : '—'}</td><td><span class="nota">${esc(p.modelos.join(', '))}</span></td></tr>`).join('');
+  const listaFora = arr => arr.length ? `<div class="tabela-rolagem"><table data-sem-ferramentas><thead><tr><th>Marca</th><th>Produto</th><th>Material</th><th class="n">Conjuntos</th></tr></thead><tbody>${arr.map(x => `<tr><td>${esc(x.marca)}</td><td>${esc(x.produto)}</td><td>${esc(x.material || '—')}</td><td class="n">${nf(x.qtd, 0)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="nota">Nenhum.</p>';
+  const nSel = A.faltam.filter(p => VC.ifaSel.has(p.tag)).length;
+  const btns = podeEditar && A.faltam.length ? `<button class="btn" type="button" data-vc-ifa-todas>${nSel === A.faltam.length ? 'Desmarcar todas' : 'Marcar todas'}</button><button class="btn primario" type="button" data-vc-ifa-cadastrar ${nSel ? '' : 'disabled'}>Cadastrar ${nSel} TAG(s) com a quantidade do IFC</button>` : '';
+  return `<div class="bloco" id="vcIfa">${cab}
+    <div class="tiles">${tile('Modelos lidos', nf(A.modelos.length, 0), A.modelos.map(m => `${esc(m.nome)} (${nf(m.conjuntos, 0)})`).slice(0, 3).join(' · ') + (A.modelos.length > 3 ? ' …' : ''), 'var(--azul)')}
+      ${tile('Marcas metálicas no IFC', nf(A.marcas_metalicas, 0), `${nf(A.no_cadastro, 0)} já no cadastro`, 'var(--verde)')}
+      ${tile('Faltam no cadastro', nf(A.faltam.length, 0), `${nf(soma0(A.faltam, p => p.qtd), 0)} conjuntos · ${nf(pesoT, 3)} t`, A.faltam.length ? 'var(--amarelo)' : 'var(--verde)')}
+      ${tile('Fora da auditoria', nf(A.fora.concreto.length + A.fora.nao_metalico.length, 0), `concreto e não metálicos · ${nf(A.fora.fixador, 0)} fixadores · ${nf(A.fora.sem_marca, 0)} sem marca`, 'var(--fg3)')}</div>
+    ${A.falhas.length ? `<p class="farol f-pendente">Não lido: ${esc(A.falhas.join(' · '))}</p>` : ''}
+    <details class="vc-ativ" open><summary><b>Faltando no cadastro</b> <span class="nota">${A.faltam.length} TAG(s) · quantidade planejada = conjuntos encontrados no IFC (o mesmo conjunto em dois modelos conta uma vez)</span></summary>
+      <div class="tabela-rolagem"><table data-sem-ferramentas><thead><tr><th class="mat-ck"></th><th>TAG</th><th>Produto / perfil</th><th>Fase (local)</th><th class="n">Qtd. no IFC</th><th class="n">Peso un. (kg)</th><th class="n">Peso total (t)</th><th>Modelo</th></tr></thead><tbody>${linhas || '<tr><td colspan="8" class="vazio">Todas as marcas metálicas do IFC já estão no cadastro.</td></tr>'}</tbody></table></div></details>
+    <details class="vc-ativ"><summary><b>Concreto armado e pré-moldado (fora)</b> <span class="nota">${A.fora.concreto.length} marca(s)</span></summary>${listaFora(A.fora.concreto)}</details>
+    <details class="vc-ativ"><summary><b>Outros não metálicos (fora)</b> <span class="nota">${A.fora.nao_metalico.length} marca(s)</span></summary>${listaFora(A.fora.nao_metalico)}</details>
+    <div class="barra-acoes">${btns}<button class="btn" type="button" data-vc-ifa-auditar>Auditar de novo</button><span class="nota">Auditado em ${esc(A.em)}</span></div></div>`;
+}
+function vcIfaRedesenhar() { const el = document.getElementById('vcIfa'); if (el) el.outerHTML = vcIfcAuditoriaHtml(vcPerm()); }
+async function vcIfaAuditar() {
+  VC.ifaCarregando = true; VC.ifaErro = ''; vcIfaRedesenhar();
+  try {
+    const r = await fetch(API + 'ifc-auditoria', { cache: 'no-store' });
+    const j = await lerJson(r, 'a auditoria do IFC');
+    if (!r.ok) throw new Error(j.erro || ('HTTP ' + r.status));
+    VC.ifa = j; VC.ifaSel = new Set(j.faltam.map(p => p.tag));
+  } catch (err) { VC.ifa = null; VC.ifaErro = 'Não foi possível auditar: ' + (err.message || err); }
+  VC.ifaCarregando = false; vcIfaRedesenhar();
+}
+async function vcIfaCadastrar() {
+  const tags = VC.ifa ? VC.ifa.faltam.map(p => p.tag).filter(t => VC.ifaSel.has(t)) : [];
+  if (!tags.length) return toast('Marque ao menos uma TAG.', true);
+  try {
+    const r = await postar(API + 'ifc-auditoria', { tags });
+    toast(`${r.criadas} TAG(s) cadastradas em Materiais com a quantidade do IFC.`);
+    await carregar();
+    await vcIfaAuditar();
+  } catch (err) { toast(`Não foi possível cadastrar: ${err.message || err}`, true); }
 }
 // cadastra em Materiais as TAGs de estrutura do projeto que ainda não existem (código = a marca da lista, quantidade = o maior entre lista e IFC)
 async function vcCriarTagsEstrutura() {
@@ -881,6 +927,11 @@ document.addEventListener('click', ev => {
   if (t.closest('[data-vc-parafcsv]')) return vcBaixarParafusosCsv();
   if (t.closest('[data-vc-criar-faltantes]')) return vcCriarTagsFaltantes();
   if (t.closest('[data-vc-criar-estrutura]')) return vcCriarTagsEstrutura();
+  if (t.closest('[data-vc-ifa-auditar]')) return vcIfaAuditar();
+  if (t.closest('[data-vc-ifa-cadastrar]')) return vcIfaCadastrar();
+  if (t.closest('[data-vc-ifa-todas]')) { const tudo = VC.ifa && VC.ifa.faltam.every(p => VC.ifaSel.has(p.tag)); VC.ifaSel = new Set(tudo ? [] : (VC.ifa?.faltam || []).map(p => p.tag)); return vcIfaRedesenhar(); }
+  const ifaCk = t.closest('[data-vc-ifa-sel]');
+  if (ifaCk) { ifaCk.checked ? VC.ifaSel.add(ifaCk.dataset.vcIfaSel) : VC.ifaSel.delete(ifaCk.dataset.vcIfaSel); return vcIfaRedesenhar(); }
   const todas = t.closest('[data-vc-todas]');
   if (todas) {
     if (todas.dataset.vcTodas === 'abrir') document.querySelectorAll('#vcCorpo details[data-vc-ativ]').forEach(d => { d.open = true; VC.abertas.add(d.dataset.vcAtiv); });

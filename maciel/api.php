@@ -60,6 +60,11 @@ try {
             responder_json(200, ['online' => true, 'codigo' => sistema_ler('versao', '0'), 'ativo' => false,
                 'intervalo' => 0, 'resultado' => 'online', 'detalhe' => 'Sistema online: sempre na versão publicada.']);
         }
+        if ($rota === 'ifc-auditoria') {   // marcas de estrutura metálica dos IFC (Modelo 3D) que o cadastro de Materiais ainda não tem
+            if (!usuario_pode_modulo($usuario, 'suprimentos')) responder_json(403, ['erro' => 'Sem acesso ao módulo Suprimentos.']);
+            require_once __DIR__ . '/inc/ifc_auditoria.php';
+            responder_json(200, ifa_auditar($obraId, cadastro_materiais_lista()));
+        }
         if ($rota === 'regras-baixa') {
             $d = carregar_regras_baixa();
             if ($d === null) {
@@ -249,7 +254,7 @@ try {
         throw new ErroValidacao('Dados inválidos.');
     }
     $moduloRota = [
-        'producao'=>'producao','cliente-contrato'=>'producao','apontamento'=>'producao','apontamento-pecas'=>'producao','mapa-obra/atualizar'=>'producao','apontamentos/sincronizar-fase2'=>'producao','planejamento'=>'producao','planos'=>'producao','referencia'=>'producao','projecao-config'=>'financeiro','fluxo-config'=>'producao','cronograma-importado'=>'producao','cronograma-equipes'=>'producao','vinculos'=>'suprimentos','fixadores-atividade'=>'suprimentos','cadastro-faltantes'=>'suprimentos',
+        'producao'=>'producao','cliente-contrato'=>'producao','apontamento'=>'producao','apontamento-pecas'=>'producao','mapa-obra/atualizar'=>'producao','apontamentos/sincronizar-fase2'=>'producao','planejamento'=>'producao','planos'=>'producao','referencia'=>'producao','projecao-config'=>'financeiro','fluxo-config'=>'producao','cronograma-importado'=>'producao','cronograma-equipes'=>'producao','vinculos'=>'suprimentos','fixadores-atividade'=>'suprimentos','cadastro-faltantes'=>'suprimentos','ifc-auditoria'=>'suprimentos',
         'estoque/semear-materiais'=>'suprimentos','estoque-planilha/remessa'=>'suprimentos','estoque-planilha/remessa-datas'=>'suprimentos','estoque-planilha/material'=>'suprimentos','estoque-planilha/consumo'=>'suprimentos','estoque-planilha/consumo-celula'=>'suprimentos','estoque-planilha/consumo-semana'=>'suprimentos',
         'equip/importar'=>'consumo',
         'bm/apontar'=>'financeiro','bm/semear'=>'financeiro','bm/fechar'=>'financeiro','bm/reabrir'=>'financeiro','bm/competencia'=>'financeiro','bm/manual'=>'financeiro','bm/zerar'=>'financeiro','bm/copiar-atividade'=>'financeiro','bm/transferir'=>'financeiro',
@@ -274,7 +279,7 @@ try {
         'referencia' => 'acao_referencia',
         'estoque/semear-materiais' => 'acao_semear_materiais',
         'estoque-planilha/remessa' => 'acao_estoque_remessa', 'estoque-planilha/remessa-datas' => 'acao_estoque_remessa_datas', 'estoque-planilha/material' => 'acao_estoque_material', 'estoque-planilha/consumo' => 'acao_estoque_consumo', 'estoque-planilha/consumo-celula' => 'acao_estoque_consumo_celula', 'estoque-planilha/consumo-semana' => 'acao_estoque_consumo_semana',
-        'planejamento' => 'acao_salvar_planejamento', 'planos' => 'acao_planos', 'cliente-contrato' => 'acao_cliente_contrato', 'projecao-config' => 'acao_projecao_config', 'fluxo-config' => 'acao_fluxo_config', 'cronograma-importado' => 'acao_cronograma_importado', 'cronograma-equipes' => 'acao_cronograma_equipes', 'rdo/validar' => 'acao_rdo_validar', 'qualidade' => 'acao_qualidade', 'vinculos' => 'acao_vinculos', 'fixadores-atividade' => 'acao_fixadores_atividade', 'cadastro-faltantes' => 'acao_cadastro_faltantes',
+        'planejamento' => 'acao_salvar_planejamento', 'planos' => 'acao_planos', 'cliente-contrato' => 'acao_cliente_contrato', 'projecao-config' => 'acao_projecao_config', 'fluxo-config' => 'acao_fluxo_config', 'cronograma-importado' => 'acao_cronograma_importado', 'cronograma-equipes' => 'acao_cronograma_equipes', 'rdo/validar' => 'acao_rdo_validar', 'qualidade' => 'acao_qualidade', 'vinculos' => 'acao_vinculos', 'fixadores-atividade' => 'acao_fixadores_atividade', 'cadastro-faltantes' => 'acao_cadastro_faltantes', 'ifc-auditoria' => 'acao_ifc_auditoria',
         'dados-producao/importar' => 'acao_importar_snapshot',
         'machine-token/gerar' => 'acao_gerar_machine_token',
         'machine-token/revogar' => 'acao_revogar_machine_token',
@@ -1396,6 +1401,40 @@ function acao_cadastro_faltantes(array $corpo)
         }
     }
     return ['criadas_estrutura' => count($criadas['estrutura']), 'criadas_fixador' => count($criadas['fixador']), 'tags_estrutura' => $criadas['estrutura'], 'fixadores' => $criadas['fixador']];
+}
+
+// Cadastra no cadastro de Materiais as marcas de estrutura metálica do IFC que faltam (quantidade planejada = encontrada no IFC).
+// A lista vem refeita no servidor (nunca do navegador): só entram TAGs que a auditoria aponta e que o usuário marcou.
+function acao_ifc_auditoria(array $corpo)
+{
+    require_once __DIR__ . '/inc/ifc_auditoria.php';
+    $pedidas = array_map(function ($t) { return strtoupper(trim((string)$t)); }, (array)($corpo['tags'] ?? []));
+    if (!$pedidas) {
+        throw new ErroValidacao('Marque ao menos uma TAG para cadastrar.');
+    }
+    $pedidas = array_flip($pedidas);
+    $aud = ifa_auditar(obra_atual_id(), cadastro_materiais_lista());
+    $nf = function ($v) { return number_format((float)$v, 0, ',', '.'); };
+    $nf2 = function ($v) { return number_format((float)$v, 2, ',', '.'); };
+    $criadas = [];
+    foreach ($aud['faltam'] as $p) {
+        if (!isset($pedidas[strtoupper($p['tag'])])) {
+            continue;
+        }
+        $nome = $p['produto'] !== '' ? $p['produto'] : 'CONJUNTO';
+        if (material_eh_fixador(['codigo' => $p['tag'], 'material' => $nome])) {
+            $nome = 'ANCORAGEM ' . $p['tag'];   // o nome não pode cair na regra de TAG FG### de fixador
+        }
+        acao_registro(['tabela' => 'materiais', 'campos' => [
+            'codigo' => $p['tag'], 'material' => $nome, 'unidade' => 'un', 'tipo_material' => 'ESTRUTURAL', 'tipo_editado' => true,
+            'local' => $p['fase'], 'etapa' => '', 'saldo_inicial' => $p['qtd'],
+            'obs' => 'Cadastrado pela auditoria IFC × cadastro em ' . $aud['em'] . ': ' . $nf($p['qtd']) . ' conjunto(s) no IFC (' . implode(', ', $p['modelos']) . ').'
+                . ' Perfil: ' . ($p['perfil'] !== '' ? $p['perfil'] : '—') . '. Material: ' . ($p['material'] !== '' ? $p['material'] : '—') . '.'
+                . ($p['peso_unit'] > 0 ? ' Peso unitário ' . $nf2($p['peso_unit']) . ' kg.' : '') . (count($p['fases']) > 1 ? ' Fases: ' . implode('; ', $p['fases']) . '.' : ''),
+        ]]);
+        $criadas[] = $p['tag'];
+    }
+    return ['criadas' => count($criadas), 'tags' => $criadas];
 }
 
 // ----------------------------------------------------------------- Qualidade: não conformidades
