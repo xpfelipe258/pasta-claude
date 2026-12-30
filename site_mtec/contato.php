@@ -36,7 +36,7 @@ if (!filter_var($email, FILTER_VALIDATE_EMAIL)) { $erros['email'] = 'Informe um 
 if ($tel !== '' && !preg_match('/^[0-9 ()+.\-]{8,30}$/', $tel)) { $erros['telefone'] = 'Telefone inválido.'; }
 if (mb_strlen($msg) < 10) { $erros['mensagem'] = 'Escreva a mensagem (pelo menos 10 letras).'; }
 if (empty($_POST['aceite'])) { $erros['aceite'] = 'É preciso concordar com o uso dos dados para o retorno do contato.'; }
-$servicos = ['Estruturas metálicas', 'Painéis e outdoors', 'Gestão de obras', 'Sistema de gestão (MTEC Obras)', 'Outro assunto'];
+$servicos = ['Gestão de obras', 'Responsabilidade técnica', 'Levantamentos quantitativos', 'Vistorias técnicas', 'Estruturas metálicas', 'Painéis e outdoors', 'Sistema de gestão (MTEC Obras)', 'Outro assunto'];
 if ($servico !== '' && !in_array($servico, $servicos, true)) { $servico = 'Outro assunto'; }
 if ($erros) { ct_fim(false, 'Confira os campos destacados.', $erros); }
 
@@ -64,7 +64,7 @@ if ($fp) {
     $total = array_sum(array_map('count', $lim));
     if (count($doIp) >= CT_POR_IP_HORA || $total >= CT_POR_DIA) {
         flock($fp, LOCK_UN); fclose($fp);
-        ct_fim(false, 'Muitas mensagens em pouco tempo. Tente de novo mais tarde ou escreva para ' . CT_DESTINO . '.');
+        ct_fim(false, 'Muitas mensagens em pouco tempo. Tente de novo mais tarde ou escreva para ' . CT_DESTINO . ' / WhatsApp (71) 99631-4925.');
     }
     $lim[$ipHash][] = time();
     ftruncate($fp, 0); rewind($fp); fwrite($fp, json_encode($lim)); fflush($fp);

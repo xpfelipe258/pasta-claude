@@ -10,9 +10,9 @@ $MTEC = [
     'responsavel'  => 'Eng. Felipe Maciel',
     'cargo'        => 'Engenheiro Civil · Responsável técnico',
     'crea'         => '',                              // ex.: 'CREA-MG 000000/D'
-    'cnpj'         => '',                              // ex.: '00.000.000/0001-00'
-    'telefone'     => '',                              // ex.: '(31) 99999-9999'
-    'whatsapp'     => '',                              // só números com DDI, ex.: '5531999999999'
+    'cnpj'         => '63.080.417/0001-21',
+    'telefone'     => '(71) 99631-4925',
+    'whatsapp'     => '5571996314925',                 // só números com DDI
     'email'        => 'gestao@mtecengenharia.net',
     'endereco'     => '',                              // ex.: 'Rua Exemplo, 100 — Bairro'
     'cidade'       => '',                              // ex.: 'Belo Horizonte — MG'
@@ -31,17 +31,26 @@ $ct = (string)($_GET['contato'] ?? '');
 $ctMsg = mb_substr(strip_tags((string)($_GET['msg'] ?? '')), 0, 200);
 
 $servicos = [
-    ['ico' => 'viga', 'titulo' => 'Estruturas metálicas',
-     'texto' => 'Projeto, detalhamento e acompanhamento de estruturas metálicas de todos os tipos: galpões, coberturas, joists, vigas, terças, fechamentos laterais, marquises, escadas e passarelas.',
-     'itens' => ['Análise e compatibilização de projetos (IFC / Tekla)', 'Planejamento de montagem e içamento', 'Conferência de materiais, fixadores e remessas', 'Fiscalização de montagem, torque e pintura']],
-    ['ico' => 'painel', 'titulo' => 'Painéis e outdoors',
-     'texto' => 'Projeto estrutural de painéis publicitários, outdoors e estruturas de comunicação visual, com diagramas de montagem claros para a fabricação e a instalação.',
-     'itens' => ['Projeto e dimensionamento de painéis', 'Diagramas de montagem e fabricação', 'Memoriais e documentação técnica', 'Acompanhamento da instalação']],
     ['ico' => 'gestao', 'titulo' => 'Gestão de obras',
      'texto' => 'Gestão completa da obra integrando suprimento, produção e planejamento num só fluxo, com decisões baseadas em dados e entregas com qualidade comprovada.',
      'itens' => ['Planejamento 5W2H, cronograma e curva S', 'Medição (BM) e controle financeiro', 'Qualidade: não conformidades e checklists', 'Segurança do trabalho (SESMT) e RDO diário']],
+    ['ico' => 'resp', 'titulo' => 'Responsabilidade técnica',
+     'texto' => 'Engenheiro civil responsável pela obra ou pelo serviço, com emissão de ART e acompanhamento técnico do início à entrega.',
+     'itens' => ['Emissão de ART', 'Responsável técnico de obra e de montagem', 'Análise e aprovação de projetos', 'Laudos e pareceres técnicos']],
+    ['ico' => 'quant', 'titulo' => 'Levantamentos quantitativos',
+     'texto' => 'Quantitativos de materiais e serviços a partir de projetos e do modelo IFC, base para orçamento, compras e medição.',
+     'itens' => ['Quantitativo de estrutura, telhas e fixadores', 'Lista de materiais por etapa e por local', 'Base para orçamento e planilha de medição', 'Conferência projeto × modelo × cadastro']],
+    ['ico' => 'vist', 'titulo' => 'Vistorias técnicas',
+     'texto' => 'Vistorias em obras e estruturas com registro fotográfico, apontamento de não conformidades e relatório técnico.',
+     'itens' => ['Vistoria de estruturas metálicas e coberturas', 'Inspeção de montagem, torque e pintura', 'Relatório com fotos e plano de ação', 'Vistoria de recebimento e entrega']],
+    ['ico' => 'viga', 'titulo' => 'Estruturas metálicas',
+     'texto' => 'Projeto, detalhamento e acompanhamento de estruturas metálicas de todos os tipos: galpões, coberturas, joists, vigas, terças, fechamentos, marquises, escadas e passarelas.',
+     'itens' => ['Compatibilização de projetos (IFC / Tekla)', 'Planejamento de montagem e içamento', 'Conferência de materiais e remessas', 'Fiscalização de montagem']],
+    ['ico' => 'painel', 'titulo' => 'Painéis e outdoors',
+     'texto' => 'Projeto estrutural de painéis publicitários, outdoors e estruturas de comunicação visual, com diagramas de montagem claros para a fabricação e a instalação.',
+     'itens' => ['Projeto e dimensionamento de painéis', 'Diagramas de montagem e fabricação', 'Memoriais e documentação técnica', 'Acompanhamento da instalação']],
     ['ico' => 'sistema', 'titulo' => 'Soluções digitais',
-     'texto' => 'Sistema próprio de gestão de obras (MTEC Obras): dashboards, indicadores (KPIs), modelo 3D/4D e relatórios prontos para o cliente, acessível pelo computador e pelo celular.',
+     'texto' => 'Sistema próprio de gestão de obras (MTEC Obras): dashboards, indicadores (KPIs), modelo 3D/4D e relatórios prontos para o cliente, no computador e no celular.',
      'itens' => ['Dashboards e indicadores em tempo real', 'Modelo 3D (IFC) com situação de cada peça', 'Apontamento de montagem pelo mapa', 'Relatórios em PDF e envio ao cliente']],
 ];
 
@@ -59,6 +68,9 @@ $icones = [
     'painel'  => '<rect x="3" y="4" width="18" height="10" rx="1"/><path d="M8 14v6M16 14v6M5 20h14"/>',
     'gestao'  => '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
     'sistema' => '<rect x="3" y="4" width="18" height="12" rx="1"/><path d="M8 20h8M12 16v4M7 12l3-3 2 2 4-4"/>',
+    'resp'    => '<path d="M12 3l7 3v6c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6z"/><path d="M8.5 12l2.4 2.4L15.5 10"/>',
+    'quant'   => '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h2M12 11h2M16 11h0M8 15h2M12 15h2M8 18h8"/>',
+    'vist'    => '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5M8.5 11l1.8 1.8L13.8 9"/>',
 ];
 function ico(string $k, array $icones): string {
     return '<svg viewBox="0 0 24 24" aria-hidden="true">' . $icones[$k] . '</svg>';
@@ -69,7 +81,7 @@ function ico(string $k, array $icones): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title><?= h($MTEC['nome']) ?> · Estruturas metálicas, gestão de obras e soluções</title>
-<meta name="description" content="MTEC Engenharia: estruturas metálicas, projeto de painéis e outdoors, gestão de obras e sistema próprio de gestão com dashboards, KPIs e modelo 3D.">
+<meta name="description" content="MTEC Engenharia: gestão de obras, responsabilidade técnica (ART), levantamentos quantitativos, vistorias técnicas, estruturas metálicas, painéis e outdoors. Contato (71) 99631-4925.">
 <meta name="theme-color" content="#085294">
 <meta property="og:title" content="<?= h($MTEC['nome']) ?>">
 <meta property="og:description" content="Estruturas metálicas, gestão de obras e soluções digitais para obras controladas por dados.">
@@ -104,7 +116,7 @@ function ico(string $k, array $icones): string {
     <div>
       <p class="selo">Engenharia · Gestão · Soluções</p>
       <h1>Obras de estrutura metálica <span>controladas por dados</span></h1>
-      <p class="lead">Projeto, montagem e gestão de estruturas metálicas, painéis e outdoors, com um sistema próprio que integra suprimento, produção e planejamento — do primeiro material na obra à última medição.</p>
+      <p class="lead">Gestão de obras, responsabilidade técnica, levantamentos quantitativos e vistorias técnicas em estruturas metálicas, painéis e outdoors — com um sistema próprio que integra suprimento, produção e planejamento, do primeiro material na obra à última medição.</p>
       <div class="acoes">
         <a class="bt bt-pri" href="#contato">Fale com a MTEC</a>
         <a class="bt bt-sec" href="<?= h($MTEC['sistema']) ?>">Acessar o sistema de gestão →</a>
@@ -122,7 +134,7 @@ function ico(string $k, array $icones): string {
   <div class="cx">
     <p class="sobre-tit">O que fazemos</p>
     <h2>Serviços</h2>
-    <div class="grade4">
+    <div class="grade4 servicos">
       <?php foreach ($servicos as $s): ?>
       <article class="card">
         <div class="card-ico"><?= ico($s['ico'], $icones) ?></div>
@@ -204,13 +216,13 @@ function ico(string $k, array $icones): string {
       <p class="lead2">Envie o projeto ou conte o que precisa. Respondemos com uma proposta de engenharia e gestão sob medida.</p>
       <dl class="dados">
         <div><dt>Responsável</dt><dd><?= h($MTEC['responsavel']) ?></dd></div>
-        <?php if ($MTEC['telefone'] !== ''): ?><div><dt>Telefone</dt><dd><a href="tel:+55<?= h($tel) ?>"><?= h($MTEC['telefone']) ?></a></dd></div><?php endif; ?>
+        <?php if ($MTEC['telefone'] !== ''): ?><div><dt>Telefone / WhatsApp</dt><dd><a href="tel:+55<?= h($tel) ?>"><?= h($MTEC['telefone']) ?></a></dd></div><?php endif; ?>
         <div><dt>E-mail</dt><dd><a href="mailto:<?= h($MTEC['email']) ?>"><?= h($MTEC['email']) ?></a></dd></div>
         <?php if ($MTEC['cnpj'] !== ''): ?><div><dt>CNPJ</dt><dd><?= h($MTEC['cnpj']) ?></dd></div><?php endif; ?>
         <?php if ($MTEC['endereco'] !== '' || $MTEC['cidade'] !== ''): ?><div><dt>Local</dt><dd><?= h(trim($MTEC['endereco'] . ($MTEC['endereco'] !== '' && $MTEC['cidade'] !== '' ? ' · ' : '') . $MTEC['cidade'])) ?></dd></div><?php endif; ?>
         <?php if ($MTEC['atendimento'] !== ''): ?><div><dt>Atendimento</dt><dd><?= h($MTEC['atendimento']) ?></dd></div><?php endif; ?>
       </dl>
-      <?php if ($wpp !== ''): ?><div class="acoes"><a class="bt bt-wpp" href="https://wa.me/<?= h($wpp) ?>" target="_blank" rel="noopener">Conversar no WhatsApp</a></div><?php endif; ?>
+      <div class="acoes"><?php if ($wpp !== ''): ?><a class="bt bt-wpp" href="https://wa.me/<?= h($wpp) ?>?text=<?= rawurlencode('Olá! Vim pelo site da MTEC Engenharia.') ?>" target="_blank" rel="noopener">WhatsApp</a><?php endif; ?><?php if ($tel !== ''): ?><a class="bt bt-sec" href="tel:+55<?= h($tel) ?>">Ligar <?= h($MTEC['telefone']) ?></a><?php endif; ?></div>
     </div>
     <form class="form" id="formContato" method="post" action="/contato.php" novalidate>
       <h3>Envie uma mensagem</h3>
@@ -227,7 +239,8 @@ function ico(string $k, array $icones): string {
         <label>Assunto
           <select name="servico">
             <option value="">Selecione…</option>
-            <option>Estruturas metálicas</option><option>Painéis e outdoors</option><option>Gestão de obras</option>
+            <option>Gestão de obras</option><option>Responsabilidade técnica</option><option>Levantamentos quantitativos</option>
+            <option>Vistorias técnicas</option><option>Estruturas metálicas</option><option>Painéis e outdoors</option>
             <option>Sistema de gestão (MTEC Obras)</option><option>Outro assunto</option>
           </select>
         </label>
@@ -244,13 +257,15 @@ function ico(string $k, array $icones): string {
 </section>
 </main>
 
+<?php if ($wpp !== ''): ?><a class="wpp-flut" href="https://wa.me/<?= h($wpp) ?>?text=<?= rawurlencode('Olá! Vim pelo site da MTEC Engenharia.') ?>" target="_blank" rel="noopener" aria-label="Conversar no WhatsApp"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.9c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2c0 1.3.9 2.5 1.1 2.7.1.2 1.8 2.8 4.4 3.9 1.6.7 2.3.8 3.1.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.1-1.2l-.5-.3z"/></svg></a><?php endif; ?>
+
 <footer class="rodape">
   <div class="cx rodape-in">
     <div class="marca">
       <img src="/site/emblema.png" alt="" width="28" height="31">
       <span><b>MTEC</b> ENGENHARIA</span>
     </div>
-    <p>© <?= $ano ?> <?= h($MTEC['nome']) ?><?= $MTEC['cnpj'] !== '' ? ' · CNPJ ' . h($MTEC['cnpj']) : '' ?><?= $MTEC['cidade'] !== '' ? ' · ' . h($MTEC['cidade']) : '' ?></p>
+    <p>© <?= $ano ?> <?= h($MTEC['nome']) ?><?= $MTEC['telefone'] !== '' ? ' · ' . h($MTEC['telefone']) : '' ?><?= $MTEC['cnpj'] !== '' ? ' · CNPJ ' . h($MTEC['cnpj']) : '' ?><?= $MTEC['cidade'] !== '' ? ' · ' . h($MTEC['cidade']) : '' ?></p>
     <a href="<?= h($MTEC['sistema']) ?>">Área do cliente · Entrar no sistema</a>
   </div>
 </footer>

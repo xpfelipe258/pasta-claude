@@ -137,3 +137,13 @@ nav .bt-login:hover{background:var(--azul2);color:#fff}
 .form-aviso.ok{display:block;background:#e6f4ea;color:#166534;border:1px solid #bbe5c8}
 .form-aviso.erro{display:block;background:#fde8e8;color:#991b1b;border:1px solid #f5c2c2}
 @media (max-width:560px){.form-l2{grid-template-columns:1fr}.form{padding:20px}.form button{justify-self:stretch}}
+
+/* 7 serviços: 4 em cima e 3 centralizados embaixo; WhatsApp flutuante */
+.grade4.servicos{grid-template-columns:repeat(8,1fr)}
+.grade4.servicos .card{grid-column:span 2}
+.grade4.servicos .card:nth-child(5){grid-column:2/span 2}
+.wpp-flut{position:fixed;right:18px;bottom:18px;z-index:60;width:58px;height:58px;border-radius:50%;background:#1faa59;display:grid;place-items:center;box-shadow:0 10px 26px rgba(0,0,0,.25);transition:.15s}
+.wpp-flut:hover{transform:scale(1.07)}
+.wpp-flut svg{width:32px;height:32px;fill:#fff}
+@media (max-width:1000px){.grade4.servicos{grid-template-columns:repeat(2,1fr)}.grade4.servicos .card,.grade4.servicos .card:nth-child(5){grid-column:auto}}
+@media (max-width:560px){.grade4.servicos{grid-template-columns:1fr}}
