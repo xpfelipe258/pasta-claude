@@ -130,7 +130,11 @@ function email_enviar(array $para, array $cc, $assunto, array $cabExtras, $corpo
     $valido = fn($e) => filter_var($e, FILTER_VALIDATE_EMAIL) !== false;
     $para = array_values(array_unique(array_filter(array_map('trim', $para), $valido)));
     $cc = array_values(array_diff(array_unique(array_filter(array_map('trim', $cc), $valido)), $para));
-    if (!$para) { return ['ok' => false, 'aceitos' => [], 'recusados' => [], 'erro' => 'sem destinatário válido', 'via' => '']; }
+    if (!$para) {
+        $r = ['ok' => false, 'aceitos' => [], 'recusados' => [], 'erro' => 'sem destinatário válido', 'via' => ''];
+        if (function_exists('envreg_email')) envreg_email([], $cc, [], $assunto, $cabExtras, $corpo, $replyTo, '', '', $r, empty($GLOBALS['ENVIO_SIGILOSO']));
+        return $r;
+    }
     $bcc = [];   // cópia oculta para a caixa da gestão (uma por assunto em cada pedido; senha e confirmação de e-mail ficam de fora)
     $gest = $copiaGestao && function_exists('email_gestao_endereco') ? email_gestao_endereco() : '';
     if ($gest !== '') {
@@ -148,19 +152,23 @@ function email_enviar(array $para, array $cc, $assunto, array $cabExtras, $corpo
     $assCod = '=?UTF-8?B?' . base64_encode((string)$assunto) . '?=';
     $arqTeste = getenv('GESTAO_EMAIL_ARQUIVO');
     $smtp = email_smtp_cfg();
+    $registrar = static function (array $r) use ($para, $cc, &$bcc, $assunto, $cab, $corpo, $replyTo, $nomeDe, $de) {
+        if (function_exists('envreg_email')) envreg_email($para, $cc, $bcc, $assunto, $cab, $corpo, $replyTo, $nomeDe, $de, $r, empty($GLOBALS['ENVIO_SIGILOSO']));
+        return $r;
+    };
     if ($arqTeste && !getenv('GESTAO_EMAIL_SMTP_REAL')) {   // só nos testes automáticos: grava num arquivo em vez de enviar
         $ok = file_put_contents($arqTeste, "VIA: " . ($smtp ? 'smtp ' . $smtp['host'] : 'mail') . "\nDE: $de\nPARA: " . implode(', ', $para) . "\nCC: " . ($cc ? implode(', ', $cc) : '-') . "\nBCC: " . ($bcc ? implode(', ', $bcc) : '-') . "\nDE-NOME: $nomeDe\nREPLY-TO: $nomeReply <$replyTo>\nASSUNTO: $assunto\n=====\n", FILE_APPEND) !== false;
-        return ['ok' => $ok, 'aceitos' => $ok ? array_merge($para, $cc) : [], 'recusados' => [], 'erro' => '', 'via' => 'teste'];
+        return $registrar(['ok' => $ok, 'aceitos' => $ok ? array_merge($para, $cc) : [], 'recusados' => [], 'erro' => '', 'via' => 'teste']);
     }
     if ($smtp) {
         $r = email_smtp_enviar($smtp, $para, $cc, $assCod, $cab, $corpo, $bcc);
         $r['via'] = 'smtp';
-        return $r;
+        return $registrar($r);
     }
     if ($cc) { $cab[] = 'Cc: ' . implode(', ', $cc); }
     if ($bcc) { $cab[] = 'Bcc: ' . implode(', ', $bcc); }
     $ok = @mail(implode(', ', $para), $assCod, (string)$corpo, implode("\r\n", $cab), '-f' . $de);
-    return ['ok' => (bool)$ok, 'aceitos' => $ok ? array_merge($para, $cc) : [], 'recusados' => [], 'erro' => $ok ? '' : 'o servidor recusou o envio', 'via' => 'mail'];
+    return $registrar(['ok' => (bool)$ok, 'aceitos' => $ok ? array_merge($para, $cc) : [], 'recusados' => [], 'erro' => $ok ? '' : 'o servidor recusou o envio', 'via' => 'mail']);
 }
 
 /** Grava a configuração do SMTP (administrador geral). Senha vazia mantém a atual. */

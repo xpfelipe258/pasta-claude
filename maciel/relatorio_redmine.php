@@ -139,6 +139,7 @@ $desc = rme_texto($cfg['descricao'], $vars, 4000) . "\n\nRelatório: " . $titulo
 $token = $resp['upload']['token'] ?? '';
 if ($st !== 201 || !is_string($token) || $token === '') {
     sistema_gravar($chaveUlt, '');
+    if (function_exists('envreg_redmine')) envreg_redmine('Relatório · ' . ($tela !== '' ? $tela : $modulo), false, ['subject' => rme_texto($cfg['assunto'], $vars, 255), 'description' => $desc], [], 'O Redmine não aceitou o PDF. Nenhuma tarefa foi criada.');
     relrm_resp(502, ['erro' => 'O Redmine não aceitou o PDF. Nenhuma tarefa foi criada.']);
 }
 $issue = ['project_id' => $cfg['projeto_id'], 'subject' => rme_texto($cfg['assunto'], $vars, 255), 'description' => $desc,
@@ -148,6 +149,7 @@ $issue = ['project_id' => $cfg['projeto_id'], 'subject' => rme_texto($cfg['assun
 [$st, $resp] = relrm_req($base . '/issues.json', $chave, 'application/json', json_encode(['issue' => $issue], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
 $id = (int)($resp['issue']['id'] ?? 0);
 if ($st !== 201 || !$id) {
+    if (function_exists('envreg_redmine')) envreg_redmine('Relatório · ' . ($tela !== '' ? $tela : $modulo), false, $issue, [], 'O Redmine recusou ou não confirmou a tarefa (HTTP ' . $st . ').', ['titulo' => $issue['subject'], 'projeto' => (string)($cfg['projeto_caminho'] ?? $cfg['projeto_nome'] ?? ''), 'atribuido' => (string)($cfg['responsavel_nome'] ?? '')]);
     if (in_array($st, [400, 401, 403, 404, 422], true)) {
         sistema_gravar($chaveUlt, '');
         $erros = array_values(array_filter((array)($resp['errors'] ?? []), 'is_string'));
@@ -156,5 +158,6 @@ if ($st !== 201 || !$id) {
     relrm_resp(502, ['erro' => 'O Redmine não confirmou a criação da tarefa. Confira o projeto antes de reenviar, para não duplicar.']);
 }
 sistema_gravar($chaveUlt, json_encode(['hash' => $assinatura, 't' => time(), 'id' => $id]));
+if (function_exists('envreg_redmine')) envreg_redmine('Relatório · ' . ($tela !== '' ? $tela : $modulo), true, $issue, is_array($resp['issue'] ?? null) ? $resp['issue'] : ['id' => $id], '', ['projeto' => (string)($cfg['projeto_caminho'] ?? $cfg['projeto_nome'] ?? ''), 'atribuido' => (string)($cfg['responsavel_nome'] ?? '')]);
 if (function_exists('registrar_global')) registrar_global('relatorio_redmine', ['obra' => (int)$obra, 'tarefa' => $id, 'titulo' => $titulo, 'tela' => $modulo]);
 relrm_resp(201, ['ok' => true, 'id' => $id, 'url' => $base . '/issues/' . $id, 'projeto' => (string)($cfg['projeto_caminho'] ?? $cfg['projeto_nome'] ?? '')]);

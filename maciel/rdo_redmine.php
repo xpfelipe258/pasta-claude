@@ -62,6 +62,14 @@ function rdo_redmine_log(string $dia, array $entrada): array
     $todos[$dia] = array_slice($lista, -20);
     if (count($todos) > 400) { ksort($todos); $todos = array_slice($todos, -400, null, true); }
     sistema_gravar('rdo_redmine_envios', json_encode((object)$todos, JSON_UNESCAPED_UNICODE));
+    if (function_exists('envreg_gravar') && empty($entrada['existente'])) {   // Gestão › Envios
+        envreg_gravar(['tipo' => 'redmine', 'origem' => 'RDO da gestão', 'titulo' => (string)($entrada['assunto'] ?? '') ?: 'RDO de ' . date('d/m/Y', strtotime($dia)),
+            'ok' => !empty($entrada['ok']), 'erro' => (string)($entrada['erro'] ?? ''), 'tarefa' => (int)($entrada['tarefa'] ?? 0) ?: null, 'url' => (string)($entrada['url'] ?? ''),
+            'usuario_id' => (int)($usuario['id'] ?? 0), 'usuario' => (string)$entrada['por'],
+            'dados' => array_filter(['projeto' => (string)($entrada['projeto'] ?? ''), 'atribuido' => (string)($entrada['responsavel'] ?? ''), 'tipo_tarefa' => (string)($entrada['tipo'] ?? ''),
+                'situacao' => (string)($entrada['situacao'] ?? ''), 'prazo' => (string)($entrada['prazo'] ?? ''), 'mensagem' => (string)($GLOBALS['RDO_RM_DESCRICAO'] ?? ''),
+                'anexos' => !empty($entrada['anexo']['nome']) ? [(string)$entrada['anexo']['nome']] : [], 'acao' => 'Tarefa criada'])]);
+    }
     return $entrada;
 }
 
@@ -166,6 +174,7 @@ $nome = q_global('SELECT nome FROM obras WHERE id = ?', [$obra])->fetchColumn() 
 $variaveis = ['{data}' => date('d/m/Y', strtotime($dia)), '{obra}' => $nome];
 $assunto = rme_texto($configEnvio['assunto'], $variaveis, 255);
 $descricao = rme_texto($configEnvio['descricao'], $variaveis, 4000);
+$GLOBALS['RDO_RM_DESCRICAO'] = (string)($descricao ?? '');
 $tarefa = ['project_id' => $projeto, 'assigned_to_id' => $responsavel, 'subject' => $assunto,
     'description' => $descricao ?? 'Relatório Diário de Obra para a gestão. Consulte o PDF anexo.',
     'uploads' => [['token' => $token, 'filename' => $arquivo, 'content_type' => 'application/pdf']]];

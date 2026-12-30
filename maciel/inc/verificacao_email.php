@@ -29,6 +29,8 @@ function verificacao_reenviar($email)
     require_once __DIR__ . '/cadastro_emails.php';
     $sistema = global_ler('nome_sistema', 'Núcleo de Obras');
     $link = url_base_sistema() . '/verificar_email.php?token=' . urlencode($token);
+    $GLOBALS['ENVIO_SIGILOSO'] = true;   // o registro de envios não guarda o link
     enviar_email_sistema($u['email'], 'Confirme seu e-mail no ' . $sistema,
         cadastro_email_reenvio_verificacao(['sistema' => $sistema, 'admin_nome' => $u['nome'], 'link_verificacao' => $link]), false);   // link de confirmação nunca vai em cópia
+    unset($GLOBALS['ENVIO_SIGILOSO']);
 }

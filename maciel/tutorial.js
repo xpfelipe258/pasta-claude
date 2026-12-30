@@ -59,6 +59,7 @@ const TUT_TOPICOS = [
   { id: 'glossario', mod: 'ini', aba: 'tutorial', titulo: 'Palavras usadas no sistema (glossário)', novo: '2026-11-17',
     resumo: 'O significado, em linguagem simples, das palavras que aparecem nas telas.',
     termos: [
+      ['Envios', 'Registro de todos os e-mails que o sistema mandou e das tarefas ou respostas criadas no Redmine, com a mensagem, os destinatários e as cópias de cada um (Gestão › Envios).'],
       ['Auditoria do IFC', 'Comparação entre as peças de estrutura metálica dos modelos IFC (Modelo 3D) e o cadastro de Materiais. Mostra as marcas que faltam cadastrar, com a quantidade encontrada no modelo; concreto e peças não metálicas ficam de fora.'],
       ['Efetivo necessário', 'Soma das pessoas alocadas nas atividades que acontecem no mesmo dia, dentro do plano selecionado. Equipes compartilhadas precisam ter as alocações ajustadas.'],
       ['Pessoas-dia', 'Soma das pessoas planejadas em cada dia útil: uma equipe de 5 pessoas por 3 dias representa 15 pessoas-dia. Não é a quantidade de pessoas únicas.'],
@@ -645,8 +646,21 @@ const TUT_TOPICOS = [
       { t: 'Para solucionar, informe a data, "Como foi solucionado" e "Solucionado por". Reabrir apaga esses dados.' },
       { t: '"Relatório de impactos" traz o ranking por setor e por empresa, em dias úteis do período.', alvo: '#btnRelImp' },
       { t: 'Nos relatórios, cada impacto mostra a data de início, a data em que foi solucionado e o prazo que ficou (dias corridos e dias úteis). Impacto ainda aberto aparece como "Em aberto há N dias", contados até a data de referência.' },
+      { t: 'O relatório completo (geral) e o da diretoria também trazem essas três colunas: na lista de ocorrências, no plano de ação e no quadro "Início, solução e prazo dos impactos".' },
     ] },
 
+  { id: 'envios', mod: 'ges', aba: 'envios', titulo: 'Envios (e-mail e Redmine)', novo: '2026-12-30',
+    quem: 'Gestão da obra e quem precisa conferir o que foi enviado ao cliente, à fábrica ou à equipe.',
+    quando: 'Para saber se um e-mail ou uma tarefa do Redmine saiu, para quem foi e o que dizia.',
+    resumo: 'Lista de tudo o que o sistema enviou nesta obra: e-mails (RDO, relatórios, avisos de tarefas e de qualidade) e tarefas ou respostas criadas no Redmine.',
+    passos: [
+      { t: 'Abra Gestão › Envios (e-mail e Redmine). A lista mostra o tipo (E-mail ou Redmine), o título, a data, o número da tarefa do Redmine, quem enviou e para quem (ou a quem a tarefa foi atribuída) e se o envio deu certo.', alvo: '#envCorpo' },
+      { t: 'Use os botões Todos / E-mail / Redmine, Enviados / Falhas e a busca para achar um envio. Troque o período em De e Até e clique em Atualizar.' },
+      { t: 'Clique na linha para ver o detalhe: a mensagem, a data, quem recebeu, as cópias, a cópia oculta, os anexos e para onde vão as respostas.' },
+      { t: 'Numa tarefa do Redmine, o detalhe consulta o Redmine na hora e mostra a situação atual da tarefa e as respostas (notas) de cada pessoa. O número da tarefa abre o Redmine.' },
+      { t: 'Respostas a e-mails não passam pelo sistema: chegam direto no e-mail de quem enviou. E-mails de senha e de confirmação aparecem na lista, mas sem o texto, por segurança.' },
+      { t: 'Os envios ficam registrados a partir desta versão. RDO por e-mail, RDO no Redmine e solicitações já enviadas antes também aparecem, com menos detalhes. Usuário de empresa vê só o que ele mesmo enviou.' },
+    ] },
   { id: 'dp', mod: 'ges', aba: 'dp', titulo: 'Efetivo (DP)', novo: '2026-12-03',
     resumo: 'Quantas pessoas trabalharam por dia, empresa e função.',
     passos: [

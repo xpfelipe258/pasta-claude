@@ -997,6 +997,7 @@ function sol_enviar($obraId, array $u, array $d)
             throw new RuntimeException('O Redmine não confirmou a criação da tarefa. Confira o projeto antes de reenviar.', 502);
         }
     } catch (Throwable $e) {
+        if (function_exists('envreg_redmine')) envreg_redmine('Solicitação de material', false, $issue, [], $e->getMessage(), ['obra_id' => (int)$obraId, 'usuario_id' => (int)($u['id'] ?? 0), 'usuario' => (string)($u['nome'] ?? '')]);
         if (!$criacaoIniciada || in_array((int)$e->getCode(), [400, 401, 403, 404, 409, 422], true)) {
             q_global("UPDATE sup_solicitacoes SET situacao = 'criada' WHERE id = ? AND obra_id = ? AND situacao = 'enviando'", [$id, (int)$obraId]);
             throw $e;
@@ -1004,6 +1005,7 @@ function sol_enviar($obraId, array $u, array $d)
         throw new RuntimeException('O Redmine não confirmou a tarefa. A solicitação ficou em conferência para evitar duplicidade. Confira o projeto antes de reenviar.', 502);
     }
     $tid = (int)$t['id'];
+    if (function_exists('envreg_redmine')) envreg_redmine('Solicitação de material', true, $issue, $t, '', ['obra_id' => (int)$obraId, 'usuario_id' => (int)($u['id'] ?? 0), 'usuario' => (string)($u['nome'] ?? ''), 'projeto' => (string)($cfg['projeto_caminho'] ?? $cfg['projeto_nome'] ?? ''), 'atribuido' => (string)($cfg['responsavel_nome'] ?? '')]);
     $quem = (string)($u['nome'] ?? $u['login'] ?? '');
     // A configuração usada no envio fica gravada: o pedido de cancelamento vai para o mesmo destino.
     $envio = ['project_id' => $projeto, 'tracker_id' => $cfg['tracker_id'], 'status_id' => $cfg['status_id'], 'priority_id' => $cfg['priority_id'],
@@ -1102,6 +1104,7 @@ function sol_cancelar($obraId, array $u, array $d)
             throw new RuntimeException('O Redmine não confirmou a tarefa de cancelamento. Confira o projeto antes de tentar de novo.', 502);
         }
     } catch (Throwable $e) {
+        if (function_exists('envreg_redmine')) envreg_redmine('Solicitação de material', false, $issue, [], $e->getMessage(), ['obra_id' => (int)$obraId, 'usuario_id' => (int)($u['id'] ?? 0), 'usuario' => (string)($u['nome'] ?? ''), 'acao' => 'Pedido de cancelamento']);
         if (!$criacaoIniciada || in_array((int)$e->getCode(), [400, 401, 403, 404, 409, 422], true)) {
             q_global("UPDATE sup_solicitacoes SET situacao = ? WHERE id = ? AND obra_id = ? AND situacao = 'cancelando'", [$r['situacao'], $id, (int)$obraId]);
             throw $e;
@@ -1109,6 +1112,7 @@ function sol_cancelar($obraId, array $u, array $d)
         throw new RuntimeException('O Redmine não confirmou a tarefa de cancelamento. A solicitação ficou em conferência para evitar duplicidade.', 502);
     }
     $tid = (int)$t['id'];
+    if (function_exists('envreg_redmine')) envreg_redmine('Solicitação de material', true, $issue, $t, '', ['obra_id' => (int)$obraId, 'usuario_id' => (int)($u['id'] ?? 0), 'usuario' => (string)($u['nome'] ?? ''), 'acao' => 'Pedido de cancelamento']);
     // Liga as duas tarefas e deixa uma nota na original (se a conta não puder, o cancelamento continua valendo).
     if ($tidOriginal > 0) {
         try { sol_redmine('/issues/' . $tid . '/relations.json', 'POST', ['relation' => ['issue_to_id' => $tidOriginal, 'relation_type' => 'relates']]); } catch (Throwable $e) { }

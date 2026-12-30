@@ -214,6 +214,7 @@ if ($acao === 'detalhe' || $acao === 'responder') {
             $texto = str_replace(["\r\n", "\r"], "\n", trim((string)($registro['notes'] ?? '')));
             if (!in_array($registro['id'] ?? null, $idsAnteriores, true) && (int)($registro['user']['id'] ?? 0) === $conta['id']
                 && $texto === str_replace(["\r\n", "\r"], "\n", $nota)) {
+                if (function_exists('envreg_redmine')) envreg_redmine('Tarefas › Redmine', true, $alteracao, ['id' => $id] + $atualizada, '', ['usuario_id' => (int)$usuario['id'], 'usuario' => (string)($usuario['nome'] ?? ''), 'acao' => 'Resposta na tarefa', 'titulo' => (string)($atualizada['subject'] ?? ('Tarefa #' . $id))]);
                 redmine_tarefas_responder(200, ['ok' => true, 'atribuicao_confirmada' => $responsavel === null || (int)($atualizada['assigned_to']['id'] ?? 0) === $responsavel]);
             }
         }
@@ -268,6 +269,8 @@ if (!empty($dados['campos_personalizados'])) {
 }
 $tarefa = redmine_tarefas_requisicao($chave, '/issues.json', 'POST', ['issue' => $issue])['issue'] ?? null;
 if (!is_array($tarefa) || empty($tarefa['id'])) {
+    if (function_exists('envreg_redmine')) envreg_redmine('Tarefas › Redmine', false, $issue, [], 'O Redmine não confirmou a criação.', ['usuario_id' => (int)$usuario['id'], 'usuario' => (string)($usuario['nome'] ?? '')]);
     redmine_tarefas_responder(502, ['erro' => 'O Redmine não confirmou a criação. Atualize a lista antes de tentar novamente.']);
 }
+if (function_exists('envreg_redmine')) envreg_redmine('Tarefas › Redmine', true, $issue, $tarefa, '', ['usuario_id' => (int)$usuario['id'], 'usuario' => (string)($usuario['nome'] ?? '')]);
 redmine_tarefas_responder(201, ['tarefa' => $tarefa]);

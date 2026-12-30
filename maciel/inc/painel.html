@@ -110,6 +110,7 @@
       <div class="sidebar-itens aberto" id="grp-gestao">
         <button data-aba="impactos">Impactos <span class="contador alerta" id="impCont" hidden></span></button>
         <button data-aba="dp">Pessoal</button>
+        <button data-aba="envios" title="Todos os e-mails enviados pelo sistema e as tarefas ou respostas criadas no Redmine">Envios (e-mail e Redmine)</button>
       </div>
     </div>
     <div class="sidebar-grupo">
@@ -556,6 +557,11 @@
   <!-- ESTOQUE · SOLICITAÇÃO DE MATERIAL (rascunho → Redmine) -->
   <section id="aba-estsol" hidden>
     <div id="solCorpo"></div>
+  </section>
+
+  <!-- GESTÃO · ENVIOS (e-mail e Redmine) -->
+  <section id="aba-envios" hidden>
+    <div id="envCorpo"></div>
   </section>
 
   <!-- ESTOQUE · REMESSAS EM ABERTO (Ordem de Embarque no Redmine) -->
@@ -1062,6 +1068,7 @@
 <script src="vinculos.js"></script>
 <script src="solicitacao.js"></script>
 <script src="remessas_oe.js"></script>
+<script src="envios.js"></script>
 <script src="tabelas.js"></script>
 <script src="i18n.js"></script>
 <script src="config.js"></script>

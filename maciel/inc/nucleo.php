@@ -1260,7 +1260,7 @@ function ui_catalogo()
             ['bm', 'Medição (BM)', [['boletim', 'Boletim (BM)'], ['periodos', 'Períodos e deduções'], ['catalogo', 'Catálogo de atividades']]],
             ['proj', 'Projeção físico-financeira', []], ['cff', 'Cronograma físico-financeiro', []], ['custosativ', 'Planejamento de custos por atividade', []], ['contaspagar', 'Contas a pagar', []],
         ]],
-        ['gestao', 'Gestão', [['impactos', 'Impactos', []], ['dp', 'Pessoal', []]]],
+        ['gestao', 'Gestão', [['impactos', 'Impactos', []], ['dp', 'Pessoal', []], ['envios', 'Envios (e-mail e Redmine)', []]]],
         ['qualidade', 'Qualidade', [['qualidade', 'Não conformidades', []]]],
     ];
 }
@@ -1569,7 +1569,9 @@ function enviar_email_sistema($para, $assunto, $mensagem, $copiaGestao = true)
     if ($arqTeste) {
         $copia = '';
         if ($copiaGestao && function_exists('email_gestao_endereco') && ($g = email_gestao_endereco()) !== '' && strtolower($para) !== $g && !email_gestao_copiado($assunto, true)) { $copia = "BCC: $g\n"; }
-        return file_put_contents($arqTeste, "PARA: $para\n{$copia}ASSUNTO: $assunto\n$mensagem\n=====\n", FILE_APPEND) !== false;
+        $ok = file_put_contents($arqTeste, "PARA: $para\n{$copia}ASSUNTO: $assunto\n$mensagem\n=====\n", FILE_APPEND) !== false;
+        if (function_exists('envreg_email')) envreg_email([$para], [], $copia !== '' ? [$g] : [], $assunto, ['Content-Type: text/plain; charset=UTF-8'], (string)$mensagem, '', '', '', ['ok' => $ok, 'via' => 'teste'], empty($GLOBALS['ENVIO_SIGILOSO']));
+        return $ok;
     }
     $r = email_enviar([$para], [], $assunto, ['Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64'], chunk_split(base64_encode((string)$mensagem)), '', '', '', $copiaGestao);
     return !empty($r['ok']);
@@ -1594,7 +1596,10 @@ function enviar_link_redefinicao(array $u)
     $link = url_base_sistema() . '/redefinir_senha.php?token=' . urlencode($token);
     $nome = config() ? global_ler('nome_sistema', 'Núcleo de Obras') : 'Núcleo de Obras';
     $msg = "Olá, {$u['nome']}.\n\nRecebemos uma solicitação para redefinir sua senha no {$nome}.\n\nSeu login de acesso: {$u['login']}\n\nAcesse o link abaixo para criar uma nova senha. O link expira em 2 horas:\n{$link}\n\nSe você não solicitou essa redefinição, ignore esta mensagem.";
-    return enviar_email_sistema($u['email'], 'Redefinição de senha - ' . $nome, $msg, false);   // link de senha nunca vai em cópia
+    $GLOBALS['ENVIO_SIGILOSO'] = true;   // o registro de envios não guarda o link
+    $ok = enviar_email_sistema($u['email'], 'Redefinição de senha - ' . $nome, $msg, false);   // link de senha nunca vai em cópia
+    unset($GLOBALS['ENVIO_SIGILOSO']);
+    return $ok;
 }
 
 function cor_segura($cor, $padrao)
@@ -1627,6 +1632,7 @@ require_once __DIR__ . '/demo_obra.php';   // obra de demonstração (Galpão Ex
 require_once __DIR__ . '/contas_pagar.php';   // contas a pagar da obra (imposto, folha, outros)
 require_once __DIR__ . '/modelo3d.php';   // modelo 3D / planejamento 4D (IFC)
 require_once __DIR__ . '/identidade_empresa.php';
+require_once __DIR__ . '/envios_registro.php';   // registro de todos os envios (e-mail e Redmine) — Gestão › Envios
 require_once __DIR__ . '/email_smtp.php';   // envio de e-mail por SMTP autenticado (caixa real do domínio)
 require_once __DIR__ . '/email_gestao.php';   // cópia de todo e-mail para a caixa da gestão + resumo diário de prazos
 require_once __DIR__ . '/rdo_email.php';   // envio do RDO do cliente por e-mail
