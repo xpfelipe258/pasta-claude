@@ -61,7 +61,7 @@ $diferenciais = [
     ['n' => 'Controle', 't' => 'Alertas de atraso, não conformidades e materiais antes que virem problema na obra.'],
 ];
 
-$areas = ['Galpões industriais e logísticos', 'Coberturas e fechamentos metálicos', 'Edificações de apoio (portarias, refeitórios, vestiários)', 'Marquises, passarelas e escadas', 'Comunicação visual: painéis e outdoors', 'Empresas montadoras e construtoras'];
+$areas = ['Galpões industriais', 'Escolas', 'Passarelas', 'Residências', 'Edifícios verticais'];
 
 $icones = [
     'viga'    => '<path d="M3 7h18M3 17h18M6 7v10M18 7v10M6 7l12 10M18 7 6 17"/>',
@@ -164,7 +164,7 @@ function ico(string $k, array $icones): string {
     <div>
       <p class="sobre-tit">Onde atuamos</p>
       <h2>Área de atuação</h2>
-      <p class="lead2">Atendemos construtoras, montadoras e clientes finais em obras industriais, logísticas e comerciais.<?= $MTEC['atendimento'] !== '' ? ' ' . h($MTEC['atendimento']) . '.' : '' ?></p>
+      <p class="lead2">Atendemos construtoras, montadoras e clientes finais em obras industriais, educacionais, residenciais e verticais.<?= $MTEC['atendimento'] !== '' ? ' ' . h($MTEC['atendimento']) . '.' : '' ?></p>
     </div>
     <ul class="areas">
       <?php foreach ($areas as $a): ?><li><?= h($a) ?></li><?php endforeach; ?>
