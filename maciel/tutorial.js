@@ -636,7 +636,7 @@ const TUT_TOPICOS = [
       { t: '"Parâmetros da folha" ajusta os percentuais de encargo (INSS patronal, RAT, FGTS, rotatividade…). Confirme com o contador.' },
     ] },
 
-  { id: 'impactos', mod: 'ges', aba: 'impactos', titulo: 'Impactos',
+  { id: 'impactos', mod: 'ges', aba: 'impactos', titulo: 'Impactos', novo: '2026-12-30',
     resumo: 'Registro de tudo que atrasa ou para a obra, com responsável, tempo perdido e solução.',
     passos: [
       { t: '"Enviar ao Redmine" (ao lado do botão de relatório) manda o relatório desta aba ao Redmine. Na engrenagem ⚙: "Configurar envio automático" salva o destino (projeto, responsável, prazo, título) e, daí em diante, o botão envia com um clique, sem perguntar; "Definir o envio agora" escolhe o destino só daquela vez; "Desligar envio automático" volta a perguntar. Se o relatório pede período ou tipo, a janela de sempre abre e, ao gerar, o PDF vai direto ao Redmine (com o link da tarefa).', alvo: '[data-rr-envio="rel_impactos"]', aba: 'impactos', novo: '2026-12-04' },
@@ -644,6 +644,7 @@ const TUT_TOPICOS = [
       { t: 'O formulário mostra o efeito cascata nas atividades seguintes do fluxo.', alvo: '#filtroImp' },
       { t: 'Para solucionar, informe a data, "Como foi solucionado" e "Solucionado por". Reabrir apaga esses dados.' },
       { t: '"Relatório de impactos" traz o ranking por setor e por empresa, em dias úteis do período.', alvo: '#btnRelImp' },
+      { t: 'Nos relatórios, cada impacto mostra a data de início, a data em que foi solucionado e o prazo que ficou (dias corridos e dias úteis). Impacto ainda aberto aparece como "Em aberto há N dias", contados até a data de referência.' },
     ] },
 
   { id: 'dp', mod: 'ges', aba: 'dp', titulo: 'Efetivo (DP)', novo: '2026-12-03',
