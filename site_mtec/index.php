@@ -26,7 +26,9 @@ $ano = (new DateTimeImmutable('now', new DateTimeZone('America/Sao_Paulo')))->fo
 $v = @filemtime(__DIR__ . '/site/estilo.css') ?: 1;
 $tel = preg_replace('/\D+/', '', $MTEC['telefone']);
 $wpp = preg_replace('/\D+/', '', $MTEC['whatsapp']);
-$print = $MTEC['sistema'] . 'assets/cadastro/';
+$print = '/site/';   // imagens do sistema com nomes de empresas e valores embaçados (LGPD)
+$ct = (string)($_GET['contato'] ?? '');
+$ctMsg = mb_substr(strip_tags((string)($_GET['msg'] ?? '')), 0, 200);
 
 $servicos = [
     ['ico' => 'viga', 'titulo' => 'Estruturas metálicas',
@@ -195,24 +197,49 @@ function ico(string $k, array $icones): string {
 </section>
 
 <section class="sec sec-azul" id="contato">
-  <div class="cx duas">
+  <div class="cx duas contato">
     <div>
       <p class="sobre-tit">Contato</p>
       <h2>Vamos conversar sobre a sua obra</h2>
       <p class="lead2">Envie o projeto ou conte o que precisa. Respondemos com uma proposta de engenharia e gestão sob medida.</p>
-      <div class="acoes">
-        <a class="bt bt-pri" href="mailto:<?= h($MTEC['email']) ?>?subject=<?= rawurlencode('Contato pelo site — MTEC Engenharia') ?>">Enviar e-mail</a>
-        <?php if ($wpp !== ''): ?><a class="bt bt-wpp" href="https://wa.me/<?= h($wpp) ?>" target="_blank" rel="noopener">WhatsApp</a><?php endif; ?>
-      </div>
+      <dl class="dados">
+        <div><dt>Responsável</dt><dd><?= h($MTEC['responsavel']) ?></dd></div>
+        <?php if ($MTEC['telefone'] !== ''): ?><div><dt>Telefone</dt><dd><a href="tel:+55<?= h($tel) ?>"><?= h($MTEC['telefone']) ?></a></dd></div><?php endif; ?>
+        <div><dt>E-mail</dt><dd><a href="mailto:<?= h($MTEC['email']) ?>"><?= h($MTEC['email']) ?></a></dd></div>
+        <?php if ($MTEC['cnpj'] !== ''): ?><div><dt>CNPJ</dt><dd><?= h($MTEC['cnpj']) ?></dd></div><?php endif; ?>
+        <?php if ($MTEC['endereco'] !== '' || $MTEC['cidade'] !== ''): ?><div><dt>Local</dt><dd><?= h(trim($MTEC['endereco'] . ($MTEC['endereco'] !== '' && $MTEC['cidade'] !== '' ? ' · ' : '') . $MTEC['cidade'])) ?></dd></div><?php endif; ?>
+        <?php if ($MTEC['atendimento'] !== ''): ?><div><dt>Atendimento</dt><dd><?= h($MTEC['atendimento']) ?></dd></div><?php endif; ?>
+      </dl>
+      <?php if ($wpp !== ''): ?><div class="acoes"><a class="bt bt-wpp" href="https://wa.me/<?= h($wpp) ?>" target="_blank" rel="noopener">Conversar no WhatsApp</a></div><?php endif; ?>
     </div>
-    <dl class="dados">
-      <div><dt>Responsável</dt><dd><?= h($MTEC['responsavel']) ?></dd></div>
-      <?php if ($MTEC['telefone'] !== ''): ?><div><dt>Telefone</dt><dd><a href="tel:+55<?= h($tel) ?>"><?= h($MTEC['telefone']) ?></a></dd></div><?php endif; ?>
-      <div><dt>E-mail</dt><dd><a href="mailto:<?= h($MTEC['email']) ?>"><?= h($MTEC['email']) ?></a></dd></div>
-      <?php if ($MTEC['cnpj'] !== ''): ?><div><dt>CNPJ</dt><dd><?= h($MTEC['cnpj']) ?></dd></div><?php endif; ?>
-      <?php if ($MTEC['endereco'] !== '' || $MTEC['cidade'] !== ''): ?><div><dt>Local</dt><dd><?= h(trim($MTEC['endereco'] . ($MTEC['endereco'] !== '' && $MTEC['cidade'] !== '' ? ' · ' : '') . $MTEC['cidade'])) ?></dd></div><?php endif; ?>
-      <?php if ($MTEC['atendimento'] !== ''): ?><div><dt>Atendimento</dt><dd><?= h($MTEC['atendimento']) ?></dd></div><?php endif; ?>
-    </dl>
+    <form class="form" id="formContato" method="post" action="/contato.php" novalidate>
+      <h3>Envie uma mensagem</h3>
+      <div class="form-aviso <?= $ct === 'ok' ? 'ok' : ($ct === 'erro' ? 'erro' : '') ?>" id="ctAviso" role="status" aria-live="polite"><?= $ct !== '' ? h($ctMsg) : '' ?></div>
+      <div class="form-l2">
+        <label>Nome *<input name="nome" required maxlength="100" autocomplete="name"><small data-erro="nome"></small></label>
+        <label>Empresa<input name="empresa" maxlength="120" autocomplete="organization"></label>
+      </div>
+      <div class="form-l2">
+        <label>E-mail *<input name="email" type="email" required maxlength="150" autocomplete="email"><small data-erro="email"></small></label>
+        <label>Telefone / WhatsApp<input name="telefone" type="tel" maxlength="30" autocomplete="tel" placeholder="(00) 00000-0000"><small data-erro="telefone"></small></label>
+      </div>
+      <div class="form-l2">
+        <label>Assunto
+          <select name="servico">
+            <option value="">Selecione…</option>
+            <option>Estruturas metálicas</option><option>Painéis e outdoors</option><option>Gestão de obras</option>
+            <option>Sistema de gestão (MTEC Obras)</option><option>Outro assunto</option>
+          </select>
+        </label>
+        <label>Cidade da obra<input name="cidade" maxlength="100" placeholder="Cidade — UF"></label>
+      </div>
+      <label>Mensagem *<textarea name="mensagem" required maxlength="4000" rows="5" placeholder="Conte sobre a obra: tipo de estrutura, área, prazo, o que precisa…"></textarea><small data-erro="mensagem"></small></label>
+      <label class="isca" aria-hidden="true">Não preencha<input name="site_web" tabindex="-1" autocomplete="off"></label>
+      <input type="hidden" name="t" value="<?= time() ?>">
+      <label class="aceite"><input type="checkbox" name="aceite" value="1" required> <span>Concordo que a MTEC use estes dados apenas para responder a este contato, conforme a LGPD (Lei 13.709/2018). Os dados não são compartilhados com terceiros e podem ser excluídos a pedido pelo e-mail <?= h($MTEC['email']) ?>.</span></label>
+      <small data-erro="aceite" class="erro-aceite"></small>
+      <button class="bt bt-pri" type="submit">Enviar mensagem</button>
+    </form>
   </div>
 </section>
 </main>
@@ -237,6 +264,26 @@ function ico(string $k, array $icones): string {
   nav.addEventListener('click', function (e) { if (e.target.tagName === 'A') { nav.classList.remove('aberto'); bt.setAttribute('aria-expanded', 'false'); } });
   function rolou() { topo.classList.toggle('rolado', window.scrollY > 10); }
   window.addEventListener('scroll', rolou, { passive: true }); rolou();
+  var f = document.getElementById('formContato'), av = document.getElementById('ctAviso');
+  if (f && window.fetch) f.addEventListener('submit', function (e) {
+    e.preventDefault();
+    f.querySelectorAll('[data-erro]').forEach(function (s) { s.textContent = ''; });
+    f.querySelectorAll('.tem-erro').forEach(function (el) { el.classList.remove('tem-erro'); });
+    var bt = f.querySelector('button[type=submit]'); bt.disabled = true; bt.textContent = 'Enviando…';
+    av.className = 'form-aviso'; av.textContent = '';
+    fetch(f.action, { method: 'POST', body: new FormData(f), headers: { Accept: 'application/json' } })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        av.className = 'form-aviso ' + (j.ok ? 'ok' : 'erro'); av.textContent = j.mensagem || '';
+        Object.keys(j.campos || {}).forEach(function (k) {
+          var s = f.querySelector('[data-erro="' + k + '"]'); if (s) s.textContent = j.campos[k];
+          var el = f.elements[k]; if (el && el.classList) el.classList.add('tem-erro');
+        });
+        if (j.ok) f.reset();
+      })
+      .catch(function () { av.className = 'form-aviso erro'; av.textContent = 'Não foi possível enviar agora. Tente de novo ou escreva para <?= h($MTEC['email']) ?>.'; })
+      .then(function () { bt.disabled = false; bt.textContent = 'Enviar mensagem'; });
+  });
 })();
 </script>
 </body>
