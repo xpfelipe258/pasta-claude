@@ -59,6 +59,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $g = email_gestao_salvar($_POST);
             registrar_global('email_gestao_config', $g);
             $msg = $g['email'] !== '' ? 'Caixa da gestão salva: ' . $g['email'] . ' recebe ' . implode(', ', array_filter([$g['semanal'] ? 'o resumo semanal' : '', $g['resumo'] ? 'o resumo diário de prazos' : '', $g['copias'] ? 'a cópia de cada envio e o aviso de cada evento' : ''])) . '.' : 'Caixa da gestão desligada.';
+        } elseif ($acao === 'enviados_salvar') {
+            $ce = emenv_salvar($_POST);
+            registrar_global('email_enviados_config', ['ativo' => $ce['ativo'] ? 1 : 0, 'email' => $ce['email']]);
+            $msg = $ce['ativo'] ? 'Cópia em Enviados ligada: cada e-mail enviado pelo sistema passa a ser gravado na pasta Enviados de ' . $ce['email'] . '. Use “Testar” para conferir no webmail.' : 'Cópia em Enviados desligada.';
+        } elseif ($acao === 'enviados_testar') {
+            $rt = emenv_testar();
+            registrar_global('email_enviados_teste', ['ok' => $rt['ok'] ? 1 : 0, 'pasta' => $rt['pasta'], 'erro' => $rt['erro']]);
+            if (!$rt['ok']) { throw new InvalidArgumentException('Não foi possível gravar em Enviados: ' . $rt['erro']); }
+            $msg = 'Teste gravado na pasta “' . $rt['pasta'] . '” de ' . emenv_cfg()['email'] . '. Abra o webmail › Enviados para conferir.';
         } elseif ($acao === 'gestao_semanal_agora') {
             if (email_gestao_endereco() === '') { throw new InvalidArgumentException('Informe primeiro a caixa da gestão.'); }
             $rr = rsem_enviar((new DateTimeImmutable('now', new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d'), true);
@@ -345,6 +354,20 @@ if ($v === 'config') {
       <span class="nota"><?php $us = (string)global_ler('email_gestao_semanal_ini', ''); echo $us !== '' ? 'Último resumo semanal: semana de ' . h(tarefa_data_br($us)) : 'Nenhum resumo semanal enviado ainda.'; ?></span></div></form>
     <form method="post" class="ce-form" style="margin-top:10px"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="acao" value="gestao_resumo_agora">
       <div class="full"><button class="btn">Enviar o resumo de prazos agora</button> <span class="nota"><?= $gc['email'] !== '' ? 'Último resumo diário: ' . h(tarefa_data_br(global_ler('email_gestao_resumo_dia', ''))) : 'Caixa da gestão em branco: nada é enviado.' ?></span></div></form>
+    <?php $ce = emenv_cfg(); $smU = mb_strtolower((string)($sm['usuario'] ?? ''), 'UTF-8'); ?>
+    <h3 id="enviados" style="margin:18px 0 6px">Cópia dos e-mails em “Enviados” (webmail)</h3>
+    <p class="nota">Os e-mails do sistema saem pela caixa de envio<?= $smU !== '' ? ' (<b>' . h($smU) . '</b>)' : '' ?>, que não guarda cópia. Ligado, o sistema grava <b>cada e-mail enviado</b> (RDO, relatórios, solicitações, avisos de NC e tarefas, resumo semanal, contato do site) na pasta <b>Enviados</b> da caixa abaixo, com destinatários, cópias e anexos, logo depois do envio. E-mails de senha e de confirmação de cadastro não são copiados. Informe a senha da caixa (a mesma do webmail); ela fica guardada criptografada no banco e não é mostrada de novo. Servidor da Hostinger: <b>imap.hostinger.com</b>, porta <b>993</b>.</p>
+    <p><?php if ($ce['ativo']): ?><b style="color:#027a48">✔ Ligado</b> para <b><?= h($ce['email']) ?></b><?= $ce['pasta'] !== '' ? ' · pasta “' . h($ce['pasta']) . '”' : '' ?> · <?= h(number_format($ce['total'], 0, ',', '.')) ?> e-mail(s) gravado(s)<?php else: ?><b style="color:#b42318">Desligado.</b> Os e-mails enviados pelo sistema não aparecem em Enviados no webmail.<?php endif; ?>
+      <?php if ($ce['ultimo']): ?><br><span class="nota">Última gravação: <?= h(tarefa_data_br(substr((string)$ce['ultimo']['em'], 0, 10))) ?> às <?= h(substr((string)$ce['ultimo']['em'], 11, 5)) ?> · <?= !empty($ce['ultimo']['ok']) ? '<b style="color:#027a48">ok</b>' . (!empty($ce['ultimo']['teste']) ? ' (teste)' : '') : '<b style="color:#b42318">falhou</b>: ' . h((string)$ce['ultimo']['erro']) ?></span><?php endif; ?></p>
+    <form method="post" class="ce-form" autocomplete="off"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="acao" value="enviados_salvar">
+      <label style="flex-direction:row;align-items:center;gap:8px" class="full"><input type="checkbox" name="env_ativo" value="1" <?= $ce['ativo'] ? 'checked' : '' ?>> Gravar uma cópia de cada e-mail enviado na pasta Enviados</label>
+      <label>E-mail da caixa<input name="env_email" type="email" maxlength="120" value="<?= h($ce['email']) ?>" placeholder="<?= h(EMAIL_GESTAO_PADRAO) ?>" required></label>
+      <label>Senha da caixa (webmail)<input name="env_senha" type="password" maxlength="200" autocomplete="new-password" placeholder="<?= $ce['tem_senha'] ? '•••••• (deixe em branco para manter)' : ($smU !== '' && $smU === $ce['email'] ? 'em branco = a mesma da caixa de envio' : '') ?>"></label>
+      <label>Servidor IMAP<input name="env_host" maxlength="120" value="<?= h($ce['host']) ?>"></label>
+      <label>Porta<select name="env_porta"><option value="993" selected>993 (SSL)</option></select></label>
+      <div class="full"><button class="btn primario">Salvar cópia em Enviados</button></div></form>
+    <form method="post" class="ce-form" style="margin-top:10px"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="acao" value="enviados_testar">
+      <div class="full"><button class="btn">Testar: gravar um e-mail de teste em Enviados</button></div></form>
     <?php if ($sm): ?><form method="post" class="ce-form" style="margin-top:10px" onsubmit="return confirm('Remover o e-mail de envio? O sistema volta ao envio simples do servidor.')"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="acao" value="smtp_salvar"><input type="hidden" name="smtp_remover" value="1"><div class="full"><button class="btn">Remover e-mail de envio</button></div></form><?php endif; ?>
   </section>
   <section class="ce-bloco"><h2>Regras de plano e assinatura</h2><p>Valem para todas as empresas clientes. Com “Exigir plano” desligado, nada é limitado (comportamento de sempre).</p>

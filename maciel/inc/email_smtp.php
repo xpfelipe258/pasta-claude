@@ -104,7 +104,7 @@ function email_smtp_enviar(array $c, array $para, array $cc, $assuntoCodificado,
         $hdr[] = 'To: ' . implode(', ', $para);
         if ($cc) { $hdr[] = 'Cc: ' . implode(', ', $cc); }
         $hdr[] = 'Subject: ' . $assuntoCodificado;
-        $hdr[] = 'Date: ' . date('r');
+        $hdr[] = 'Date: ' . (new DateTimeImmutable('now', new DateTimeZone('America/Sao_Paulo')))->format('r');
         $msg = implode("\r\n", $hdr) . "\r\n\r\n" . preg_replace('/\r?\n/', "\r\n", (string)$corpo);
         $msg = preg_replace('/^\./m', '..', $msg);   // "dot-stuffing"
         fwrite($s, $msg . "\r\n.\r\n");
@@ -152,7 +152,10 @@ function email_enviar(array $para, array $cc, $assunto, array $cabExtras, $corpo
     $assCod = '=?UTF-8?B?' . base64_encode((string)$assunto) . '?=';
     $arqTeste = getenv('GESTAO_EMAIL_ARQUIVO');
     $smtp = email_smtp_cfg();
-    $registrar = static function (array $r) use ($para, $cc, &$bcc, $assunto, $cab, $corpo, $replyTo, $nomeDe, $de) {
+    $registrar = static function (array $r) use ($para, $cc, &$bcc, $assunto, $assCod, $cab, $corpo, $replyTo, $nomeDe, $de) {
+        if (!empty($r['ok']) && ($r['via'] !== 'teste' || getenv('GESTAO_IMAP_TESTE')) && function_exists('emenv_enfileirar')) {   // cópia na pasta Enviados da caixa da gestão (IMAP, depois da resposta)
+            emenv_enfileirar(emenv_montar($cab, $para, $cc, $bcc, $assCod, $corpo));
+        }
         if (function_exists('envreg_email')) envreg_email($para, $cc, $bcc, $assunto, $cab, $corpo, $replyTo, $nomeDe, $de, $r, empty($GLOBALS['ENVIO_SIGILOSO']));
         return $r;
     };

@@ -1634,6 +1634,7 @@ require_once __DIR__ . '/modelo3d.php';   // modelo 3D / planejamento 4D (IFC)
 require_once __DIR__ . '/identidade_empresa.php';
 require_once __DIR__ . '/envios_registro.php';   // registro de todos os envios (e-mail e Redmine) — Gestão › Envios
 require_once __DIR__ . '/email_smtp.php';   // envio de e-mail por SMTP autenticado (caixa real do domínio)
+require_once __DIR__ . '/email_enviados.php';   // cópia de cada e-mail enviado na pasta Enviados da caixa da gestão (IMAP)
 require_once __DIR__ . '/email_gestao.php';   // cópia de todo e-mail para a caixa da gestão + resumo diário de prazos
 require_once __DIR__ . '/rdo_email.php';   // envio do RDO do cliente por e-mail
 require_once __DIR__ . '/planos_assinatura.php';   // planos, limites de obras e assinaturas (comercialização)
