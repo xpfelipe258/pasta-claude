@@ -656,6 +656,7 @@ const TUT_TOPICOS = [
     quando: 'Para saber se um e-mail ou uma tarefa do Redmine saiu, para quem foi e o que dizia.',
     resumo: 'Lista de tudo o que o sistema enviou nesta obra: e-mails (RDO, relatórios, avisos de tarefas e de qualidade) e tarefas ou respostas criadas no Redmine.',
     passos: [
+      { t: 'A lista traz também os envios feitos antes da criação desta aba: relatórios mandados ao Redmine ou por e-mail pela visualização (ex.: relatório de impactos), RDOs e solicitações. Esses aparecem como "registro anterior"; o texto da mensagem não foi guardado, mas a tarefa do Redmine abre com as respostas.', novo: '2026-12-31' },
       { t: 'Abra Gestão › Envios (e-mail e Redmine). A lista mostra o tipo (E-mail ou Redmine), o título, a data, o número da tarefa do Redmine, quem enviou e para quem (ou a quem a tarefa foi atribuída) e se o envio deu certo.', alvo: '#envCorpo' },
       { t: 'Use os botões Todos / E-mail / Redmine, Enviados / Falhas e a busca para achar um envio. Troque o período em De e Até e clique em Atualizar.' },
       { t: 'A lista mostra 15 envios por página. Use ‹ Anterior, os números das páginas e Próxima › embaixo da tabela para ver os outros. Trocar o filtro, a busca ou o período volta para a página 1.', novo: '2026-12-30' },

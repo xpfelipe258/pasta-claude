@@ -199,6 +199,35 @@ function envreg_antigos($obraId, $desde)
             }
         }
     } catch (Throwable $e) { }
+    // relatórios enviados pela visualização (Redmine e e-mail) e solicitações por e-mail: só ficaram no histórico de auditoria
+    try {
+        $nomes = [];
+        foreach (q_global("SELECT quando, usuario, acao, detalhe FROM auditoria_global WHERE acao IN ('relatorio_redmine', 'relatorio_email', 'solicitacao_email') ORDER BY quando DESC LIMIT 3000")->fetchAll() as $i => $a) {
+            $d = json_decode((string)$a['detalhe'], true) ?: [];
+            if ((int)($d['obra'] ?? 0) !== (int)$obraId) continue;
+            $em = (string)$a['quando'];
+            $login = (string)$a['usuario'];
+            if ($login !== '' && !isset($nomes[$login])) {
+                try { $nomes[$login] = (string)(q_global('SELECT nome FROM usuarios WHERE login = ?', [$login])->fetchColumn() ?: $login); } catch (Throwable $e) { $nomes[$login] = $login; }
+            }
+            $quem = $login !== '' ? $nomes[$login] : '';
+            if ($a['acao'] === 'relatorio_redmine') {
+                $tid = (int)($d['tarefa'] ?? 0);
+                $base = function_exists('rmc_base') ? rmc_base() : '';
+                $out[] = ['id' => 'a-relr-' . $tid . '-' . $i, 'tipo' => 'redmine', 'origem' => 'Relatório · ' . (['rel_bm' => 'Medição (BM)', 'rel_equip' => 'Equipamentos', 'rel_impactos' => 'Impactos', 'rel_dp' => 'Pessoal', 'rel_inspecao' => 'Inspeção de frentes', 'relatorio' => 'visualização do relatório'][(string)($d['tela'] ?? '')] ?? (string)($d['tela'] ?? 'relatório')), 'titulo' => (string)($d['titulo'] ?? 'Relatório'),
+                    'quando' => $em, 'usuario' => $quem, 'ok' => 1, 'erro' => '', 'tarefa' => $tid ?: null, 'url' => $tid && $base ? $base . '/issues/' . $tid : '', 'antigo' => 1, 'chave_tarefa' => $tid,
+                    'dados' => ['anexos' => ['Relatório (PDF)'], 'acao' => 'Tarefa criada', 'mensagem' => '(registro anterior ao histórico de envios: veja a descrição na tarefa do Redmine)']];
+            } elseif ($desde === '' || $em < $desde) {
+                $email = $a['acao'] === 'relatorio_email';
+                $out[] = ['id' => 'a-' . ($email ? 'rele' : 'sole') . '-' . $i, 'tipo' => 'email', 'origem' => $email ? 'Relatório por e-mail' : 'Solicitação de material',
+                    'titulo' => $email ? (string)($d['titulo'] ?? 'Relatório') : 'Solicitação de material', 'quando' => $em, 'usuario' => $quem,
+                    'ok' => $email ? 1 : ((int)($d['aceitos'] ?? 0) > 0 ? 1 : 0), 'erro' => $email ? '' : ((int)($d['falhas'] ?? 0) ? (int)$d['falhas'] . ' destinatário(s) recusado(s)' : ''),
+                    'tarefa' => null, 'url' => '', 'antigo' => 1,
+                    'dados' => ['para' => array_values((array)($d['para'] ?? [])), 'cc' => array_values((array)($d['cc'] ?? [])), 'anexos' => $email ? ['Relatório (PDF)'] : [],
+                        'mensagem' => '(registro anterior ao histórico de envios: o texto do e-mail não foi guardado)']];
+            }
+        }
+    } catch (Throwable $e) { }
     return $out;
 }
 
@@ -219,11 +248,17 @@ function envreg_listar(array $u, $obraId, $ini, $fim)
             'projeto' => (string)($d['projeto'] ?? ''), 'acao' => (string)($d['acao'] ?? '')];
     }
     if (!function_exists('usuario_empresa_restrita') || !usuario_empresa_restrita($u)) {
+        $tarefasReg = [];
+        foreach ($out as $o) { if ($o['tipo'] === 'redmine' && $o['tarefa']) $tarefasReg[(int)$o['tarefa']] = 1; }
+        try {   // tarefas já registradas fora do período também não repetem
+            foreach (q_global("SELECT tarefa FROM envios_registro WHERE obra_id = ? AND tipo = 'redmine' AND tarefa IS NOT NULL", [(int)$obraId])->fetchAll() as $t) $tarefasReg[(int)$t['tarefa']] = 1;
+        } catch (Throwable $e) { }
         foreach (envreg_antigos($obraId, $primeiro) as $a) {
+            if (!empty($a['chave_tarefa']) && isset($tarefasReg[(int)$a['chave_tarefa']])) continue;   // já está no registro novo
             $dia = substr($a['quando'], 0, 10);
             if ($dia < $ini || $dia > $fim) continue;
             $d = $a['dados'];
-            $out[] = array_diff_key($a, ['dados' => 1]) + ['para' => $a['tipo'] === 'email' ? array_merge((array)($d['para'] ?? []), (array)($d['cc'] ?? [])) : [],
+            $out[] = array_diff_key($a, ['dados' => 1, 'chave_tarefa' => 1]) + ['para' => $a['tipo'] === 'email' ? array_merge((array)($d['para'] ?? []), (array)($d['cc'] ?? [])) : [],
                 'atribuido' => (string)($d['atribuido'] ?? ''), 'projeto' => (string)($d['projeto'] ?? ''), 'acao' => (string)($d['acao'] ?? '')];
         }
         usort($out, static fn($a, $b) => strcmp($b['quando'], $a['quando']));
