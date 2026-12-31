@@ -38,6 +38,7 @@ if (!$via_token) {
     email_gestao_resumo_agendar();   // resumo diário de prazos vencidos para a caixa da gestão (uma vez por dia, depois das 07:00)
 }
 
+const TELHAFECH_LARGURA_M = 1.0;   // largura útil de cada telha do fechamento lateral e dos oitões (m)
 $rota = isset($_GET['r']) ? (string)$_GET['r'] : '';
 
 try {
@@ -47,6 +48,7 @@ try {
         }
         if ($rota === 'dados') {
             try { anexo_telhas_corrigir_m2(); } catch (Throwable $e) { }
+            try { telhafech_corrigir_m2(); } catch (Throwable $e) { }
             responder_json(200, [
                 'versao' => sistema_ler('versao', '0'),
                 'arquivo' => obra_info()['nome'] . ' · sistema online',
@@ -3506,7 +3508,8 @@ function frente_telhas_fechamento(array $fech)
     }
     $cod = 'GLO-3.2.2-01';
     $qtd = (float)q('SELECT qtd FROM bm_atividades WHERE codigo = ? AND qtd > 0 ORDER BY id LIMIT 1', [$cod])->fetchColumn() ?: 12082.65;
-    // m² de cada telha = contrato × comprimento da telha ÷ soma dos comprimentos (o projeto inteiro apontado = 100% do contrato); sem comprimento, vale a média
+    // m² de cada telha = 1,00 m de largura × altura de projeto (comprimento da prancha de paginação), lados e oitões (pedido do usuário em 2026-12-31);
+    // sem comprimento, vale a média das que têm; sem projeto nenhum, contrato ÷ telhas do IFC
     $somaL = 0;
     $nL = 0;
     foreach ($partes as $pt) {
@@ -3517,18 +3520,68 @@ function frente_telhas_fechamento(array $fech)
             }
         }
     }
-    $media = $nL ? $somaL / $nL : 1;
-    $somaL += $media * ($total - $nL);
+    $media = $nL ? $somaL / $nL : 0;
+    $somaM2 = 0;
     foreach ($partes as &$pt) {
         foreach ($pt['celulas'] as &$c) {
-            $c['m2'] = round($qtd * (!empty($c['l']) ? $c['l'] : $media) / $somaL, 4);
+            $l = !empty($c['l']) ? $c['l'] : $media;
+            $c['m2'] = $l > 0 ? round(TELHAFECH_LARGURA_M * $l / 1000, 4) : round($qtd / $total, 4);
+            $somaM2 += $c['m2'];
         }
         unset($c);
     }
     unset($pt);
     return ['titulo' => 'Telhas do fechamento lateral — Globo Aços', 'servico' => 'FECHAMENTO', 'empresa' => 'GLOBO AÇOS',
-        'telha' => ['n' => $total, 'm2_total_contrato' => $qtd, 'm2_por_telha' => round($qtd / $total, 4), 'm2_legado' => round($qtd / 1574, 4), 'codigo_bm' => $cod, 'projeto' => $pag ? ($pag['projeto'] ?? 'paginação de telha') : null],
+        'telha' => ['n' => $total, 'm2_total_contrato' => $qtd, 'm2_total_projeto' => round($somaM2, 2), 'largura_m' => TELHAFECH_LARGURA_M, 'm2_por_telha' => round($somaM2 / $total, 4), 'm2_legado' => round($qtd / 1574, 4), 'codigo_bm' => $cod, 'projeto' => $pag ? ($pag['projeto'] ?? 'paginação de telha') : null],
         'partes' => $partes, 'total' => $total, 'familias' => [$familia]];
+}
+
+// Correção única: telhas do fechamento lateral já apontadas passam ao m² de 1,00 m × altura de projeto (antes: contrato × comprimento ÷ soma).
+function telhafech_corrigir_m2()
+{
+    if (sistema_ler('telhafech_m2_v2', '') !== '') return;
+    $fr = (frentes_montagem()['frentes'] ?? [])['telha_fechamento'] ?? null;
+    if (!$fr || empty($fr['telha']['largura_m'])) { sistema_gravar('telhafech_m2_v2', 'sem mapa'); return; }
+    $porParte = [];
+    foreach ($fr['partes'] as $pt) { $porParte[$pt['id']] = $pt['celulas']; }
+    $usuario = ['nome' => 'Sistema (área das telhas)', 'login' => 'sistema', 'perfil' => 'admin', 'id' => 0, 'empresa' => ''];
+    $pdo = bd();
+    $pdo->beginTransaction();
+    try {
+        $n = 0; $grade = []; $bm = [];
+        foreach (q("SELECT * FROM apontamentos WHERE tipo = 'TELHAFECH'")->fetchAll() as $r) {
+            $rua = (string)$r['rua'];
+            $novo = 0; $achou = false;
+            foreach ($porParte[$r['faixa']] ?? [] as $c) {   // a telha, o vão inteiro (apontamento antigo) ou a coluna do oitão antes da divisão inferior/superior
+                if ($c['trecho'] === $rua || ($c['vao'] ?? null) === $rua || ($c['pai'] ?? null) === $rua) { $novo += (float)$c['m2']; $achou = true; }
+            }
+            if (!$achou) continue;
+            $novo = round($novo, 4);
+            $antigo = telhafech_m2_linha($r);
+            q('UPDATE apontamentos SET viga_id = ? WHERE id = ?', ['m2:' . $novo, (int)$r['id']]);
+            $n++;
+            if (mb_strtoupper((string)$r['lanca_producao']) === 'SIM' && abs($novo - $antigo) > 1e-6) {
+                $servico = $r['letra'] ?: ($fr['servico'] ?? 'FECHAMENTO');
+                $k = $r['empresa'] . '|' . $servico . '|' . $r['data'];
+                $grade[$k] = ($grade[$k] ?? 0) + ($novo - $antigo);
+                $kb = $r['empresa'] . '|' . $r['data'];
+                $bm[$kb] = ($bm[$kb] ?? 0) + ($novo - $antigo);
+            }
+        }
+        foreach ($grade as $k => $v) {
+            list($emp, $serv, $dia) = explode('|', $k, 3);
+            soma_producao($emp, $serv, $dia, round($v, 4), $usuario, null);
+        }
+        foreach ($bm as $k => $v) {
+            list($emp, $dia) = explode('|', $k, 2);
+            bm_telhas_ajustar($emp, $dia, round($v, 4), 'TELHAFECH');
+        }
+        $agora = (new DateTimeImmutable('now', new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d H:i');
+        sistema_gravar('telhafech_m2_v2', $agora . ' · ' . $n . ' apontamento(s) recalculados');
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+    }
 }
 
 // m² de uma linha de apontamento de telha do fechamento lateral: o valor gravado na hora (viga_id = "m2:9,9000") ou, nas linhas antigas, telhas × m² por telha da época.
