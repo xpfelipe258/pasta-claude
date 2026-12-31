@@ -5455,6 +5455,19 @@ function axChaveSugerida(produto, predio) {
   const sg = vcSugerir(up(produto), predio, cat);
   return sg ? sg.key : '';
 }
+// área de cada telha dos anexos para atividade em m² (mesma regra do servidor: anexo_telha_dims em api.php)
+const AX_TELHA_DIM = { VESTIARIO: [23, 0.49] };
+function axTelhaM2(p) {
+  if (!/TELHA/i.test(String(p[1] || ''))) return null;
+  const d = AX_TELHA_DIM[String(p[0] || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase()];
+  return d ? Math.round(d[0] * d[1] * 1e4) / 1e4 : null;
+}
+function axAreaSel(at) {
+  if (!at || !/m\s*[²2]/i.test(at.unidade || '') || !AX.sel.size) return null;
+  const sel = AX.dados.pecas.filter(p => AX.sel.has(p[7]));
+  const a = sel.map(axTelhaM2);
+  return a.some(x => x == null) ? null : { n: sel.length, m2: a.reduce((s, x) => s + x, 0), un: a[0] };
+}
 function apAnexHtml() {
   const d = axCarregar();
   if (!d) return '<p class="vazio">Carregando o mapa dos anexos (IFC)…</p>';
@@ -5484,7 +5497,7 @@ function apAnexHtml() {
       <label class="rot-sel">Atividade do BM <select data-ax-ativ>${ats.map(a => `<option value="${esc(a.codigo)}" ${a.codigo === AX.atividade ? 'selected' : ''}>${esc(a.codigo)} · ${esc(a.atividade)} · ${esc(a.empresa)}${sugeridas.includes(a) ? ' · sugerida pelo IFC' : ''}</option>`).join('')}</select></label>
     </div>
     <div class="ap-linha"><span class="nota">${at ? `Empresa que montou: <b>${esc(at.empresa)}</b>${bmEhExecAv(at) ? ' · atividade de execução recebida por transferência' : ''} (troque na barra do topo)` : semAtivEmp ? `<b>${esc(AX.emp)}</b> não tem atividade com saldo em ${esc(AX.predio)}.` : 'Escolha a empresa que montou (barra do topo) ou a atividade.'}</span></div>
-    <div class="ap-linha"><span class="nota"><b>${nf(nF)} de ${nf(doPredio.length)}</b> peças montadas em ${esc(AX.predio)} · ${nf(AX.sel.size)} selecionada(s)${at ? ` · lança em <b>${esc(at.atividade)}</b> (${esc(at.empresa)}, ${esc(at.unidade || '')})` : ''}</span>
+    <div class="ap-linha"><span class="nota"><b>${nf(nF)} de ${nf(doPredio.length)}</b> peças montadas em ${esc(AX.predio)} · ${nf(AX.sel.size)} selecionada(s)${(() => { const ar = axAreaSel(at); return ar ? ` = <b>${nf(ar.m2, 2)} m²</b> (${nf(ar.n)} telha(s) × ${nf(ar.un, 2)} m², 23 × 0,49 m)` : ''; })()}${at ? ` · lança em <b>${esc(at.atividade)}</b> (${esc(at.empresa)}, ${esc(at.unidade || '')})` : ''}</span>
       <button type="button" class="btn" data-ax-todas ${pend.length ? '' : 'disabled'}>Selecionar pendentes visíveis (${nf(pend.length)})</button>
       <button type="button" class="btn" data-ax-limpar ${AX.sel.size ? '' : 'disabled'}>Limpar</button>
       <button type="button" class="btn primario" data-ax-salvar ${AX.sel.size && at ? '' : 'disabled'}>Salvar apontamento (${nf(AX.sel.size)})</button>
@@ -5500,7 +5513,7 @@ async function axSalvar() {
   if (prods.size > 1 && !confirm(`A seleção tem ${prods.size} produtos diferentes (${[...prods].join(', ')}) e todas vão para a mesma atividade. Para usar a atividade de cada produto pelo IFC, filtre por produto. Continuar assim?`)) return;
   try {
     const r = await postar(API + 'apontamento-pecas', { anexos: true, data: apEst.data, atividade: AX.atividade, empresa: AX.emp || null, pecas, lanca_producao: !apEst.regular, obs: ($('#apObs')?.value || '').trim() || null });
-    AX.sel = new Set(); await carregar(); toast(`${nf(r.salvos)} peça(s) apontada(s) · ${r.empresa} · ${nf(r.quantidade)} ${r.unidade || ''}`);
+    AX.sel = new Set(); await carregar(); toast(`${nf(r.salvos)} peça(s) apontada(s) · ${r.empresa} · ${nf(r.quantidade, 2)} ${r.unidade || ''}`);
   } catch (err) { toast(err.message, true); }
 }
 

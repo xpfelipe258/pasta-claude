@@ -46,6 +46,7 @@ try {
             responder_json(200, ['versao' => sistema_ler('versao', '0')]);
         }
         if ($rota === 'dados') {
+            try { anexo_telhas_corrigir_m2(); } catch (Throwable $e) { }
             responder_json(200, [
                 'versao' => sistema_ler('versao', '0'),
                 'arquivo' => obra_info()['nome'] . ' · sistema online',
@@ -4115,6 +4116,61 @@ function anexos_mapa()
     if (sistema_ler('dados_legados', '0') !== '1' && (int)((frentes_montagem()['malha']['comprimento_mm'] ?? 0)) !== 427500) return null;
     return is_file($p) ? json_decode(file_get_contents($p), true) : null;
 }
+// Área de cada telha dos anexos (apontamento por peça): a peça do IFC é contada uma vez, mas a atividade do catálogo é em m².
+// Medida real informada pela obra (o IFC traz a planta, que encurta a telha pela inclinação do telhado).
+function anexo_telha_dims()
+{
+    return ['VESTIARIO' => [23.0, 0.49]];   // comprimento × largura útil (m), pedido do usuário em 2026-12-31
+}
+function anexo_telha_m2(array $p)
+{
+    if (stripos((string)($p[1] ?? ''), 'TELHA') === false) return null;
+    $k = strtoupper(strtr((string)($p[0] ?? ''), ['á' => 'a', 'à' => 'a', 'ã' => 'a', 'â' => 'a', 'é' => 'e', 'ê' => 'e', 'í' => 'i', 'ó' => 'o', 'ô' => 'o', 'õ' => 'o', 'ú' => 'u', 'ç' => 'c', 'Á' => 'A', 'É' => 'E', 'Í' => 'I', 'Ó' => 'O', 'Ú' => 'U', 'Ç' => 'C']));
+    $d = anexo_telha_dims()[$k] ?? null;
+    return $d ? round($d[0] * $d[1], 4) : null;
+}
+function unidade_eh_m2($u)
+{
+    return (bool)preg_match('/m\s*[²2]/iu', (string)$u);
+}
+// Correção única: telhas do Vestiário apontadas antes desta regra entraram como 1 m² por telha (contagem de peças).
+function anexo_telhas_corrigir_m2()
+{
+    if (sistema_ler('anexo_telha_m2_v1', '') !== '') return;
+    $ax = anexos_mapa();
+    if (!$ax || empty($ax['pecas'])) { sistema_gravar('anexo_telha_m2_v1', 'sem mapa'); return; }
+    $mapa = [];
+    foreach ($ax['pecas'] as $p) { if (!empty($p[7])) $mapa[$p[7]] = $p; }
+    $usuario = ['nome' => 'Sistema (área das telhas)', 'login' => 'sistema', 'perfil' => 'admin', 'id' => 0];
+    $pdo = bd();
+    $pdo->beginTransaction();
+    try {
+        $n = 0; $creditos = [];
+        foreach (q("SELECT * FROM apontamentos WHERE tipo = 'PECA'")->fetchAll() as $r) {
+            $p = $mapa[$r['letra']] ?? null;
+            $area = $p ? anexo_telha_m2($p) : null;
+            if ($area === null || abs((float)$r['qtd'] - 1) > 1e-9) continue;
+            $atv = q('SELECT * FROM bm_atividades WHERE codigo = ?', [$r['eixo']])->fetch();
+            if (!$atv || !unidade_eh_m2($atv['unidade'])) continue;
+            q('UPDATE apontamentos SET qtd = ? WHERE id = ?', [$area, (int)$r['id']]);
+            $n++;
+            if (mb_strtoupper((string)$r['lanca_producao']) === 'SIM') {
+                $k = $r['empresa'] . '|' . $r['eixo'] . '|' . $r['data'];
+                $creditos[$k] = ($creditos[$k] ?? 0) + ($area - 1);
+            }
+        }
+        foreach ($creditos as $k => $v) {
+            list($emp, $cod, $dia) = explode('|', $k, 3);
+            $atv = q('SELECT * FROM bm_atividades WHERE codigo = ?', [$cod])->fetch();
+            if ($atv) pecas_credito($emp, $atv, $dia, $v, $usuario);
+        }
+        $agora = (new DateTimeImmutable('now', new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d H:i');
+        sistema_gravar('anexo_telha_m2_v1', $agora . ' · ' . $n . ' telha(s) convertidas');
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+    }
+}
 function acao_apontamento_pecas(array $corpo, array $usuario)
 {
     $mapa = json_decode((string)sistema_ler('frentes_montagem_obra', 'null'), true);
@@ -4198,6 +4254,16 @@ function acao_apontamento_pecas(array $corpo, array $usuario)
         $novas[] = [$validas[$g][0], $validas[$g][1], $validas[$g][2], $g];
     }
     $n = count($novas);
+    // telha dos anexos em atividade de m²: cada telha vale a área dela (comprimento × largura), não 1 m²
+    $areas = [];
+    if (unidade_eh_m2($atv['unidade']) && (!isset($corpo['quantidade']) || $corpo['quantidade'] === '' || $corpo['quantidade'] === null)) {
+        foreach ($novas as $i => $p) {
+            $a = anexo_telha_m2([$p[0], $p[1]]);
+            if ($a === null) { $areas = []; break; }
+            $areas[$i] = $a;
+        }
+        if ($areas) $corpo['quantidade'] = array_sum($areas);
+    }
     $lanca = !array_key_exists('lanca_producao', $corpo) || !empty($corpo['lanca_producao']);
     $qtdTotal = array_key_exists('quantidade', $corpo) && $corpo['quantidade'] !== null && $corpo['quantidade'] !== '' ? (float)$corpo['quantidade'] : (float)$n;
     if (!is_finite($qtdTotal) || $qtdTotal <= 0) {
@@ -4207,9 +4273,9 @@ function acao_apontamento_pecas(array $corpo, array $usuario)
         throw new ErroValidacao('Informe a quantidade na unidade do catálogo; quantidade de peças não equivale a área, peso ou comprimento.');
     }
     $porPeca = $qtdTotal / $n;
-    foreach ($novas as $p) {
+    foreach ($novas as $i => $p) {
         gravar_linha('apontamentos', null, ['data' => $data, 'empresa' => $empresa, 'tipo' => 'PECA', 'rua' => $p[0], 'faixa' => $p[1], 'eixo' => $atv['codigo'], 'letra' => $p[3],
-            'viga_id' => $p[2], 'qtd' => $porPeca, 'lanca_producao' => $lanca ? 'SIM' : 'NAO', 'obs' => ($corpo['obs'] ?? null) ?: null, 'slot' => null]);
+            'viga_id' => $p[2], 'qtd' => $areas[$i] ?? $porPeca, 'lanca_producao' => $lanca ? 'SIM' : 'NAO', 'obs' => ($corpo['obs'] ?? null) ?: null, 'slot' => null]);
     }
     $lanc = $lanca ? pecas_credito($empresa, $atv, $data, $qtdTotal, $usuario) : null;
     return ['salvos' => $n, 'empresa' => $empresa, 'quantidade' => $qtdTotal, 'unidade' => $atv['unidade'], 'lancamentos' => $lanc ? [$lanc] : []];
