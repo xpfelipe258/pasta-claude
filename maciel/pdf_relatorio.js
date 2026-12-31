@@ -133,7 +133,7 @@ async function relPdfGerar(html, nomeArq, titulo, aoProgredir, opcoes) {   // op
       duras.push([r.top, r.bottom]);
     });
     // título de seção: fica junto do que vem depois dele (nota, legenda, primeira linha de tabela ou a figura inteira), nunca sozinho no fim da página
-    doc.querySelectorAll('h2, h3').forEach(el => {
+    doc.querySelectorAll('h2, h3, .plgv-faixa').forEach(el => {
       const r = el.getBoundingClientRect();
       if (r.height < 1) return;
       let fim = r.bottom, prox = el.nextElementSibling, n = 0;
