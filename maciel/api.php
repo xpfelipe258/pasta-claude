@@ -4173,7 +4173,7 @@ function anexos_mapa()
 // Medida real informada pela obra (o IFC traz a planta, que encurta a telha pela inclinação do telhado).
 function anexo_telha_dims()
 {
-    return ['VESTIARIO' => [23.0, 0.49]];   // comprimento × largura útil (m), pedido do usuário em 2026-12-31
+    return ['VESTIARIO' => [23.0, 0.49], 'REFEITORIO' => [23.0, 0.49]];   // comprimento × largura útil (m), pedidos do usuário em 2026-12-31
 }
 function anexo_telha_m2(array $p)
 {
@@ -4189,9 +4189,9 @@ function unidade_eh_m2($u)
 // Correção única: telhas do Vestiário apontadas antes desta regra entraram como 1 m² por telha (contagem de peças).
 function anexo_telhas_corrigir_m2()
 {
-    if (sistema_ler('anexo_telha_m2_v1', '') !== '') return;
+    if (sistema_ler('anexo_telha_m2_v2', '') !== '') return;
     $ax = anexos_mapa();
-    if (!$ax || empty($ax['pecas'])) { sistema_gravar('anexo_telha_m2_v1', 'sem mapa'); return; }
+    if (!$ax || empty($ax['pecas'])) { sistema_gravar('anexo_telha_m2_v2', 'sem mapa'); return; }
     $mapa = [];
     foreach ($ax['pecas'] as $p) { if (!empty($p[7])) $mapa[$p[7]] = $p; }
     $usuario = ['nome' => 'Sistema (área das telhas)', 'login' => 'sistema', 'perfil' => 'admin', 'id' => 0];
@@ -4218,7 +4218,7 @@ function anexo_telhas_corrigir_m2()
             if ($atv) pecas_credito($emp, $atv, $dia, $v, $usuario);
         }
         $agora = (new DateTimeImmutable('now', new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d H:i');
-        sistema_gravar('anexo_telha_m2_v1', $agora . ' · ' . $n . ' telha(s) convertidas');
+        sistema_gravar('anexo_telha_m2_v2', $agora . ' · ' . $n . ' telha(s) convertidas');
         $pdo->commit();
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) $pdo->rollBack();

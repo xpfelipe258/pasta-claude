@@ -5456,7 +5456,7 @@ function axChaveSugerida(produto, predio) {
   return sg ? sg.key : '';
 }
 // área de cada telha dos anexos para atividade em m² (mesma regra do servidor: anexo_telha_dims em api.php)
-const AX_TELHA_DIM = { VESTIARIO: [23, 0.49] };
+const AX_TELHA_DIM = { VESTIARIO: [23, 0.49], REFEITORIO: [23, 0.49] };
 function axTelhaM2(p) {
   if (!/TELHA/i.test(String(p[1] || ''))) return null;
   const d = AX_TELHA_DIM[String(p[0] || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase()];
