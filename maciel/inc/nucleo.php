@@ -1568,7 +1568,7 @@ function enviar_email_sistema($para, $assunto, $mensagem, $copiaGestao = true)
     $arqTeste = getenv('GESTAO_EMAIL_ARQUIVO');   // só nos testes automáticos: grava o e-mail num arquivo em vez de enviar
     if ($arqTeste) {
         $copia = '';
-        if ($copiaGestao && function_exists('email_gestao_endereco') && ($g = email_gestao_endereco()) !== '' && strtolower($para) !== $g && !email_gestao_copiado($assunto, true)) { $copia = "BCC: $g\n"; }
+        if ($copiaGestao && function_exists('email_gestao_copia_endereco') && ($g = email_gestao_copia_endereco()) !== '' && strtolower($para) !== $g && !email_gestao_copiado($assunto, true)) { $copia = "BCC: $g\n"; }
         $ok = file_put_contents($arqTeste, "PARA: $para\n{$copia}ASSUNTO: $assunto\n$mensagem\n=====\n", FILE_APPEND) !== false;
         if (function_exists('envreg_email')) envreg_email([$para], [], $copia !== '' ? [$g] : [], $assunto, ['Content-Type: text/plain; charset=UTF-8'], (string)$mensagem, '', '', '', ['ok' => $ok, 'via' => 'teste'], empty($GLOBALS['ENVIO_SIGILOSO']));
         return $ok;

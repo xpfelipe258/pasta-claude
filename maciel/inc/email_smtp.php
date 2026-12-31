@@ -136,7 +136,7 @@ function email_enviar(array $para, array $cc, $assunto, array $cabExtras, $corpo
         return $r;
     }
     $bcc = [];   // cópia oculta para a caixa da gestão (uma por assunto em cada pedido; senha e confirmação de e-mail ficam de fora)
-    $gest = $copiaGestao && function_exists('email_gestao_endereco') ? email_gestao_endereco() : '';
+    $gest = $copiaGestao && function_exists('email_gestao_copia_endereco') ? email_gestao_copia_endereco() : '';
     if ($gest !== '') {
         if (in_array($gest, array_map('strtolower', array_merge($para, $cc)), true)) { email_gestao_copiado($assunto, true); }
         elseif (!email_gestao_copiado($assunto, true)) { $bcc = [$gest]; }

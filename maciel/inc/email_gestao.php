@@ -19,7 +19,9 @@ function email_gestao_cfg($recarregar = false)
     $j = is_array($j) ? $j : [];
     $email = array_key_exists('email', $j) ? trim((string)$j['email']) : EMAIL_GESTAO_PADRAO;
     $email = filter_var($email, FILTER_VALIDATE_EMAIL) ? mb_strtolower($email, 'UTF-8') : '';
-    $c = ['email' => $email, 'resumo' => !array_key_exists('resumo', $j) || !empty($j['resumo'])];
+    // copias: cópia oculta de cada e-mail e aviso de cada evento (desde 31/12/2026 desligado por padrão: vai o resumo semanal)
+    $c = ['email' => $email, 'resumo' => !array_key_exists('resumo', $j) || !empty($j['resumo']),
+        'copias' => !empty($j['copias']), 'semanal' => !array_key_exists('semanal', $j) || !empty($j['semanal'])];
     return $c;
 }
 
@@ -28,13 +30,21 @@ function email_gestao_endereco()
     return email_gestao_cfg()['email'];
 }
 
+/** Caixa que recebe a cópia de cada e-mail e o aviso de cada evento ('' quando a gestão escolheu só o resumo semanal). */
+function email_gestao_copia_endereco()
+{
+    $c = email_gestao_cfg();
+    return $c['copias'] ? $c['email'] : '';
+}
+
 function email_gestao_salvar(array $p)
 {
     $email = mb_strtolower(trim((string)($p['gestao_email'] ?? '')), 'UTF-8');
     if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
         throw new InvalidArgumentException('Informe um e-mail válido para a caixa da gestão (ou deixe em branco para desligar as cópias).');
     }
-    global_gravar('email_gestao', json_encode(['email' => $email, 'resumo' => !empty($p['gestao_resumo']) ? 1 : 0], JSON_UNESCAPED_UNICODE));
+    global_gravar('email_gestao', json_encode(['email' => $email, 'resumo' => !empty($p['gestao_resumo']) ? 1 : 0,
+        'copias' => !empty($p['gestao_copias']) ? 1 : 0, 'semanal' => !empty($p['gestao_semanal']) ? 1 : 0], JSON_UNESCAPED_UNICODE));
     return email_gestao_cfg(true);
 }
 
@@ -51,7 +61,7 @@ function email_gestao_copiado($assunto, $marcar = false)
 /** Aviso só para a gestão, enviado depois de a resposta ir para a tela. $linhas = texto (uma linha por item). */
 function email_gestao_evento($assunto, array $linhas, $tipo = 'evento')
 {
-    $para = email_gestao_endereco();
+    $para = email_gestao_copia_endereco();
     if ($para === '') { return false; }
     $sistema = config() ? global_ler('nome_sistema', 'Núcleo de Obras') : 'Núcleo de Obras';
     $assunto = trim((string)$assunto) . ' - ' . $sistema;
@@ -77,12 +87,20 @@ function email_gestao_resumo_agendar()
         $agora = new DateTimeImmutable('now', new DateTimeZone('America/Sao_Paulo'));
         if ((int)$agora->format('G') < 7) { return; }
         $hoje = $agora->format('Y-m-d');
-        if ((string)global_ler('email_gestao_resumo_dia', '') === $hoje) { return; }
         $cfg = email_gestao_cfg();
-        if ($cfg['email'] === '' || !$cfg['resumo']) { return; }
-        register_shutdown_function(function () use ($hoje) {
+        if ($cfg['email'] === '') { return; }
+        $diario = $cfg['resumo'] && (string)global_ler('email_gestao_resumo_dia', '') !== $hoje;
+        $semanal = false;
+        if ($cfg['semanal'] && function_exists('rsem_periodo')) {
+            [$ini] = rsem_periodo($hoje);
+            $ult = (string)global_ler('email_gestao_semanal_ini', '');
+            $semanal = $ult === '' ? (int)$agora->format('N') === 1 : $ult < $ini;   // primeira vez: só na segunda-feira
+        }
+        if (!$diario && !$semanal) { return; }
+        register_shutdown_function(function () use ($hoje, $diario, $semanal) {
             if (function_exists('fastcgi_finish_request')) { @fastcgi_finish_request(); }
-            try { email_gestao_resumo_enviar($hoje); } catch (Throwable $e) { error_log('resumo de prazos: ' . $e->getMessage()); }
+            if ($diario) { try { email_gestao_resumo_enviar($hoje); } catch (Throwable $e) { error_log('resumo de prazos: ' . $e->getMessage()); } }
+            if ($semanal) { try { rsem_enviar($hoje); } catch (Throwable $e) { error_log('resumo semanal: ' . $e->getMessage()); } }
         });
     } catch (Throwable $e) { /* nunca atrapalha o pedido */ }
 }
@@ -191,3 +209,5 @@ function email_gestao_resumo_montar($hoje)
         ['Abrir o sistema: ' . $link, '', 'Este resumo vai uma vez por dia para a caixa da gestão. Para mudar a caixa ou desligar: Painel administrativo › Configurações › E-mail de envio do sistema.']));
     return ['total' => $total, 'texto' => $texto];
 }
+
+require_once __DIR__ . '/resumo_semanal.php';

@@ -26,6 +26,14 @@ if ($v === 'auditoria' && isset($_GET['csv'])) {
     exit;
 }
 
+// ---- prévia do resumo semanal (semana anterior à data escolhida), em página própria
+if ($v === 'config' && isset($_GET['previa_semanal'])) {
+    $refP = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$_GET['previa_semanal']) ? (string)$_GET['previa_semanal'] : (new DateTimeImmutable('now', new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d');
+    header('Content-Type: text/html; charset=utf-8');
+    echo rsem_html(rsem_montar($refP));
+    exit;
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     conferir_csrf();
     $acao = $_POST['acao'] ?? '';
@@ -50,7 +58,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($acao === 'gestao_salvar') {
             $g = email_gestao_salvar($_POST);
             registrar_global('email_gestao_config', $g);
-            $msg = $g['email'] !== '' ? 'Caixa da gestão salva: ' . $g['email'] . ' recebe cópia de todos os envios' . ($g['resumo'] ? ' e o resumo diário de prazos.' : '.') : 'Cópias para a caixa da gestão desligadas.';
+            $msg = $g['email'] !== '' ? 'Caixa da gestão salva: ' . $g['email'] . ' recebe ' . implode(', ', array_filter([$g['semanal'] ? 'o resumo semanal' : '', $g['resumo'] ? 'o resumo diário de prazos' : '', $g['copias'] ? 'a cópia de cada envio e o aviso de cada evento' : ''])) . '.' : 'Caixa da gestão desligada.';
+        } elseif ($acao === 'gestao_semanal_agora') {
+            if (email_gestao_endereco() === '') { throw new InvalidArgumentException('Informe primeiro a caixa da gestão.'); }
+            $rr = rsem_enviar((new DateTimeImmutable('now', new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d'), true);
+            if (!$rr || empty($rr['ok'])) { throw new InvalidArgumentException('O resumo semanal não foi enviado' . (!empty($rr['erro']) ? ': ' . $rr['erro'] : ' (confira o e-mail de envio do sistema e tente de novo).')); }
+            $msg = 'Resumo semanal de ' . tarefa_data_br($rr['ini']) . ' a ' . tarefa_data_br($rr['fim']) . ' enviado para ' . email_gestao_endereco() . ' (' . count($rr['obras']) . ' obra(s)).';
         } elseif ($acao === 'gestao_resumo_agora') {
             $hojeBr = (new DateTimeImmutable('now', new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d');
             if (email_gestao_endereco() === '') { throw new InvalidArgumentException('Informe primeiro a caixa da gestão.'); }
@@ -319,14 +332,19 @@ if ($v === 'config') {
       <label>Enviar um e-mail de teste para<input name="smtp_teste_para" type="email" maxlength="120" value="<?= h($eu['email'] ?? '') ?>" required></label>
       <div class="full"><button class="btn">Enviar e-mail de teste</button></div></form>
     <?php $gc = email_gestao_cfg(); ?>
-    <h3 id="gestao" style="margin:18px 0 6px">Caixa da gestão (cópia de todos os envios)</h3>
-    <p class="nota">Esta caixa recebe <b>cópia oculta de todo e-mail</b> que o sistema manda (RDO, solicitações, cadastros) e <b>um aviso próprio a cada evento</b>: não conformidade registrada, respondida pela empresa, reprovada, aprovada ou com a situação alterada; tarefas enviadas e respondidas; mensagens das conversas e do Mural. E-mails de senha e de confirmação de e-mail nunca vão em cópia. Com o resumo ligado, todo dia (primeiro acesso depois das 07:00) chega o <b>resumo de prazos vencidos</b>: NCs com prazo vencido e aguardando aprovação, tarefas atrasadas, ações de segurança atrasadas e documentos de equipamento vencidos.</p>
+    <h3 id="gestao" style="margin:18px 0 6px">Caixa da gestão</h3>
+    <p class="nota">Para não encher a caixa, o padrão é receber <b>um resumo semanal executivo</b> (toda segunda-feira, primeiro acesso depois das 07:00): para cada obra, o que foi <b>feito</b> na semana anterior (produção medida, lançamentos, apontamentos, efetivo, RDO, equipamentos, envios, solicitações), o que foi <b>fechado</b> (não conformidades concluídas, impactos solucionados, BMs fechados, desvios concluídos), o que está <b>em aberto</b> e o <b>uso do sistema</b> por pessoa e por área, mais as tarefas. Todo e-mail e tarefa do Redmine continuam listados em Gestão › Envios. Se quiser, ligue também a cópia de cada e-mail e o aviso de cada evento (NC respondida, tarefa, Mural…) ou o resumo diário de prazos vencidos. E-mails de senha e de confirmação nunca vão em cópia.</p>
     <form method="post" class="ce-form"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="acao" value="gestao_salvar">
       <label>E-mail da caixa da gestão<input name="gestao_email" type="email" maxlength="120" value="<?= h($gc['email']) ?>" placeholder="<?= h(EMAIL_GESTAO_PADRAO) ?>"></label>
-      <label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" name="gestao_resumo" value="1" <?= $gc['resumo'] ? 'checked' : '' ?>> Enviar o resumo diário de prazos vencidos</label>
+      <label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" name="gestao_semanal" value="1" <?= $gc['semanal'] ? 'checked' : '' ?>> Enviar o resumo semanal (toda segunda-feira)</label>
+      <label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" name="gestao_resumo" value="1" <?= $gc['resumo'] ? 'checked' : '' ?>> Enviar também o resumo diário de prazos vencidos</label>
+      <label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" name="gestao_copias" value="1" <?= $gc['copias'] ? 'checked' : '' ?>> Receber cópia de cada e-mail e um aviso a cada evento (enche a caixa)</label>
       <div class="full"><button class="btn primario">Salvar caixa da gestão</button></div></form>
+    <form method="post" class="ce-form" style="margin-top:10px"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="acao" value="gestao_semanal_agora">
+      <div class="full"><button class="btn">Enviar o resumo semanal agora</button> <a class="btn" href="sistema.php?v=config&amp;previa_semanal=<?= h((new DateTimeImmutable('now', new DateTimeZone('America/Sao_Paulo')))->format('Y-m-d')) ?>" target="_blank" rel="noopener">Ver o resumo da semana passada</a>
+      <span class="nota"><?php $us = (string)global_ler('email_gestao_semanal_ini', ''); echo $us !== '' ? 'Último resumo semanal: semana de ' . h(tarefa_data_br($us)) : 'Nenhum resumo semanal enviado ainda.'; ?></span></div></form>
     <form method="post" class="ce-form" style="margin-top:10px"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="acao" value="gestao_resumo_agora">
-      <div class="full"><button class="btn">Enviar o resumo de prazos agora</button> <span class="nota"><?= $gc['email'] !== '' ? 'Último resumo automático: ' . h(tarefa_data_br(global_ler('email_gestao_resumo_dia', ''))) : 'Cópias desligadas (caixa em branco).' ?></span></div></form>
+      <div class="full"><button class="btn">Enviar o resumo de prazos agora</button> <span class="nota"><?= $gc['email'] !== '' ? 'Último resumo diário: ' . h(tarefa_data_br(global_ler('email_gestao_resumo_dia', ''))) : 'Caixa da gestão em branco: nada é enviado.' ?></span></div></form>
     <?php if ($sm): ?><form method="post" class="ce-form" style="margin-top:10px" onsubmit="return confirm('Remover o e-mail de envio? O sistema volta ao envio simples do servidor.')"><input type="hidden" name="csrf" value="<?= h($csrf) ?>"><input type="hidden" name="acao" value="smtp_salvar"><input type="hidden" name="smtp_remover" value="1"><div class="full"><button class="btn">Remover e-mail de envio</button></div></form><?php endif; ?>
   </section>
   <section class="ce-bloco"><h2>Regras de plano e assinatura</h2><p>Valem para todas as empresas clientes. Com “Exigir plano” desligado, nada é limitado (comportamento de sempre).</p>
