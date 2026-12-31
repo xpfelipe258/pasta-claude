@@ -59,6 +59,8 @@ const TUT_TOPICOS = [
   { id: 'glossario', mod: 'ini', aba: 'tutorial', titulo: 'Palavras usadas no sistema (glossário)', novo: '2026-11-17',
     resumo: 'O significado, em linguagem simples, das palavras que aparecem nas telas.',
     termos: [
+      ['Fiscalização (no cronograma)', 'Atividade de uma empresa medida pelo avanço da obra, como a Estrutura Montagens. Ela não tem quantidade própria: entra só no valor do físico-financeiro, nunca nas quantidades do Gantt e do planejamento.'],
+      ['Índice de cumprimento', 'Quanto do que o cronograma previa até hoje já foi feito. 100% = em dia; abaixo de 90% = atrasado. Pode ser físico (produção) ou financeiro (valor medido).'],
       ['Envios', 'Registro de todos os e-mails que o sistema mandou e das tarefas ou respostas criadas no Redmine, com a mensagem, os destinatários e as cópias de cada um (Gestão › Envios).'],
       ['Auditoria do IFC', 'Comparação entre as peças de estrutura metálica dos modelos IFC (Modelo 3D) e o cadastro de Materiais. Mostra as marcas que faltam cadastrar, com a quantidade encontrada no modelo; concreto e peças não metálicas ficam de fora.'],
       ['Efetivo necessário', 'Soma das pessoas alocadas nas atividades que acontecem no mesmo dia, dentro do plano selecionado. Equipes compartilhadas precisam ter as alocações ajustadas.'],
@@ -391,6 +393,8 @@ const TUT_TOPICOS = [
       { t: 'No primeiro passo do assistente escolha a "Empresa executora": todas as empresas ou só as que você marcar. Com empresa escolhida, a lista de atividades, as quantidades, os preços e o realizado vêm só do catálogo e da produção dela, e o Who de cada atividade só aceita essas empresas.', novo: '2026-11-27' },
       { t: 'Na "Sugestão do cronograma" também dá para escolher a empresa executora: a sugestão e o plano criado a partir dela ficam só com essa empresa.', alvo: '[data-pl-sug-emp]', novo: '2026-11-27' },
       { t: 'A lista de atividades é a mesma do catálogo e de Lançamentos, com o mesmo nome e código (ex.: "Pré-montagem de joist · 3.1.1-02"). A mesma atividade feita por duas empresas aparece uma vez só, com as duas.', novo: '2026-11-27' },
+      { t: 'Cada atividade do planejamento é uma linha do Cronograma (Gantt), com a frente certa (Portaria, Refeitório, Passarelas, Marquises…). A quantidade é a soma do contrato das empresas que executam. A Estrutura Montagens (fiscalização) acompanha o avanço da obra e não soma quantidade. Exemplo: a pré-montagem de joist tem 817 unidades, não o dobro. "Precisa realizar" mostra o saldo a executar da empresa escolhida.', novo: '2026-12-31' },
+      { t: 'Em "Qualidade dos dados", a auditoria aponta problemas de contrato e de lançamento. Por exemplo: contrato das montadoras diferente do contrato da fiscalização, lançado acima do contratado, produção sem datas no cronograma, produção antes do início previsto e atividade sem valor no catálogo. Também mostra os contratos de cada empresa.', alvo: '#segPlanSub', novo: '2026-12-31' },
       { t: 'O realizado de cada atividade do plano conta só o que as empresas escolhidas no Who lançaram. Plano da EJ conta só a produção da EJ.', novo: '2026-11-27' },
       { t: 'No plano aberto, escolha a "Empresa" para ver só as atividades dela, com a parte e o realizado dela (curva S e cartões também). Usuário de empresa já vê sempre só o plano e o realizado da própria empresa.', alvo: '#plEmpPl', novo: '2026-11-27' },
       { t: 'Clique no número do realizado para abrir "De onde vem o realizado". Com plano de uma empresa (ou empresa escolhida no plano, no Painel ou na Projeção), a janela mostra só os lançamentos, apontamentos, contrato e realizado dessa empresa. Usuário de empresa vê sempre só a dele.', alvo: '.pl-audit-val', novo: '2026-11-28' },
@@ -627,6 +631,9 @@ const TUT_TOPICOS = [
       { t: 'Na Projeção escolha o plano, a empresa e a produtividade (40% a 200%). O ritmo atual projeta o término.', alvo: '#projCorpo' },
       { t: 'O preço unitário vem do catálogo do BM; se faltar, digite na tabela.' },
       { t: 'O "Cronograma físico-financeiro" mostra previsto, realizado e projetado por semana ou mês, no geral e por empresa.', alvo: '#cffCorpo', aba: 'cff' },
+      { t: 'O Cronograma físico-financeiro parte do Cronograma (Gantt). Cada atividade usa as datas do Gantt para o previsto e o valor do catálogo de atividades, o mesmo da Medição. O realizado vem da produção lançada e fecha com o valor medido de cada empresa na data de referência.', alvo: '#cffCorpo', aba: 'cff', novo: '2026-12-31' },
+      { t: 'No quadro "Cumprimento do cronograma", cada atividade tem uma barra. A parte cinza é o que o Gantt previa até hoje. A parte colorida é o que foi feito: verde em dia, amarela em atenção, vermelha atrasada. Os cartões mostram concluídas, no prazo, em atenção e atrasadas, além do índice de cumprimento físico e financeiro. Em "Mostrar", veja só as atividades que pedem ação.', alvo: '#cffCumprimento', aba: 'cff', novo: '2026-12-31' },
+      { t: 'Abaixo fica "Contratos por empresa": valor do contrato, quanto já foi medido e o saldo de cada empresa. A faixa amarela avisa quando há dados a corrigir; o botão leva a Planejamento › Qualidade dos dados.', aba: 'cff', novo: '2026-12-31' },
       { t: 'Os dois têm botão de relatório em PDF.' },
     ] },
 

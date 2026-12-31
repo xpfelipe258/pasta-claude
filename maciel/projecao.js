@@ -38,6 +38,7 @@ async function pjMigrarLocal() {
 
 // ---------------------------------------------------------------- preço da atividade
 function pjAtividadesBm(it) {
+  if (it._ganAtividades) return it._ganAtividades;   // linha do Gantt pelo catálogo: as atividades dela, sem casar por nome
   if (it._eclusa) { const d = ECLUSA_VJ.find(x => x[0] === it._eclusa); return d ? bmTab('bm_atividades').filter(a => d[2].includes(a.codigo)) : []; }
   const f = clienteFonte(it);
   if (f && f.atividades) return bmTab('bm_atividades').filter(a => f.atividades.includes(a.codigo));

@@ -2105,6 +2105,7 @@ function ganBmAnexoLinha(it) {
 }
 
 function ganBmAtividades(it) {
+  if (it._ganAtividades) return it._ganAtividades;   // linha do Gantt montada pelo catálogo: exatamente as atividades dela
   if (it._bmAt) return it._bmAts || [it._bmAt];
   const anexo = ganBmAnexoLinha(it);
   if (anexo) return anexo;
@@ -2297,20 +2298,30 @@ function ganAjustarFechamentoLateral(ls) {
 
 // Gantt físico: identidade e unidade do catálogo, separado da ponderação financeira do BM.
 function ganCatUn(u) { const n = ganNorm(u); return ({ UND: 'UN', UNID: 'UN', UNIDADE: 'UN', VAOS: 'VAO', RUAS: 'RUA' })[n] || n; }
+// Chave da atividade na numeração da OBRA (a mesma para EJ, CMM e Globo). Segue as transferências de saldo (EJ-3.1.1-01 → CMM-3.1.1-01,
+// CMM-3.1.2-01 → GLO-3.1.2-01-T) e, numa empresa de fiscalização com numeração própria (ESTRUTURA MONTAGENS), a atividade de execução recebida
+// vale pela chave de origem da obra (SE-3.3.2-04 = 3.3.3-01, vigas da Portaria), nunca pelo número dela.
 function ganCatCodigo(a) {
+  if (typeof bmEhExecAv === 'function' && bmEhExecAv(a)) return bmChaveObra(a);
   const pares = (M.bm_transferencias || []).flatMap(t => t.linhas || []), pendentes = [String(a.codigo || '')], vistos = new Set();
   while (pendentes.length) {
     const cod = pendentes.pop(); if (vistos.has(cod)) continue; vistos.add(cod);
     pares.forEach(l => { if (l.codigo_de === cod && l.codigo_para) pendentes.push(l.codigo_para); if (l.codigo_para === cod && l.codigo_de) pendentes.push(l.codigo_de); });
   }
-  return [...vistos].map(bmSufixo).sort((x, y) => x.length - y.length || x.localeCompare(y, 'pt-BR', { numeric: true }))[0];
+  const porCod = new Map(bmTab('bm_atividades').map(x => [x.codigo, x]));
+  const chave = c => { const x = porCod.get(c); return x && typeof bmEhExecAv === 'function' && bmEhExecAv(x) ? bmChaveObra(x) : bmSufixo(c); };
+  return [...vistos].filter(c => { const x = porCod.get(c); return !x || typeof bmEhAvanco !== 'function' || !bmEhAvanco(x.empresa) || bmEhExecAv(x); })
+    .map(chave).sort((x, y) => x.length - y.length || x.localeCompare(y, 'pt-BR', { numeric: true }))[0] || bmSufixo(a.codigo);
 }
+// Atividade de FISCALIZAÇÃO (empresa medida pelo avanço da obra): não tem quantidade física própria — só acompanha a execução das montadoras.
+// Fica fora das quantidades do cronograma físico e do planejamento (senão a mesma viga contaria duas vezes); o valor dela entra no financeiro.
+const ganEhFiscalizacao = a => typeof bmMedeAvanco === 'function' && bmMedeAvanco(a);
 
 function ganCatChave(a) { return ganCatCodigo(a) + '|' + ganCatUn(a.unidade); }
 function ganCatFrente(a) {
   const t = ganNorm(a.item_desc + ' ' + a.atividade), item = ganNorm(a.item_desc);
   if (/MARQUI/.test(item) && /REFEITORIO|VESTIARIO/.test(item)) return 'MARQUISES – REFEITÓRIO / VESTIÁRIO';
-  if (item === 'MARQUISES' || /MARQUI/.test(item) && /GALPAO/.test(item)) return 'GALPÃO F1 – MARQUISE';
+  if (item === 'MARQUISES' || /MARQUI/.test(item) && /GALPAO/.test(item) || /^(COBERTURAS? DAS MARQUISES|CALHAS METALICAS PARA AS MARQUISES)/.test(item)) return 'GALPÃO F1 – MARQUISE';   // telhas (3.2.5) e calhas (3.2.8) das marquises do galpão, da Globo
   const anexo = anexoPredio(a.atividade) || anexoPredio(a.item_desc);
   if (anexo) return ANEXO_FRENTE[anexo] || a.item_desc;
   if (/ANEXOS/.test(item)) return 'ANEXOS – COMUNS';
@@ -2324,7 +2335,7 @@ function ganCatControle(a) {
   const codigo = ganCatCodigo(a);
   const nomes = {
     '3.1.1-01': 'VIGAS', '3.1.1-02': 'PREMONTAGEM', '3.1.1-03': 'IÇAMENTO JOIST',
-    '3.1.3-01': 'MARQUISE – VIGAS PRINCIPAIS', '3.1.3-02': 'MARQUISE – TERÇAS',
+    '3.1.2-03': 'FECH. LATERAL – ESTRUTURA', '3.1.3-01': 'MARQUISE – VIGAS PRINCIPAIS', '3.1.3-02': 'MARQUISE – TERÇAS',
     '3.2.1-01': 'PERFILAGEM DE TELHAS', '3.2.1-02': 'Instalação de telhas',
     '3.2.2-01': 'FECHAMENTO', '3.2.5-02': 'MARQUISE – TELHAS', '3.2.8-02': 'MARQUISE – CALHAS',
     '3.4.1-01': 'ECLUSA – TELHAS COBERTURA', '3.4.1-02': 'PORTARIA – TELHAS',
@@ -2432,7 +2443,7 @@ function ganAvancoCatalogo(linhas, campo) {
   return soma0(linhas, l => Math.max(0, Number(l.it.peso) || 0) * (campo === 'pctReal' && l.avancoCatalogo != null ? l.avancoCatalogo : Math.max(0, Math.min(1, l[campo] || 0)))) / total * 100;
 }
 function ganCatalogoLinhas(ate, escopo = ganEscopoAtual()) {
-  const catalogo = bmTab('bm_atividades').filter(a => a.codigo && Number(a.qtd) >= 0 && ganEmpresaNoCronograma(a.empresa, escopo));
+  const catalogo = bmTab('bm_atividades').filter(a => a.codigo && Number(a.qtd) >= 0 && !ganEhFiscalizacao(a) && ganEmpresaNoCronograma(a.empresa, escopo));
   const referencia = a => /^(CMM(?: |$)|GLOBO ACOS(?: |$))/.test(ganNorm(a.empresa));
   if (!catalogo.length) return escopo === 'geral' ? null : [];
   const grupos = new Map();

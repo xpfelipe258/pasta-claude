@@ -2388,3 +2388,16 @@ tr.sol-det table { margin: 6px 0 10px; }
 .env-pag .btn.ativa { background:var(--acento, #2563eb); color:#fff; border-color:var(--acento, #2563eb); }
 .env-pag .btn:disabled { opacity:.45; cursor:default; }
 .env-pag-gap { color:var(--fg2, #889); }
+/* Cronograma físico-financeiro: cumprimento do cronograma */
+.cff-bar{position:relative;height:12px;background:#eef1f5;border-radius:6px;overflow:hidden}
+.cff-bar i{position:absolute;left:0;top:0;bottom:0;border-radius:6px}
+.cff-bar i.p{background:repeating-linear-gradient(45deg,#c9d1dc 0 4px,#dde3ea 4px 8px)}
+.cff-bar i.r{top:3px;bottom:3px}
+.cff-bar b{position:absolute;top:-1px;bottom:-1px;width:2px;background:#1f2937;margin-left:-1px}
+.cff-faixa{display:flex;height:20px;border-radius:6px;overflow:hidden;margin:8px 0 4px}
+.cff-fx{display:flex;align-items:center;justify-content:center;color:#fff;font-size:11px;font-weight:700;min-width:3px}
+.cff-legs{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:11px;margin-bottom:8px}
+.cff-leg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+.cff-cump .nowrap{white-space:nowrap}
+
+#cffCumprimento .cff-bar{background:var(--linha,#eef1f5)}

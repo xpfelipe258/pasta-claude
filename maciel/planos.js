@@ -151,7 +151,7 @@ function plItemDoCatalogo(at, modelo, base, somenteLancamentos = false) {
   const ini = modelo.ini || null, prazo = modelo.prazo || modelo.fimPrev || null;
   const nDias = ini && prazo ? Math.max(1, contarDiasUteis(add(ini, -1), prazo)) : 0, qtd = Number(at.qtd) || 0;
   const pr = anexoPredio(`${at.atividade} ${/ANEXOS \(/i.test(at.item_desc || '') ? '' : at.item_desc}`) || (/REFEITORIO/.test(ganNorm(at.item_desc)) && /VESTIARIO/.test(ganNorm(at.item_desc)) ? 'R' : null);
-  const frente = modelo.it?.frente || ANEXO_FRENTE[pr] || ANEXO_FRENTE.C;
+  const frente = modelo.it?._ganBaseFrente || modelo.it?.frente || ANEXO_FRENTE[pr] || ANEXO_FRENTE.C;   // linha do Gantt pelo catálogo: a frente, sem o item
   const it = { ...(modelo.it || {}), frente, fase: modelo.it?.fase || '1', servico: `${at.atividade} · ${plCodigoCurto(at.codigo)}`, qtd, peso: qtd || 1, meta_dia: nDias ? qtd / nDias : 0,
     inicio_plan: ini, prazo, fontes: [], _bmAt: at, bm_percentual: false, virtual_gantt: true, _eclusa: undefined, servico_exib: undefined, responsavel: at.empresa };
   const brutos = somenteLancamentos ? plLancamentosCatalogo(at, base) : ganBmDatasAtividade(at, base);
@@ -168,20 +168,20 @@ function plItemDoCatalogo(at, modelo, base, somenteLancamentos = false) {
 function plCatalogoDaLinha(l) {
   const it = l.it;
   if (it._bmAt) return [];
-  let ats = ganBmAnexoLinha(it);
+  let ats = it._ganAtividades ? it._ganAtividades.filter(a => !ganEhFiscalizacao(a)) : ganBmAnexoLinha(it);   // linha do Gantt pelo catálogo: as atividades dela
   if (!ats) {
     try { ats = typeof pjAtividadesBm === 'function' ? pjAtividadesBm(it) : plCatalogoFisico(it); } catch (err) { ats = []; }
   }
   const unicos = new Map((ats || []).filter(a => a.codigo && Number(a.qtd) > 0 && !plUnidadePercentual(a.unidade)).map(a => [a.empresa + '|' + a.codigo, a]));
   return [...unicos.values()];
 }
-const plChaveGrupo = at => bmSufixo(at.codigo) + '|' + plUnidadeCatalogo(at.unidade);   // mesma atividade em empresas diferentes
+const plChaveGrupo = at => (typeof ganCatCodigo === 'function' ? ganCatCodigo(at) : bmSufixo(at.codigo)) + '|' + plUnidadeCatalogo(at.unidade);   // mesma atividade em empresas diferentes (numeração da obra, com as transferências de saldo)
 // Uma atividade do plano feita por várias empresas (mesmo número no catálogo): soma das quantidades e do realizado, realizado de cada empresa separado.
 function plItemDoGrupo(ats, modelo, base, somente, alt) {
   const partes = ats.map(at => plItemDoCatalogo(at, modelo, base, somente));
   let g = partes[0];
   if (partes.length > 1) {
-    const suf = bmSufixo(ats[0].codigo), nomes = [...new Set(ats.map(a => String(a.atividade || '').trim()).filter(Boolean))];
+    const suf = typeof ganCatCodigo === 'function' ? ganCatCodigo(ats[0]) : bmSufixo(ats[0].codigo), nomes = [...new Set(ats.map(a => String(a.atividade || '').trim()).filter(Boolean))];
     const qtd = soma0(partes, p => p.qtd), real = soma0(partes, p => p.realAc);
     const it = { ...g.it, servico: `${nomes.join(' / ')} · ${suf}`, qtd, peso: qtd || 1, meta_dia: soma0(partes, p => Number(p.it.meta_dia) || 0), responsavel: [...new Set(ats.map(a => a.empresa))].join(' / ') };
     const porDia = new Map();
@@ -243,7 +243,7 @@ function plAtividades(forcar) {
     migra.set(ganDataKey(l.it), chaves);   // plano salvo com a linha antiga passa para as atividades do catálogo
   });
   // 2) atividades do catálogo que nenhuma linha do cronograma contém (contraventamento, checklists, facefelt, linha de vida, calhas, escadas, QDF, aditivos…)
-  bmTab('bm_atividades').filter(a => a.codigo && !usados.has(a.codigo) && Number(a.qtd) > 0 && !plUnidadePercentual(a.unidade)).forEach(at => {
+  bmTab('bm_atividades').filter(a => a.codigo && !usados.has(a.codigo) && Number(a.qtd) > 0 && !plUnidadePercentual(a.unidade) && !ganEhFiscalizacao(a)).forEach(at => {
     usados.add(at.codigo);
     const k = plChaveGrupo(at);
     if (grupos.has(k)) { grupos.get(k).ats.push(at); return; }
@@ -266,6 +266,21 @@ function plAtividades(forcar) {
     // plano salvo com a atividade de uma empresa só (BM|EJ-3.1.3-01) passa para a atividade do plano que reúne as empresas
     if (a.codigos.length > 1) a.codigos.forEach(c => migra.set('BM|' + c, [a.chave]));
     return a;
+  });
+  // plano salvo antes da auditoria de 31/12/2026: o grupo antigo juntava a fiscalização da ESTRUTURA MONTAGENS (BMS|3.3.6-01 = escada da CMM +
+  // vigas da SE) e linhas casadas pelo nome. A chave antiga passa para a atividade do catálogo que ficou com o mesmo número; atividade de
+  // fiscalização (BM|SE-…) passa para a atividade de execução da obra que ela acompanha.
+  const chavesFinais = new Set(final.map(x => x.chave));
+  final.forEach(x => (x.codigos || []).forEach(c => {
+    [`BMS|${bmSufixo(c)}`, `BMS|${typeof ganCatCodigo === 'function' ? ganCatCodigo({ codigo: c, empresa: (x.it._bmAts || [x.it._bmAt]).find(y => y && y.codigo === c)?.empresa }) : bmSufixo(c)}`, 'BM|' + c].forEach(k => {
+      if (k !== x.chave && !chavesFinais.has(k) && !migra.has(k)) migra.set(k, [x.chave]);
+    });
+  }));
+  bmTab('bm_atividades').filter(ganEhFiscalizacao).forEach(at => {
+    const k = 'BM|' + at.codigo;
+    if (chavesFinais.has(k) || migra.has(k)) return;
+    const alvo = new Set(bmAvancoFontes(at)), dest = final.find(x => (x.it._bmAts || (x.it._bmAt ? [x.it._bmAt] : [])).some(y => y && alvo.has(ganCatCodigo(y))));
+    if (dest) migra.set(k, [dest.chave]);
   });
   const migraEmp = new Map();
   // saldo transferido para outra empresa (Medição › Períodos e deduções): plano salvo com a atividade da empresa que cedeu (que ficou sem
@@ -302,7 +317,7 @@ function plAtivDaEmpresas(a, emps) {
   const it = { ...a.it, qtd, peso: qtd || 1, meta_dia: (Number(a.it.meta_dia) || 0) * f, responsavel: da.join(' / '), ...(ats.length ? { _bmAt: ats[0], _bmAts: ats.length > 1 ? ats : undefined } : {}) };
   const prevAc = prevCliente(it, base);
   const status = qtd > 0 && real >= qtd * (1 - PL_TOL_CONCLUSAO) ? 'CONCLUÍDO' : prevAc === 0 && real === 0 ? 'NÃO INICIADO' : real >= prevAc ? 'ADIANTADO' : real >= prevAc * 0.95 ? 'NO LIMITE' : 'ATRASADO';
-  const r = { ...a, qtd, realAc: real, prevAc, status, empresas: da, it, codigos: ats.length ? ats.map(x => x.codigo) : a.codigos,
+  const r = { ...a, _serie: undefined, qtd, realAc: real, prevAc, status, empresas: da, it, codigos: ats.length ? ats.map(x => x.codigo) : a.codigos,
     nome: ats.length && new Set(ats.map(x => x.atividade)).size === 1 ? cap(`${ats[0].atividade} · ${bmSufixo(ats[0].codigo)}`) : a.nome,
     linha: { ...a.linha, it, realAc: real, prevAc, status, dsReal: ds, porEmp: pe.filter(x => sel.has(normEmp(x.nome))), pctReal: qtd ? Math.min(1, real / qtd) : 0 } };
   PL._atvEmp.set(ck, r);
@@ -1327,7 +1342,11 @@ function plOrigemRealizado(a, ini, fim, todas, emps) {
   const fontes = ganServicosFonte(it), grade = [], bm = [];
   const atsCat = it._bmAt ? (it._bmAts || [it._bmAt]) : null;   // atividade do catálogo: a coluna da grade é a do campo controle de cada empresa
   M.empresas.filter(e => daSel(e.nome)).forEach(e => {
-    const cols = atsCat ? atsCat.filter(at => at.controle && normEmp(at.empresa) === normEmp(e.nome)).map(at => colDe(e, at.controle)).filter(Boolean).map(col => (e.servicos || []).find(s => s.col === col)).filter(Boolean)
+    const cols = atsCat ? [...new Map(atsCat.filter(at => normEmp(at.empresa) === normEmp(e.nome)).flatMap(at => {   // coluna da grade da atividade: campo controle ou a coluna que o Gantt lê (ganCatControle)
+        if (at.controle) { const col = colDe(e, at.controle), sv = col && (e.servicos || []).find(x => x.col === col); return sv ? [sv] : []; }
+        const ctl = typeof ganCatControle === 'function' ? ganCatControle(at) : '';
+        return ctl ? (e.servicos || []).filter(x => ganNorm(x.nome) === ganNorm(ctl)) : [];
+      }).map(sv => [sv.col, sv])).values()]
       : it._eclusa || ehFrenteAnexa(it.frente) ? servicosDaFrente(e, it)
       : (e.servicos || []).filter(s => fontes.some(f => ganServicoCombina(f, s.nome) && servicoLancadoPermitido(s, f, it.frente)));
     cols.forEach(s => {
@@ -1421,12 +1440,67 @@ function plQualidade() {
     if (t > 0) itens.push({ sev: 'media', tipo: 'Coluna lançada sem atividade', alvo: `${e.nome} · ${sv.nome}`, det: `${plFmt(t, '')} lançados na frente ${cap(sv.frente || '—')} não alimentam nenhuma atividade do cronograma`, como: 'Se for produção de cronograma, ligar à atividade (nome da coluna); se for apoio, ignorar.' });
   }));
   bmTab('bm_atividades').forEach(at => {
-    if (usadasBm.has(at.empresa + '|' + at.codigo)) return;
+    if (usadasBm.has(at.empresa + '|' + at.codigo) || ganEhFiscalizacao(at)) return;
     let t = 0;
     bmTab('bm_apontamentos').forEach(x => { if (x.empresa === at.empresa && x.codigo === at.codigo && x.data && x.data <= base) t += Number(x.quantidade) || 0; });
     if (t > 0) itens.push({ sev: 'media', tipo: 'Apontamento do BM sem atividade', alvo: `${at.empresa} · ${at.codigo} — ${at.item_desc || ''} ${at.atividade || ''}`, det: `${plFmt(t, '')} ${at.unidade || ''} apontados no BM não entram em nenhuma atividade do cronograma`, como: 'Ligar a atividade do catálogo ao cronograma (nome do serviço).' });
   });
+  try { plAuditoriaContratos().forEach(i => itens.push(i)); } catch (err) { console.error('Auditoria de contratos', err); }
   return itens.sort((x, y) => sev[x.sev] - sev[y.sev] || x.tipo.localeCompare(y.tipo) || x.alvo.localeCompare(y.alvo));
+}
+// Auditoria de CONTRATOS e da coerência catálogo × cronograma × produção (31/12/2026). Cada pendência traz as chaves das atividades do plano afetadas.
+//  • contrato das montadoras (EJ + CMM + Globo, numeração da obra) × contrato da fiscalização da mesma atividade (empresa medida pelo avanço);
+//  • realizado acima do contratado na atividade de uma empresa (a medição corta em 100%);
+//  • produção lançada antes do início previsto no cronograma (datas do Gantt desatualizadas) e atividade com produção sem datas;
+//  • atividade com quantidade e sem valor no catálogo (não entra no físico-financeiro).
+function plAuditoriaContratos() {
+  const base = plBase(), out = [], ats = plAtividades();
+  const chaveDoPlano = cod => { const a = ats.find(x => (x.codigos || []).includes(cod)); return a ? a.chave : null; };
+  const cat = bmTab('bm_atividades').filter(a => a.codigo);
+  const mont = new Map(), fisc = new Map();
+  cat.forEach(a => {
+    if (ganEhFiscalizacao(a)) {
+      const f = bmAvancoFontes(a);
+      if (f.length === 1) { const k = f[0] + '|' + ganCatUn(a.unidade); (fisc.get(k) || fisc.set(k, []).get(k)).push(a); }
+      return;
+    }
+    const k = ganCatCodigo(a) + '|' + ganCatUn(a.unidade); (mont.get(k) || mont.set(k, []).get(k)).push(a);
+  });
+  fisc.forEach((fs, k) => {
+    const ms = mont.get(k); if (!ms) return;
+    const qm = soma0(ms, a => Number(a.qtd) || 0), qf = soma0(fs, a => Number(a.qtd) || 0);
+    if (qf > 0 && Math.abs(qm - qf) > Math.max(0.5, qf * 0.01)) {
+      const un = ms[0].unidade || '';
+      out.push({ sev: 'media', tipo: 'Contrato das montadoras × fiscalização', alvo: `${ms[0].atividade} · ${k.split('|')[0]} (${cap(ms[0].item_desc || '').slice(0, 50)})`, chave: chaveDoPlano(ms[0].codigo), chaves: ms.map(a => chaveDoPlano(a.codigo)).filter(Boolean),
+        det: `montadoras ${ms.map(a => `${a.empresa} ${plFmt(Number(a.qtd) || 0, un)}`).join(' + ')} = ${plFmt(qm, un)} ${un} × fiscalização ${fs.map(a => a.empresa + ' ' + plFmt(Number(a.qtd) || 0, un)).join(' + ')} ${un}`,
+        como: 'Conferir a quantidade contratada no catálogo de atividades (Medição › Catálogo) das montadoras ou da fiscalização; o planejamento e o cronograma usam a soma das montadoras.' });
+    }
+  });
+  const cache = new Map();
+  cat.filter(a => !ganEhFiscalizacao(a) && Number(a.qtd) > 0).forEach(a => {
+    const r = bmRealizado(a, base), q = Number(a.qtd) || 0, un = a.unidade || '', ch = chaveDoPlano(a.codigo);
+    if (r > q * 1.005 + 1e-9) out.push({ sev: 'alta', tipo: 'Realizado acima do contratado', alvo: `${a.empresa} · ${a.codigo} — ${a.atividade}`, chave: ch, chaves: [ch].filter(Boolean),
+      det: `lançado ${plFmt(r, un)} ${un} > contratado ${plFmt(q, un)} ${un} (${nf(r / q * 100, 0)}%); a medição corta em 100%`, como: 'Conferir lançamentos em duplicidade, a unidade ou ajustar a quantidade da atividade (aditivo ou transferência de saldo).' });
+    let v = 0; try { v = pjValorCatalogo([a], 'RÓTULA', cache).total; } catch (e) { v = 1; }
+    if (!(v > 0)) out.push({ sev: 'baixa', tipo: 'Atividade sem valor no catálogo', alvo: `${a.empresa} · ${a.codigo} — ${a.atividade}`, chave: ch, chaves: [ch].filter(Boolean), det: `${plFmt(q, un)} ${un} contratados com valor R$ 0,00 (peso ou valor do item zerado): não gera previsto nem medido no físico-financeiro`, como: 'Informar o peso da atividade e o valor do item em Medição › Catálogo de atividades.' });
+  });
+  let gl = []; const fa = faseFiltro; faseFiltro = '';
+  try { gl = ganCatalogoLinhas(base, 'geral') || []; } catch (e) { gl = []; } finally { faseFiltro = fa; }
+  gl.forEach(l => {
+    const it = l.it, nome = `${cap(it.servico)} · ${it._ganCodigo} (${cap(it._ganBaseFrente || it.frente)})`, chs = [...new Set((it._ganAtividades || []).map(a => chaveDoPlano(a.codigo)).filter(Boolean))];
+    if (l.realAc > 0 && (!it.inicio_plan || !it.prazo)) out.push({ sev: 'media', tipo: 'Produção sem datas no cronograma', alvo: nome, chave: chs[0] || null, chaves: chs, det: `${plFmt(l.realAc, it.unidade)} ${it.unidade} lançados, mas a atividade não tem início e prazo no cronograma: fica sem previsto no planejamento e no físico-financeiro`, como: 'Informar as datas em Cronograma (Gantt) › Alterar datas ou importar o cronograma.' });
+    else if (l.ri && it.inicio_plan && l.ri < add(it.inicio_plan, -7)) out.push({ sev: 'baixa', tipo: 'Produção antes do início previsto', alvo: nome, chave: chs[0] || null, chaves: chs, det: `primeiro lançamento em ${fd(l.ri)} e início previsto em ${fd(it.inicio_plan)} (prazo ${fd(it.prazo)}); ${nf(l.pctReal * 100, 0)}% executado`, como: 'Atualizar as datas do cronograma para refletir o que já foi executado.' });
+  });
+  return out;
+}
+// Contratos por empresa (catálogo de atividades): valor, atividades com quantidade, medido até a data e saldo.
+function plContratosEmpresas(base = plBase()) {
+  const emps = [...new Set(bmTab('bm_atividades').map(a => a.empresa).filter(Boolean))];
+  return emps.map(emp => {
+    let V = 0, med = 0, nAt = 0;
+    try { bmItens(emp, base).forEach(bi => { const vi = Number(bi.valor && bi.valor['RÓTULA']) || 0; V += vi; med += (bi.pct || 0) * vi; nAt += (bi.ats || []).filter(x => Number(x.a.qtd) > 0).length; }); } catch (e) { }
+    return { emp, V, med, saldo: Math.max(0, V - med), nAt, fisc: typeof bmEhAvanco === 'function' && bmEhAvanco(emp) };
+  }).sort((a, b) => b.V - a.V);
 }
 // Pendências que afetam as atividades dos planos informados (as de coluna/apontamento sem atividade não têm chave e ficam de fora)
 function plQualidadeDosPlanos(planos) {
@@ -1450,7 +1524,7 @@ function plConferirLancamentos() {
     o.grade.forEach(g => usadasGrade.add(g.empresa + '|' + g.col));
   });
   const nomeDono = a => `${a.nome} · ${cap(a.frente || '')}${a.it && a.it.bm_percentual ? ' (linha em %)' : ''}`;
-  bmTab('bm_atividades').forEach(at => {
+  bmTab('bm_atividades').filter(at => !ganEhFiscalizacao(at)).forEach(at => {   // fiscalização acompanha o avanço da obra: não é lançamento de execução
     let tot = 0, ate = 0, fut = 0, ultima = '';
     bmTab('bm_apontamentos').forEach(x => {
       if (x.empresa !== at.empresa || x.codigo !== at.codigo || !x.data) return;
@@ -1494,13 +1568,24 @@ function plConferenciaHtml() {
   return `<div class="bloco"><div class="bloco-cab"><div><h2>Lançado × avanço no plano — conferência</h2><span class="nota">Compara tudo o que foi lançado (grade de Lançamentos e apontamentos do BM) até a data de referência (${fdA(base)}) com o avanço que o plano mostra. Só aparece o que NÃO fecha.</span></div>
     <span class="nota">${n('alta')} não conta(m) ou diferente(s) · ${n('media')} para conferir</span></div>${corpo}</div>`;
 }
+// Quadro "Contratos por empresa" (Qualidade dos dados e Cronograma físico-financeiro)
+function plContratosHtml(base) {
+  let cs = []; try { cs = plContratosEmpresas(base); } catch (e) { return ''; }
+  if (!cs.length) return '';
+  const T = cs.reduce((t, c) => ({ V: t.V + c.V, med: t.med + c.med, saldo: t.saldo + c.saldo, nAt: t.nAt + c.nAt }), { V: 0, med: 0, saldo: 0, nAt: 0 });
+  return `<div class="bloco"><div class="bloco-cab"><h2>Contratos por empresa</h2><span class="nota">Valor do catálogo de atividades (contrato RÓTULA) e o que já foi medido até ${fdA(base || plBase())}. Empresa de fiscalização é medida pelo avanço da obra e não tem quantidade física própria.</span></div>
+    <div class="tabela-rolagem"><table class="pl-tab"><thead><tr><th>Empresa</th><th>Tipo</th><th class="n">Atividades com quantidade</th><th class="n">Valor do contrato</th><th class="n">Medido acumulado</th><th class="n">% medido</th><th class="n">Saldo a medir</th></tr></thead><tbody>` +
+    cs.map(c => `<tr><td><b>${esc(c.emp)}</b></td><td>${c.fisc ? 'Fiscalização (avanço da obra)' : 'Execução'}</td><td class="n">${c.nAt}</td><td class="n">${rs2(c.V)}</td><td class="n">${rs2(c.med)}</td><td class="n">${c.V ? nf(c.med / c.V * 100, 1) : 0}%</td><td class="n">${rs2(c.saldo)}</td></tr>`).join('') +
+    `<tr class="total"><td><b>TOTAL</b></td><td></td><td class="n"><b>${T.nAt}</b></td><td class="n"><b>${rs2(T.V)}</b></td><td class="n"><b>${rs2(T.med)}</b></td><td class="n"><b>${T.V ? nf(T.med / T.V * 100, 1) : 0}%</b></td><td class="n"><b>${rs2(T.saldo)}</b></td></tr></tbody></table></div></div>`;
+}
 function renderQualidadeDados(box) {
   PL._atv = null;
   const itens = plQualidade(), n = s => itens.filter(i => i.sev === s).length, tipos = [...new Set(itens.map(i => i.tipo))];
   const tile = (rot, val, sub, cc) => `<div class="tile" style="--c:${cc}"><div class="rot"><span>${rot}</span></div><div class="val">${val}</div><div class="sub">${sub}</div></div>`;
   const filtro = PL.qual.tipo, vis = itens.filter(i => !filtro || i.tipo === filtro);
   box.innerHTML = plRascunhoBanner() + `<div class="pl-topo"><div><h2 class="pl-titulo">Qualidade dos dados</h2><p class="nota">Tudo que pode distorcer o realizado e o planejamento, reunido num lugar só. Corrija a origem (lançamento, BM ou cronograma) antes de decidir. Dados até ${fdA(plBase())} (data de referência).</p></div></div>
-    <div class="tiles">${tile('Gravidade alta', n('alta'), 'lançado acima do contrato e grade × BM', n('alta') ? 'var(--vermelho)' : 'var(--verde)')}${tile('Gravidade média', n('media'), 'colunas e apontamentos sem atividade', n('media') ? 'var(--amarelo)' : 'var(--verde)')}${tile('Gravidade baixa', n('baixa'), 'atividades sem fonte de lançamento', n('baixa') ? 'var(--fg3)' : 'var(--verde)')}</div>
+    <div class="tiles">${tile('Gravidade alta', n('alta'), 'acima do contrato e grade × BM', n('alta') ? 'var(--vermelho)' : 'var(--verde)')}${tile('Gravidade média', n('media'), 'contratos divergentes, produção sem datas, lançamentos sem atividade', n('media') ? 'var(--amarelo)' : 'var(--verde)')}${tile('Gravidade baixa', n('baixa'), 'sem fonte, sem valor, datas antes do previsto', n('baixa') ? 'var(--fg3)' : 'var(--verde)')}</div>
+    ${plContratosHtml()}
     <div class="bloco"><div class="bloco-cab"><h2>Pendências (${vis.length})</h2><label class="rot-sel">Tipo <select data-pl-qual-tipo><option value="">Todos</option>${tipos.map(t => `<option ${t === filtro ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label></div>` +
     (vis.length ? `<div class="tabela-rolagem"><table class="pl-tab"><thead><tr><th>Gravidade</th><th>Tipo</th><th>Onde</th><th>O que acontece</th><th>Como corrigir</th><th></th></tr></thead><tbody>` +
       vis.map(i => `<tr><td><span class="farol f-${i.sev === 'alta' ? 'vermelho' : i.sev === 'media' ? 'amarelo' : 'pendente'}">${i.sev.toUpperCase()}</span></td><td>${esc(i.tipo)}</td><td><b>${esc(i.alvo)}</b></td><td>${esc(i.det)}</td><td class="nota">${esc(i.como)}</td>
